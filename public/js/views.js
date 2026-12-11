@@ -108,7 +108,7 @@ function madeThisSession(s) {
   const best = hooks.sort((a, b) => b.score - a.score)[0];
   const done = S.pieces.filter((p) => p.finishedAt >= t0);
   const wip = S.pieces.find((p) => p.status === 'wip');
-  if (done.length) rows.push(`<li><b>${done.length} piece${done.length > 1 ? 's' : ''} finished:</b> ${done.slice(0, 4).map((p) => `“${esc(clip(p.topic, 48))}” (${esc(plat(p.platform).name)}, craft ${esc(p.craft?.grade || '—')})`).join(' · ')}</li>`);
+  if (done.length) rows.push(`<li><b>${done.length} piece${done.length > 1 ? 's' : ''} finished:</b> ${done.slice(0, 4).map((p) => `“${esc(clip(p.topic, 48))}” (${esc(plat(p.platform).name)} ${esc((G.meta.kinds[p.kind]?.name || p.kind).toLowerCase())}, craft ${esc(p.craft?.grade || '—')})`).join(' · ')}</li>`);
   if (best) rows.push(`<li><b>Best line this session (${esc(best.grade)} ${best.score}):</b> “${esc(clip(best.text, 120))}”</li>`);
   const vault = S.pieces.filter((p) => p.status === 'banked').length;
   if (vault) rows.push(`<li><b>${vault} in the Vault</b>, ready to post whenever you are.</li>`);
@@ -327,10 +327,22 @@ function draftPanel(p, spec) {
     <p class="help"><b>${esc(spec.bodyLabel || 'Draft')}</b> — aim for ${L.ideal?.[0]}–${L.ideal?.[1]} ${unit} (minimum ${L.min}${L.max ? `, max ${L.max}` : ''}).${p.kind === 'thread' ? ' Separate posts with a blank line.' : ''}${p.kind === 'carousel' ? ' One slide per line. The caption comes next, in Package.' : ''}${p.kind === 'video' || p.kind === 'short' ? ' Mark beats like [HOOK], [1], [CTA].' : ''}</p>
     ${fmt ? `<div class="formula" data-card><span class="eyebrow">${esc(fmt.name)} structure</span><ol>${fmt.structure.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>${btn('Add skeleton below my text', 'insertSkeleton', `data-id="${p.id}"`, 'small')}</div>` : ''}
     ${intelFor(p)}
-    <label>${esc(spec.bodyLabel || 'Draft')}<textarea name="body" rows="${p.kind === 'article' || p.kind === 'video' ? 18 : 10}" data-keep="body:${p.id}" data-count="${spec.bodyUnit || 'w'}" placeholder="Ugly first drafts welcome.">${esc(text)}</textarea></label>
+    <label>${esc(spec.bodyLabel || 'Draft')}<textarea name="body" rows="${p.kind === 'article' || p.kind === 'video' ? 18 : 10}" data-keep="body:${p.id}" data-count="${spec.bodyUnit || 'w'}"${spec.perPostMax ? ` data-per-post="${spec.perPostMax}"` : ''} placeholder="Ugly first drafts welcome.">${esc(text)}</textarea></label>
     <div class="bar"><span class="count" data-count-for="body:${p.id}" data-pb="skip"></span>${btn('Save & score draft', 'scoreDraft', `data-id="${p.id}"`, 'primary')}${p.draftDone ? btn(p.status === 'banked' ? 'Back to the Vault →' : p.packageDone ? 'Continue →' : 'Continue → Package', 'stage', `data-stage="${p.status === 'banked' ? 'ship' : p.packageDone ? (p.preflight ? 'ship' : 'preflight') : 'package'}"`, '') : ''}</div>
     ${p.draftScore ? resultPanel(p.draftScore, `Draft · ${p.draftScore.measure?.n} ${p.draftScore.measure?.unit}${p.draftDone ? ' · complete ✓' : ' · not complete yet'}`, notesBlock(p.draftScore)) : ''}
+    ${dareBlock(p)}
   </section>`;
+}
+// Once a draft grades A or S the notes run dry; the dare is the harder ask that keeps a good writer working.
+const DARE_NAMES = { meter: 'Lift the low meter', cut: 'Cut 15%', tight: 'No long sentences', number: 'One more figure', question: 'End on a question' };
+function dareBlock(p) {
+  const done = p.daresDone || []; const top = ['A', 'S'].includes(p.draftScore?.grade);
+  if (!p.draftDone || p.status === 'shipped' || (!top && !done.length)) return '';
+  const doneLine = done.length ? `<div class="dim small">Beaten on this piece: ${done.map((d) => `✓ ${esc(DARE_NAMES[d] || d)}`).join(' · ')}</div>` : '';
+  if (done.length >= 3) return `<div class="dare" data-card aria-label="Editor's dare"><span class="eyebrow">Editor's dares</span> All three beaten on this piece. It is as tight as the editor can measure.${doneLine}</div>`;
+  if (!top) return `<div class="dare" data-card aria-label="Editor's dare"><span class="eyebrow">Editor's dares</span> Dares come back when this draft is graded A or S again.${doneLine}</div>`;
+  if (p.dare) return `<div class="dare on" data-card aria-label="Editor's dare"><span class="eyebrow">Editor's dare · +30 XP · +12¢</span><div><b>${esc(p.dare.text)}</b></div><div class="dim small">Edit the draft above, then Save &amp; score to check it.</div><div class="bar">${btn('Different dare', 'dareTake', `data-id="${p.id}"`, 'small')}${btn('Drop it', 'dareDrop', `data-id="${p.id}"`, 'ghost small')}</div>${doneLine}</div>`;
+  return `<div class="dare" data-card aria-label="Editor's dare"><span class="eyebrow">Editor's dare · optional</span><div>This draft already grades <b>${esc(p.draftScore.grade)}</b>${p.draftScore.grade === 'S' ? ', so the notes have nothing left to say' : ''}. Want a harder ask? One checkable challenge on this same draft — +30 XP and +12¢ if you beat it, ${3 - done.length} left on this piece.</div><div class="bar">${btn('Take a dare', 'dareTake', `data-id="${p.id}"`, 'small primary')}</div>${doneLine}</div>`;
 }
 
 function packagePanel(p) {
@@ -543,6 +555,7 @@ export function gut() {
     const save = r.save && !ui.saved ? r.save : null;
     body = `<div class="gut-verdict ${r.correct ? 'ok' : 'bad'}" role="status">${r.correct ? `✓ Correct — streak ${S.gut.streak}` : ui.saved ? `✗ Missed it — second wind used, streak ${S.gut.streak} still alive` : '✗ Missed it — streak reset'} · the winner did ${r.ratio}× better${r.ratio < 1.5 ? ' (a close one)' : ''}</div>
       <div class="gut-pair">${side('a')}${side('b')}</div>
+      ${r.lab?.line ? `<div class="labread" data-card aria-label="The Lab's read"><span class="eyebrow">The Lab's read</span> ${esc(r.lab.line)}</div>` : ''}
       ${r.note ? `<div class="dim small">${esc(r.note)}</div>` : ''}
       ${save ? `<div class="note">${btn(`Second wind — keep your ${save.streak}-streak for ${save.cost}¢`, 'gutSave', '', 'small primary')} <span class="dim small">Once per run. You have ¢${num(S.coins)}.</span></div>` : ''}
       <div class="why" aria-label="Why did the winner win?"><div class="eyebrow">Why do you think the winner won? (logs a theory, +2 XP)</div>${m.whyTags.map((t) => `<button type="button" class="chipbtn ${ui.why === t ? 'on' : ''}" data-act="gutWhy" data-tag="${esc(t)}" ${ui.why ? 'disabled' : ''}>${esc(t)}</button>`).join('')}</div>
@@ -554,7 +567,7 @@ export function gut() {
       <div class="bar" data-form="gutbar">${stakes ? `<label class="inline">Stake <select name="stake" data-keep="gut:stake" aria-label="Coins staked on this call">${[0, 10, 25, 50, 100].map((n) => `<option value="${n}" ${String(keep('gut:stake', '0')) === String(n) ? 'selected' : ''}>${n ? n + '¢' : 'nothing'}</option>`).join('')}</select></label>` : ''}${btn(`Skip — not my world ${free > 0 ? `(${free} free today)` : '(10¢)'}`, 'gutSkip', '', 'ghost small')}<span class="dim small">Real data, pulled live. Your pick is locked the moment you click. A skip never breaks a streak.</span></div>`;
   }
   return `<h1>Gut Check</h1>
-  <div class="grid4"><section class="tile"><div class="eyebrow">Streak</div><div class="big">⚡ ${S.gut.streak}</div></section><section class="tile"><div class="eyebrow">Best streak</div><div class="big">${S.counters.gut_streak_best || 0}</div></section><section class="tile"><div class="eyebrow">Accuracy</div><div class="big">${played ? acc + '%' : '—'}</div><div class="dim small">${num(S.counters.gut_correct || 0)}/${num(played)} calls</div></section><section class="tile"><div class="eyebrow">Streak loot</div><div class="dim small">Every 5 in a row: +25¢. Every 10: a card pack + 30¢. XP per call grows with the streak.</div></section></div>
+  <div class="grid4"><section class="tile"><div class="eyebrow">Streak</div><div class="big">⚡ ${S.gut.streak}</div></section><section class="tile"><div class="eyebrow">Best streak</div><div class="big">${S.counters.gut_streak_best || 0}</div></section><section class="tile"><div class="eyebrow">Accuracy</div><div class="big">${played ? acc + '%' : '—'}</div><div class="dim small">${num(S.counters.gut_correct || 0)}/${num(played)} calls${(S.counters.gut_lab_n || 0) >= 3 ? ` · wording alone called ${S.counters.gut_lab_right || 0}/${S.counters.gut_lab_n}` : ''}</div></section><section class="tile"><div class="eyebrow">Streak loot</div><div class="dim small">Every 5 in a row: +25¢. Every 10: a card pack + 30¢. XP per call grows with the streak.</div></section></div>
   <section class="panel gut" aria-label="Round">${body}</section>
   ${Object.keys(S.gut.tags || {}).length ? `<section class="panel" aria-label="Your theories"><h2>Your theory log</h2><div class="dim small">What you think makes winners win — ${Object.entries(S.gut.tags).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${esc(t)} ×${n}`).join(' · ')}</div></section>` : ''}`;
 }
@@ -573,11 +586,14 @@ export function sprint() {
   else if (!run || (run.done && ui.dismissed === run.id)) {
     body = `${ui.error ? `<div class="note bad">${esc(ui.error)}</div>` : ''}
       <p class="help">Five rounds. Each one shows you something real people are watching, searching or arguing about <b>right now</b> and asks for one hook — your niche, your voice — using a specific move. Good ones go straight into your Idea Bank. Hooks you write here count for every hook quest.</p>
-      <div class="bar">${btn(`Start a sprint — ${Math.round(cfg.limitMs / 1000)}s per hook`, 'sprintStart', 'data-timed="1"', 'primary big')}${btn('No clock (no speed bonus)', 'sprintStart', 'data-timed="0"', '')}${unlocked('gauntlet') ? btn(`Gauntlet — ${cfg.gauntlet.rounds} prompts, ${cfg.gauntlet.limitMs / 1000}s each, double loot`, 'sprintStart', 'data-mode="gauntlet"', 'rare') : '<span class="dim small">🔒 Gauntlet (hard mode) at Lv 8</span>'}</div>${hist}`;
+      <div class="bar">${btn(`Start a sprint — ${Math.round(cfg.limitMs / 1000)}s per hook`, 'sprintStart', 'data-timed="1"', 'primary big')}${btn('No clock (no speed bonus)', 'sprintStart', 'data-timed="0"', '')}${unlocked('gauntlet') ? btn(`Gauntlet — ${cfg.gauntlet.rounds} prompts, ${cfg.gauntlet.limitMs / 1000}s each, double loot`, 'sprintStart', 'data-mode="gauntlet"', 'rare') : '<span class="dim small">🔒 Gauntlet (hard mode): rank A in a Sprint, or reach Lv 8</span>'}</div>
+      <p class="dim small">This is a drill: invent whatever detail the move needs. If you keep a line, swap in your true numbers before you post it.</p>${hist}`;
   } else if (run.done) {
     const rank = sp.last?.rank || 'D'; const best = hard ? sp.gbest : sp.best; const pb = run.total >= (best || 0) && (sp.runs || 0) > 1;
     body = `<div class="result" aria-label="Sprint result" data-card><div class="result-head">${gradeBadge(rank, 'xl')}<div><div class="eyebrow">${hard ? 'Gauntlet' : 'Run'} complete${pb ? ' · personal best' : ''}</div><div class="score">${run.total}<small>/${max}</small></div></div></div>
-      <div class="dim small">Best ${num(best || 0)} · ${ranksFor(n)}</div></div>
+      <div class="dim small">Best ${num(best || 0)} · ${ranksFor(n)}</div>
+      ${(() => { const up = [...cfg.ranks].reverse().map(([g, v]) => [g, Math.round((v * n) / cfg.rounds)]).find(([, v]) => v > run.total); const weak = [...run.rounds].sort((a, b) => (a.pts || 0) - (b.pts || 0))[0]; return up ? `<div class="chase"><b>${up[1] - run.total} points to rank ${esc(up[0])}.</b> Your weakest round gave ${weak?.pts ?? 0} of 120${weak && !weak.typeHit ? ' and missed its move (+10)' : ''}.</div>` : `<div class="chase"><b>Top rank.</b> ${max - run.total} points were still on the table.</div>`; })()}
+      ${!hard && unlocked('gauntlet') && (S.counters.gauntlets || 0) === 0 ? `<div class="chase">The Gauntlet is open: ${cfg.gauntlet.rounds} prompts, ${cfg.gauntlet.limitMs / 1000} seconds each, double loot. ${btn('Enter the Gauntlet', 'sprintStart', 'data-mode="gauntlet"', 'rare small')}</div>` : ''}</div>
       <div class="variants" aria-label="Your sprint hooks"><div class="eyebrow">Your hooks — keep the ones worth making</div>${run.rounds.map((r, i) => roundRow(r, i, true)).join('')}</div>
       <div class="bar">${btn('Run it back →', 'sprintStart', hard ? 'data-mode="gauntlet"' : `data-timed="${run.timed ? 1 : 0}"`, 'primary big')}${btn('Done', 'sprintDismiss', '', '')}</div>${hist}`;
   } else {
@@ -593,7 +609,7 @@ export function sprint() {
       const last = run.idx >= n - 1;
       body = `${head}${prompt}<div class="result" aria-label="Round result" data-card><div class="result-head">${gradeBadge(r.grade, 'xl')}<div><div class="eyebrow">+${r.pts} points</div><div class="score">${r.craft}<small> craft</small></div></div></div>
         <div class="dim">“${esc(r.text || '(blank)')}”</div>
-        <div class="sprint-break">${chip(`craft ${r.craft}`)} ${chip(r.typeHit ? `${m.hookTypes[r.type]} landed +10` : `${m.hookTypes[r.type]} missed${r.got ? ` — read as ${m.hookTypes[r.got] || r.got}` : ''}`, r.typeHit ? 'ok' : '')} ${run.timed ? chip(r.late ? 'over time — craft halved' : `speed +${r.speed}`, r.late ? '' : 'ok') : ''}</div>
+        <div class="sprint-break">${chip(`craft ${r.craft}`)} ${chip(r.typeHit ? `${m.hookTypes[r.type]} landed +10${r.got && r.got !== r.type && m.hookTypes[r.got] ? ` (also reads as ${m.hookTypes[r.got]})` : ''}` : `${m.hookTypes[r.type]} missed${r.got ? ` — read as ${m.hookTypes[r.got] || r.got}` : ''}`, r.typeHit ? 'ok' : '')} ${run.timed ? chip(r.late ? 'over time — craft halved' : `speed +${r.speed}`, r.late ? '' : 'ok') : ''}</div>
         <ul class="tips">${(r.tips || []).map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>
         <div class="bar">${last ? '' : btn('Next round →', 'sprintNext', '', 'primary big')}${r.text && r.text.length >= 6 ? (r.kept ? chip('in Idea Bank', 'ok') : btn('Keep in Idea Bank', 'sprintKeep', `data-i="${run.idx}"`, 'small')) : ''}</div>`;
     }

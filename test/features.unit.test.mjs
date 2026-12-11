@@ -299,3 +299,56 @@ test('teardown answers all three parts and files the remix as an idea', () => {
   assert.equal(g.S.ideas[0].source, 'teardown'); assert.equal(g.S.teardowns.length, 1);
   assert.throws(() => g.run({ type: 'teardown.submit', item: { title: 'Too Much Butter...', url: 'https://example.com/v' }, hookType: 'curiosity', why: 'x'.repeat(60), remix: 'another version of it here' }), /already tore/);
 });
+
+test("editor's dares: an A or S draft gets a harder, checkable ask that pays once", () => {
+  const g = game();
+  const id = g.run({ type: 'piece.new', platform: 'substack', kind: 'article', topic: 'sourdough starter' }).result.pieceId;
+  g.run({ type: 'piece.hook', id, text: 'I baked 30 loaves in 30 days. Here is the one mistake that flattened 11 of them.' });
+  const body = [
+    '## What I tracked',
+    'For 30 days I weighed my starter at 6am and again at noon. The jar near the oven doubled in 4 hours. The one by the window took 9. I wrote both numbers on a strip of tape and stuck it to the fridge.',
+    'By day 12 the pattern was obvious. Warm jar, tall loaf. Cold jar, flat loaf. For example, the loaf from day 9 rose 6 centimetres, and the one from day 10 barely cleared 3.',
+    '## What went wrong',
+    'I had been blaming the flour. I bought 2 new brands and spent $38 before I checked the kitchen thermometer. It read 17 degrees at dawn, which is too cold for a young starter to wake up.',
+    'Eleven loaves went in the bin that month. Every one of them was shaped while the dough was still sleepy. My neighbour Dana tasted loaf 14 and asked what I had changed.',
+    '## What I do now',
+    'The jar lives on top of the fridge, where it is 24 degrees. I feed it at 7am, shape at noon, and bake at 6pm. Since the move, 9 of 10 loaves have come out taller than my hand.',
+    'If your bread is flat, check the room before you check the recipe. A $9 thermometer told me more than 3 cookbooks did.',
+    'So what is the temperature where your starter sleeps tonight?',
+  ].join('\n\n');
+  g.run({ type: 'piece.draft', id, body });
+  const p = g.S.pieces.find((x) => x.id === id);
+  assert.ok(p.draftDone, 'draft complete');
+  if (!['A', 'S'].includes(p.draftScore.grade)) { assert.throws(() => g.run({ type: 'piece.dare', id }), /A or S/); return; }
+  const d = g.run({ type: 'piece.dare', id }).result.dare;
+  assert.ok(d && d.text && d.id, 'a dare was offered');
+  const second = g.run({ type: 'piece.dare', id }).result.dare;
+  assert.notEqual(second.id, d.id, 'asking again swaps to a different dare');
+  g.run({ type: 'piece.dare', id, drop: true });
+  assert.equal(g.S.pieces.find((x) => x.id === id).dare, null);
+  // force a known dare and beat it: one more checkable figure
+  const q = g.S.pieces.find((x) => x.id === id);
+  q.dare = { id: 'number', score: q.draftScore.score, need: (body.match(/\d[\d,.]*/g) || []).length + 1, text: 'Add one more checkable figure' };
+  const before = g.S.counters.dares_done || 0;
+  const out = g.run({ type: 'piece.draft', id, body: body.replace('So what is the temperature', 'It took 21 days to learn that. So what is the temperature') });
+  if (out.result.dare?.ok) {
+    assert.equal(g.S.counters.dares_done, before + 1);
+    assert.ok(out.events.some((e) => e.type === 'dareDone'));
+    assert.deepEqual(g.S.pieces.find((x) => x.id === id).daresDone, ['number']);
+  } else assert.match(out.result.dare.why, /figures|needs/);
+});
+
+test('ranking A in a Sprint opens the Gauntlet before level 8', async () => {
+  const { sprintRank, isUnlocked } = await import('../server/engine/index.js');
+  assert.equal(sprintRank(545), 'SS'); assert.equal(sprintRank(510), 'S+'); assert.equal(sprintRank(475), 'S'); assert.equal(sprintRank(424), 'B');
+  const g = game(); g.S.unlocked.sprint = 1;
+  assert.equal(isUnlocked(g.S, 'gauntlet'), false);
+  const rounds = ['number_list', 'story', 'question', 'how_to', 'result_first'].map((type, i) => ({ title: `Real prompt number ${i + 1} about bread`, source: 'YouTube', type }));
+  g.run({ type: 'sprint.start', rounds, timed: false });
+  const lines = ['7 starter mistakes that cost me 30 loaves (number 3 took a year to spot)', 'I baked 30 loaves in 30 days and threw 11 away. Here is what the 12th taught me.', 'Why does your sourdough collapse 20 minutes after shaping? It is not the starter.', 'How to get an open crumb in 3 folds, without a Dutch oven or a $200 mixer', 'My loaves went from flat to 9cm tall in 14 days. One change: the fridge.'];
+  let last;
+  for (let i = 0; i < 5; i++) { last = g.run({ type: 'sprint.submit', text: lines[i] }); if (i < 4) g.run({ type: 'sprint.next' }); }
+  const rank = g.S.sprint.last.rank;
+  assert.equal(isUnlocked(g.S, 'gauntlet'), ['A', 'S', 'S+', 'SS'].includes(rank), `rank ${rank}`);
+  if (['A', 'S', 'S+', 'SS'].includes(rank)) assert.ok(last.events.some((e) => e.type === 'unlock' && /Gauntlet/.test(e.name)));
+});

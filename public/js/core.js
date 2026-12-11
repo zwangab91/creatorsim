@@ -41,7 +41,7 @@ export function meter(label, value, max = 100, cls = '') {
   const pct = Math.max(0, Math.min(100, max ? (value / max) * 100 : 0));
   return `<div class="meter ${cls}" data-meter="${esc(label)}" data-value="${Math.round(value)}" data-max="${max}" role="progressbar" aria-label="${esc(label)}" aria-valuenow="${Math.round(value)}" aria-valuemax="${max}"><span class="meter-label">${esc(label)}</span><span class="meter-track"><i style="width:${pct.toFixed(1)}%"></i></span><span class="meter-val">${num(Math.round(value))}${max !== 100 ? `/${num(max)}` : ''}</span></div>`;
 }
-export const gradeBadge = (g, size = '') => `<span class="grade grade-${g || 'none'} ${size}" aria-label="Grade ${g || 'none'}">${g || '–'}</span>`;
+export const gradeBadge = (g, size = '') => `<span class="grade grade-${g ? String(g)[0] : 'none'}${g && String(g).length > 1 ? ' grade-over' : ''} ${size}" aria-label="Grade ${g || 'none'}">${g || '–'}</span>`;
 export const chip = (text, cls = '') => `<span class="chip ${cls}">${esc(text)}</span>`;
 export function platChip(id, kind) {
   const p = plat(id); const k = kind ? G.meta.kinds[kind] : null;

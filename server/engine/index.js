@@ -104,7 +104,7 @@ function touchFlow(S, E, ctx) {
 
 // Moments Mo always speaks for. Everything else is chatter: rate-limited and never repeated back to back.
 const MO_ALWAYS = new Set(['welcome', 'firstHook', 'firstShipReal', 'shippedReal', 'streakLost', 'comeback', 'revenueFirst', 'unlockApp', 'levelUp', 'dailyAllDone', 'logoff', 'idleNudge']);
-const MO_GAP_MS = 45000;
+const MO_GAP_MS = 150000;   // chatter at most every two and a half minutes; milestones always speak
 export function shortName(S) { const n = String(S.profile.name || '').split(/\s+[—–|:·-]\s+|[,(]/)[0].trim(); const w = n.split(/\s+/); return (w.length > 2 ? w[0] : n) || 'you'; }
 function mo(S, E, ctx, key, vars = {}, from = 'mo') {
   const pool = (MO_LINES[key] && MO_LINES[key].length ? MO_LINES[key] : FALLBACK_MO[key]) || [];
@@ -361,7 +361,7 @@ function settle(S, E, ctx) {
         S.coins += a.coins; bump(S, 'coins_earned', a.coins);
         E.push({ type: 'achievement', id: a.id, name: a.name, blurb: a.blurb, coins: a.coins });
         feed(S, ctx, '🏆', `Trophy: ${a.name}`);
-        if (ctx.rng() < 0.5) mo(S, E, ctx, 'achievement', { title: a.name });
+        if (a.coins >= 150 && ctx.rng() < 0.5) mo(S, E, ctx, 'achievement', { title: a.name });   // Mo only remarks on the big ones
       }
     }
   }
@@ -493,7 +493,7 @@ A['session.end'] = (S, E, ctx, a) => {
   mo(S, E, ctx, 'logoff');
   E.push({ type: 'sessionEnd', minutes: Math.round((s.end - s.start) / 60000), xp: S.xp - s.xpStart, actions: s.actions });
 };
-A['session.beat'] = () => {};
+A['session.beat'] = (S, E, ctx, a) => { if (a.active === true && S.flow?.chain && ctx.now - S.flow.last <= FLOW_WINDOW_MS) S.flow.last = ctx.now; };
 
 A.onboard = (S, E, ctx, a) => {
   const name = clip(String(a.name || '').trim(), 40); if (name.length < 2) throw err('Pick a creator name (at least 2 characters).');
@@ -619,6 +619,52 @@ A['piece.pickHook'] = (S, E, ctx, a) => {
   if (swapped) E.push({ type: 'toast', tone: 'info', text: 'Your draft\'s first line was updated to match.' });
 };
 
+// Editor's dares. An A or S draft has nothing left to fix, which is exactly when a strong writer gets bored.
+// A dare is one harder, checkable ask on that same draft. Optional, three per piece, paid once each.
+const DIM_NAME = { length: 'length', structure: 'structure', readability: 'readability', substance: 'substance', ending: 'ending', promise: 'promise' };
+const draftFacts = (body, r) => {
+  const st = textStats(body); const zh = st.isCJK;
+  const lens = (st.sentences || []).map((x) => (zh ? textStats(x).zi : textStats(x).words));
+  const lastLine = (st.lines || []).slice(-1)[0] || '';
+  return { zh, words: st.words, longest: lens.length ? Math.max(...lens) : 0, nums: (body.match(/\d[\d,.]*/g) || []).length, asks: /[?？]\s*$/.test(lastLine), score: r.score, dims: r.dims || {} };
+};
+const DARES = [
+  { id: 'meter', ok: (f) => Object.entries(f.dims).some(([k, v]) => DIM_NAME[k] && v < 90),
+    make: (f) => { const [k, v] = Object.entries(f.dims).filter(([k]) => DIM_NAME[k]).sort((a, b) => a[1] - b[1])[0]; return { k, from: v, target: Math.min(100, Math.max(90, v + 10)) }; },
+    text: (d) => `Your lowest meter is ${DIM_NAME[d.k]} (${d.from}). Take it to ${d.target} or higher without the total dropping.`,
+    check: (d, f) => ((f.dims[d.k] || 0) >= d.target && f.score >= d.score ? null : `${DIM_NAME[d.k]} is at ${f.dims[d.k] ?? 0} (needs ${d.target}) and the total is ${f.score} (needs ${d.score}).`) },
+  { id: 'cut', ok: (f) => f.words >= 70,
+    make: (f) => ({ max: Math.floor(f.words * 0.85) }),
+    text: (d, f) => `Cut it from ${d.words} ${f.zh ? '字-equivalent words' : 'words'} to ${d.max} or fewer and stay within 2 points of ${d.score}. Every line that survives has to earn it.`,
+    check: (d, f) => (f.words <= d.max && f.score >= d.score - 2 ? null : `It is ${f.words} words (needs ${d.max} or fewer) at ${f.score} (needs ${d.score - 2}).`) },
+  { id: 'tight', ok: (f) => f.longest > (f.zh ? 48 : 24),
+    make: (f) => ({ max: f.zh ? 44 : 22 }),
+    text: (d, f) => `Your longest sentence runs ${d.longest} ${f.zh ? '字' : 'words'}. Get every sentence to ${d.max} or fewer and stay within 2 points of ${d.score}.`,
+    check: (d, f) => (f.longest <= d.max && f.score >= d.score - 2 ? null : `The longest sentence is ${f.longest} (needs ${d.max} or fewer) at ${f.score} (needs ${d.score - 2}).`) },
+  { id: 'number', ok: (f) => f.nums < 6,
+    make: (f) => ({ need: f.nums + 1 }),
+    text: (d) => `Add one more checkable figure — a count, a price, a date, a duration — and stay within 2 points of ${d.score}. A real one: you will have to stand behind it.`,
+    check: (d, f) => (f.nums >= d.need && f.score >= d.score - 2 ? null : `I count ${f.nums} figures (needs ${d.need}) at ${f.score} (needs ${d.score - 2}).`) },
+  { id: 'question', ok: (f) => !f.asks,
+    make: () => ({}),
+    text: (d) => `End on a question you actually want answered — the kind that gets replies — and stay within 2 points of ${d.score}.`,
+    check: (d, f) => (f.asks && f.score >= d.score - 2 ? null : `${f.asks ? 'It ends on a question, but' : 'The last line is not a question yet, and'} the total is ${f.score} (needs ${d.score - 2}).`) },
+];
+const DARE_REWARD = { xp: 30, coins: 12 };
+const dareOpen = (p) => p.draftDone && p.status !== 'shipped' && p.draftScore && gradeRank(p.draftScore.grade) >= 3 && (p.daresDone || []).length < 3;
+A['piece.dare'] = (S, E, ctx, a) => {
+  const p = getPiece(S, a.id); if (!dareOpen(p)) throw err('Dares open on a finished draft graded A or S (three per piece).');
+  if (a.drop) { p.dare = null; return {}; }
+  const f = draftFacts(p.body || '', { score: p.draftScore.score, dims: p.draftScore.dims });
+  const done = new Set(p.daresDone || []); const skip = p.dare?.id;
+  const pool = DARES.filter((d) => !done.has(d.id) && d.id !== skip && d.ok(f));
+  if (!pool.length) throw err(skip ? 'No other dare fits this draft right now.' : 'Nothing left to dare on this draft — it is as tight as the editor can measure.');
+  const d = pool[(S.counters.dares_taken || 0) % pool.length]; bump(S, 'dares_taken');
+  const base = { id: d.id, score: f.score, words: f.words, longest: f.longest, ts: ctx.now, ...d.make(f) };
+  p.dare = { ...base, text: d.text(base, f) };
+  return { dare: p.dare };
+};
+
 A['piece.draft'] = (S, E, ctx, a) => {
   const p = getPiece(S, a.id); if (p.status === 'shipped') throw err('This piece already shipped.');
   if (!p.hook) throw err('Score a hook first — the draft hangs off it.');
@@ -641,6 +687,17 @@ A['piece.draft'] = (S, E, ctx, a) => {
     grantXp(S, E, ctx, 7 * cleared.length, `${cleared.length} editor's note${cleared.length > 1 ? 's' : ''} cleared`, { skill: 'story', flow: true });
     E.push({ type: 'notesFixed', n: cleared.length, notes: cleared.map((n) => clip(n.note || n.kind || '', 80)) });
   }
+  let dareResult = null;
+  if (p.dare && r.complete) {
+    const def = DARES.find((d) => d.id === p.dare.id); const miss = def ? def.check(p.dare, draftFacts(body, r)) : 'That dare no longer exists.';
+    if (!miss) {
+      (p.daresDone ||= []).push(p.dare.id); bump(S, 'dares_done'); const third = p.daresDone.length === 3;
+      grantXp(S, E, ctx, DARE_REWARD.xp, "Editor's dare beaten", { skill: 'story', flow: true });
+      const coins = DARE_REWARD.coins + (third ? 20 : 0); S.coins += coins; bump(S, 'coins_earned', coins);
+      E.push({ type: 'dareDone', text: clip(p.dare.text, 110), coins, third }); feed(S, ctx, '✎', `Editor's dare beaten on “${clip(p.topic, 40)}”`);
+      dareResult = { ok: true }; p.dare = null;
+    } else dareResult = { ok: false, why: miss };
+  }
   recraft(p); logPush(S, 'drafts', { s: r.score, d: r.dims, k: p.kind, ts: ctx.now }, 40);
   if (r.complete && !wasDone) {
     p.draftDone = true; bump(S, 'drafts'); if (gradeRank(r.grade) >= 3) { bump(S, 'drafts_a'); p.draftA = true; }
@@ -654,7 +711,8 @@ A['piece.draft'] = (S, E, ctx, a) => {
     E.push({ type: 'toast', tone: 'info', text: r.measure.n < (r.measure.min ?? spec.bodyMin) ? `Saved. ${(r.measure.min ?? spec.bodyMin) - r.measure.n} more ${r.measure.unit} to reach the minimum.` : 'Saved. Not quite complete yet — check the tips.' });
   }
   if (r.complete) p.draftBest = ['D', 'C', 'B', 'A', 'S'][Math.max(gradeRank(p.draftBest || 'D'), gradeRank(r.grade))];
-  return { draft: p.draftScore, cleared: cleared.length };
+  if (dareResult && !dareResult.ok) E.push({ type: 'toast', tone: 'info', text: `Dare not beaten yet. ${dareResult.why}` });
+  return { draft: p.draftScore, cleared: cleared.length, dare: dareResult };
 };
 
 A['piece.package'] = (S, E, ctx, a) => {
@@ -770,6 +828,7 @@ A['piece.remix'] = (S, E, ctx, a) => {
 A['gut.result'] = (S, E, ctx, a) => {
   if (!isUnlocked(S, 'gut')) throw err('Gut Check unlocks at level 2.');
   bump(S, 'gut_played'); touchFlow(S, E, ctx);
+  if (a.lab === true || a.lab === false) { bump(S, 'gut_lab_n'); if (a.lab) bump(S, 'gut_lab_right'); }   // how often wording alone called it
   const src = (S.gut.bySource ||= {}); const row = (src[a.source || 'web'] ||= { n: 0, ok: 0 }); row.n++; if (a.correct) row.ok++;
   const stake = isUnlocked(S, 'stakes') ? Math.max(0, Math.min(100, S.coins, Math.floor(Number(a.stake) || 0))) : 0;
   if (stake) { if (a.correct) { S.coins += stake; bump(S, 'coins_earned', stake); bump(S, 'stakes_won'); } else S.coins -= stake; E.push({ type: 'stake', won: !!a.correct, amount: stake }); }
@@ -1015,15 +1074,17 @@ A['prompt.draw'] = (S, E, ctx) => {
 
 
 // ---------- Hook Sprint: a timed arcade run on real prompts ----------
-export const SPRINT = { rounds: 5, limitMs: 90000, graceMs: 4000, ranks: [['S', 475], ['A', 425], ['B', 360], ['C', 300]], gauntlet: { rounds: 10, limitMs: 60000, mult: 2 } };
-const SPRINT_BONUS = { S: { xp: 80, coins: 40 }, A: { xp: 60, coins: 25 }, B: { xp: 45, coins: 15 }, C: { xp: 30, coins: 8 }, D: { xp: 15, coins: 3 } };
+export const SPRINT = { rounds: 5, limitMs: 90000, graceMs: 4000, ranks: [['SS', 545], ['S+', 510], ['S', 475], ['A', 425], ['B', 360], ['C', 300]], gauntlet: { rounds: 10, limitMs: 60000, mult: 2 } };
+const SPRINT_ORDER = ['D', 'C', 'B', 'A', 'S', 'S+', 'SS'];
+const sprintIdx = (r) => SPRINT_ORDER.indexOf(r);
+const SPRINT_BONUS = { SS: { xp: 140, coins: 90 }, 'S+': { xp: 105, coins: 60 }, S: { xp: 80, coins: 40 }, A: { xp: 60, coins: 25 }, B: { xp: 45, coins: 15 }, C: { xp: 30, coins: 8 }, D: { xp: 15, coins: 3 } };
 function sprintState(S) { return (S.sprint ||= { best: 0, runs: 0, run: null, last: null, recent: [], history: [], seen: [] }); }
 export function sprintRank(total, rounds = SPRINT.rounds) { for (const [g, min] of SPRINT.ranks) if (total >= (min * rounds) / SPRINT.rounds) return g; return 'D'; }
 
 A['sprint.start'] = (S, E, ctx, a) => {
   if (!isUnlocked(S, 'sprint')) throw err('Hook Sprint is still locked.');
   const sp = sprintState(S);
-  const hard = a.mode === 'gauntlet'; if (hard && !isUnlocked(S, 'gauntlet')) throw err('The Gauntlet unlocks at level 8.');
+  const hard = a.mode === 'gauntlet'; if (hard && !isUnlocked(S, 'gauntlet')) throw err('The Gauntlet unlocks at level 8, or the moment you rank A in a Sprint.');
   const want = hard ? SPRINT.gauntlet.rounds : SPRINT.rounds;
   const rounds = (Array.isArray(a.rounds) ? a.rounds : []).filter((r) => r && r.title && HOOK_TYPES[r.type]).slice(0, want)
     .map((r) => ({ title: clip(String(r.title), 160), source: clip(String(r.source || ''), 40), url: r.url ? String(r.url).slice(0, 400) : null, metric: clip(String(r.metric || ''), 40), type: r.type, text: null, pts: null }));
@@ -1075,18 +1136,25 @@ A['sprint.submit'] = (S, E, ctx, a) => {
     sp.last = { total: run.total, rank, ts: ctx.now, timed: run.timed, mode: run.mode || 'sprint' };
     if (!hard) sp.history = [...(sp.history || []), run.total].slice(-12);
     bump(S, 'sprints'); if (hard) bump(S, 'gauntlets'); else setMax(S, 'sprint_best', run.total);
-    if (gradeRank(rank) >= 2) bump(S, 'sprint_b_runs');
-    if (gradeRank(rank) >= 3) bump(S, 'sprint_a_runs'); if (rank === 'S') bump(S, 'sprint_s_runs');
+    if (sprintIdx(rank) >= 2) bump(S, 'sprint_b_runs');
+    if (sprintIdx(rank) >= 3) bump(S, 'sprint_a_runs'); if (sprintIdx(rank) >= 4) bump(S, 'sprint_s_runs');
+    if (sprintIdx(rank) >= 5) bump(S, 'sprint_splus_runs'); if (rank === 'SS') bump(S, 'sprint_ss_runs');
     if (run.rounds.every((x) => x.typeHit)) bump(S, 'sprint_perfect_type');
     const full = capOk(S, ctx, 'sprintrun', 6); const m = hard ? SPRINT.gauntlet.mult : 1;
     const b = { xp: SPRINT_BONUS[rank].xp * m, coins: SPRINT_BONUS[rank].coins * m };
     grantXp(S, E, ctx, b.xp * (full ? 1 : 0.5), `${hard ? 'Gauntlet' : 'Sprint'} finished — rank ${rank}`, { skill: 'hook', flow: true });
     S.coins += b.coins; bump(S, 'coins_earned', b.coins);
-    if (hard && gradeRank(rank) >= 3) giveLoot(S, E, ctx, { packs: 1 }, 'Gauntlet cleared');
+    if (hard && sprintIdx(rank) >= 3) giveLoot(S, E, ctx, { packs: 1 }, 'Gauntlet cleared');
     if (pb && prevBest > 0) grantXp(S, E, ctx, 20, 'New personal best');
     E.push({ type: 'sprintDone', total: run.total, rank, pb, prevBest, coins: b.coins, runs: sp.runs });
     feed(S, ctx, '⏱', `${hard ? 'Gauntlet' : 'Hook Sprint'}: ${run.total} pts — rank ${rank}${pb && prevBest ? ' (personal best)' : ''}`);
-    if (rank === 'S' || pb) say(S, E, ctx, pb && prevBest ? `${run.total}. That's ${run.total - prevBest} over your old best. Somewhere a blank page just got nervous.` : `Rank ${rank} on real prompts, against a clock. That's not a drill any more — that's the job.`);
+    // Ranking A proves the skill the Gauntlet asks for: open it now instead of making a strong player wait for level 8.
+    if (!hard && sprintIdx(rank) >= 3 && !isUnlocked(S, 'gauntlet')) {
+      S.unlocked.gauntlet = ctx.now; const f = FEATURES.find((x) => x.id === 'gauntlet');
+      E.push({ type: 'unlock', name: f?.name || 'Sprint Gauntlet', blurb: 'Ten prompts, 60 seconds each, double loot. Earned by rank, not by level.' });
+      feed(S, ctx, '🔓', 'Sprint Gauntlet unlocked by ranking A');
+      say(S, E, ctx, `Rank ${rank}. The five-round Sprint just got too small for you, so I opened the Gauntlet early: ten prompts, sixty seconds each. It is on the Sprint screen.`);
+    } else if (sprintIdx(rank) >= 4 || pb) say(S, E, ctx, pb && prevBest ? `${run.total}. That's ${run.total - prevBest} over your old best. Somewhere a blank page just got nervous.` : `Rank ${rank} on real prompts, against a clock. That's not a drill any more — that's the job.`);
   }
   return { round: r, done: run.done };
 };

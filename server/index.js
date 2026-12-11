@@ -143,13 +143,15 @@ async function gutNext(S) {
   let q = gutQueues.get(S.id);
   const seen = new Set(S.gut.seen || []);
   if (!q || !q.pairs.length) {
-    let res = await world.getGutPairs({ niche: S.profile.niche, lang: langOf(S), count: 14 });
+    let res = await world.getGutPairs({ niche: S.profile.niche, lang: langOf(S), count: 30 });
     // A cold catalog answers "still loading" with few or no pairs: give it one more window before giving up.
-    if ((!res.ok || (res.pairs?.length || 0) < 3) && stillLoading(res)) { await sleep(2500); res = await world.getGutPairs({ niche: S.profile.niche, lang: langOf(S), count: 14 }); }
+    if ((!res.ok || (res.pairs?.length || 0) < 3) && stillLoading(res)) { await sleep(2500); res = await world.getGutPairs({ niche: S.profile.niche, lang: langOf(S), count: 30 }); }
     if (!res.ok || !res.pairs?.length) throw uerr(`Couldn't load real data for Gut Check right now${res.error ? ` (${res.error})` : ''}. Try again in a moment.`, 503);
     const clean = res.pairs.filter((p) => !grim(p.a.text) && !grim(p.b.text));
-    let pairs = clean.filter((p) => !seen.has(p.id));
-    if (pairs.length < 3) { pairs = clean.length ? clean : res.pairs; S.gut.seen = []; }
+    const fair = clean.filter(fairPair);   // a call you can reason about: real gap, real sample, comparable time on the clock
+    const base = fair.length >= 4 ? fair : clean;
+    let pairs = base.filter((p) => !seen.has(p.id)).slice(0, 14);
+    if (pairs.length < 3) { pairs = (base.length ? base : res.pairs).slice(0, 14); S.gut.seen = []; }
     q = { pairs, current: null }; gutQueues.set(S.id, q);
   }
   q.current = q.pairs.shift();
@@ -164,9 +166,54 @@ function gutAnswer(S, body, events) {
   const correct = choice === winner;
   q.current = null;
   S.gut.seen = [...(S.gut.seen || []), c.id].slice(-400);
-  const out = run(S, { type: 'gut.result', correct, source: c.source, pairId: c.id, stake: body.stake });
+  const lab = labRead(c, winner);
+  const out = run(S, { type: 'gut.result', correct, source: c.source, pairId: c.id, stake: body.stake, lab: lab.pick ? lab.right : null });
   events.push(...out.events);
-  return { correct, winner, save: out.result?.save || null, note: c.note || null, sameAuthor: !!c.sameAuthor, kind: c.kind || 'post', a: c.a, b: c.b, metricLabel: c.metricLabel, ratio: Math.round((Math.max(c.a.value, c.b.value) / Math.max(1, Math.min(c.a.value, c.b.value))) * 10) / 10, streak: S.gut.streak, typeA: classifyHook(c.a.text), typeB: classifyHook(c.b.text) };
+  return { correct, winner, save: out.result?.save || null, note: c.note || ageNote(c) || null, lab, sameAuthor: !!c.sameAuthor, kind: c.kind || 'post', a: c.a, b: c.b, metricLabel: c.metricLabel, ratio: Math.round((Math.max(c.a.value, c.b.value) / Math.max(1, Math.min(c.a.value, c.b.value))) * 10) / 10, streak: S.gut.streak, typeA: classifyHook(c.a.text), typeB: classifyHook(c.b.text) };
+}
+
+// A Gut Check call should be winnable by reading the two lines. Three things make it a coin flip instead:
+// a gap too small to mean anything, a sample too small to trust, and an older post that won by being older.
+function fairPair(p) {
+  const a = p.a, b = p.b; const hi = Math.max(a.value, b.value), lo = Math.min(a.value, b.value);
+  if (hi < (/view|play|播放|pageview/i.test(p.metricLabel || '') ? 5000 : 60)) return false;
+  if (hi / Math.max(1, lo) < 1.35) return false;
+  if (a.ageDays != null && b.ageDays != null) {
+    const [old, young] = a.ageDays >= b.ageDays ? [a, b] : [b, a];
+    if (young.ageDays < 3) return false;   // still inside its launch burst
+    if (old.ageDays / Math.max(1, young.ageDays) > 3 && young.ageDays < 90 && old.value > young.value) return false;
+  }
+  return true;
+}
+function ageNote(c) {
+  const a = c.a.ageDays, b = c.b.ageDays; if (a == null || b == null) return null;
+  const r = Math.max(a, b) / Math.max(1, Math.min(a, b)); if (r < 2 || Math.min(a, b) >= 90) return null;
+  return `Keep in mind: ${a > b ? 'A' : 'B'} has been up about ${Math.round(r)}× longer.`;
+}
+// The Lab's own call on the same two lines, shown after the reveal. It reads wording only, and says so when wording lost.
+const LAB_CTX = { youtube: ['youtube', 'video'], bilibili: ['bilibili', 'video'], substack: ['substack', 'article'], medium: ['medium', 'article'], devto: ['medium', 'article'], sspai: ['medium', 'article'], juejin: ['medium', 'article'], hackernews: ['x', 'post'], bluesky: ['bluesky', 'post'], mastodon: ['bluesky', 'post'] };
+const EDGE = { specificity: 'is more specific', curiosity: 'opens a bigger loop', stakes: 'puts more at stake', clarity: 'reads cleaner', fit: 'fits the format better' };
+const EDGE_ZH = { specificity: '更具体', curiosity: '悬念更大', stakes: '利害更清楚', clarity: '更好读', fit: '更合这个平台的长度' };
+function labRead(c, winner) {
+  try {
+    const [platform, kind] = LAB_CTX[c.source] || ['x', 'post'];
+    const sa = SC.scoreHook(c.a.text, { platform, kind }), sb = SC.scoreHook(c.b.text, { platform, kind });
+    const w = winner === 'a' ? sa : sb, l = winner === 'a' ? sb : sa; const zh = w.lang === 'zh';
+    const pick = Math.abs(sa.score - sb.score) < 3 ? null : (sa.score > sb.score ? 'a' : 'b');
+    const edges = Object.keys(EDGE).map((k) => [k, (w.dims?.[k] || 0) - (l.dims?.[k] || 0)]).filter(([, d]) => d >= 12).sort((x, y) => y[1] - x[1]).slice(0, 2);
+    const top = edges[0]?.[0]; const detail = top && w.why?.[top] ? String(w.why[top]) : '';
+    let line;
+    if (zh) {
+      line = !pick ? `实验室给这两个标题的文案分几乎一样（${sa.score} 对 ${sb.score}）。决定胜负的东西不在标题里：选题、时机、封面。`
+        : pick === winner ? `只看文案，赢的那条${edges.length ? edges.map(([k]) => EDGE_ZH[k]).join('、') : '略胜一筹'}（文案分 ${w.score} 对 ${l.score}）${detail ? `——${detail}` : ''}。实验室只读得到文字，看不到选题、封面和推荐量。`
+        : `只看文案，实验室会选另一条（${l.score} 对 ${w.score}）。这一局是选题、时机或封面赢了文案——直觉训练练的就是这个。`;
+    } else {
+      line = !pick ? `The Lab scores these two lines about the same (${sa.score} vs ${sb.score}). Whatever decided this lives outside the wording: topic, timing, thumbnail.`
+        : pick === winner ? `On wording, the winner ${edges.length ? edges.map(([k]) => EDGE[k]).join(' and ') : 'is slightly stronger line for line'} (craft ${w.score} vs ${l.score})${detail ? ` — ${detail}` : ''}. The Lab reads the words only; it cannot see the topic's pull, the thumbnail, or who was shown the post.`
+        : `On wording alone the Lab would have picked the other one (craft ${l.score} vs ${w.score}). Topic, timing or packaging beat the line here, which is exactly what a gut check trains.`;
+    }
+    return { pick, right: pick ? pick === winner : null, a: { score: sa.score, grade: sa.grade }, b: { score: sb.score, grade: sb.grade }, line };
+  } catch { return { pick: null, right: null, line: '' }; }
 }
 
 // Real feeds are messy: drop emoji-only / shortcode-only junk and stop one author flooding a list.

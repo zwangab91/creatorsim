@@ -168,7 +168,7 @@ test('hook sprint: five scored rounds, type and speed bonuses, personal best, ke
   g.run({ type: 'sprint.next' });
   const late = g.run({ type: 'sprint.submit', text: '7 tools every new baker buys and only 2 they actually need' }, SPRINT.limitMs + SPRINT.graceMs + 5000).result.round;
   assert.equal(late.late, true); assert.equal(late.speed, 0);
-  assert.equal(sprintRank(600), 'S'); assert.equal(sprintRank(0), 'D');
+  assert.equal(sprintRank(600), 'SS'); assert.equal(sprintRank(520), 'S+'); assert.equal(sprintRank(480), 'S'); assert.equal(sprintRank(0), 'D');
 });
 
 test('content is internally consistent', () => {

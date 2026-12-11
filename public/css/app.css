@@ -181,3 +181,8 @@ table.board { width: 100%; border-collapse: collapse; font-size: 13.5px; margin:
 .audit-g.g-S { background: #ffd24a; color: #1a1400; } .audit-g.g-A { background: #55d98b; color: #04210f; } .audit-g.g-B { background: #5aa9ff; color: #041527; } .audit-g.g-C { background: rgba(255,255,255,.18); } .audit-g.g-D { background: rgba(255,90,90,.35); }
 .note-row.sev-good { border-left-color: #55d98b; }
 .wide-head { margin-top: 16px; padding-top: 10px; border-top: 1px dashed var(--line, rgba(128,128,128,.3)); } .wide-head .dim { text-transform: none; letter-spacing: 0; font-weight: 400; }
+
+.grade.grade-over { box-shadow: 0 0 0 2px #ffd24a, 0 0 14px rgba(255,210,74,.6); letter-spacing: -.04em; }
+.chase { margin-top: 8px; padding: 8px 10px; border-left: 3px solid #ffd24a; background: rgba(255,210,74,.08); border-radius: 6px; font-size: 13.5px; }
+.labread { margin: 10px 0; padding: 9px 12px; background: var(--surface2); border-radius: 8px; font-size: 13.5px; } .labread .eyebrow { display: inline-block; margin-right: 8px; }
+.dare { margin-top: 12px; padding: 10px 12px; border: 1px dashed rgba(255,210,74,.55); border-radius: 10px; font-size: 13.5px; } .dare.on { border-style: solid; background: rgba(255,210,74,.07); } .dare .eyebrow { display: block; }

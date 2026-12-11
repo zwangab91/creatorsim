@@ -34,6 +34,7 @@ function toast(html, cls = '', ms = 5200) {
   setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 350); }, ms);
 }
 const modalQueue = [];
+const heldLevelups = [];
 function modal(html, label) { modalQueue.push({ html, label }); if (modalQueue.length === 1) showModal(); }
 function showModal() {
   const m = modalQueue[0]; const root = $('#modal-root');
@@ -71,6 +72,7 @@ function handleEvents(events = []) {
     else if (e.type === 'card') line('▚', `Card drop: ${esc(e.name)}`, `${esc(e.rarity)}${e.isNew ? ' · NEW' : ` · duplicate → +${e.dust}¢`}`);
     else if (e.type === 'loot' && e.reason && !events.some((x) => x.type === 'chest' && x.name === e.reason) && (e.packs || e.rare || e.title || /^(Gut streak|Gauntlet|Day \d+ streak)/.test(e.reason))) line('✚', `${esc(e.reason)}`, `${esc(rewardText(e))}${e.title ? ' — wear it from You → Settings' : ''}`);
     else if (e.type === 'episode') { line('▤', `${esc(e.series)} — episode ${e.n} done`, e.n % 3 === 0 ? 'Third-episode pack dropped.' : 'The run is alive.'); sfx = 'quest'; }
+    else if (e.type === 'dareDone') { line('✎', `Editor's dare beaten${e.third ? ' — all three on this piece' : ''}`, `${esc(e.text)} · +${e.coins}¢`); sfx = 'quest'; }
     else if (e.type === 'notesFixed') line('✎', `${e.n} editor's note${e.n > 1 ? 's' : ''} cleared`, esc((e.notes || []).slice(0, 2).join(' · ')));
     else if (e.type === 'encore') { line('✦', e.n > 1 ? 'Double Encore board is up' : 'Encore board is up', 'Three bigger asks. Rare pack in the chest.'); }
     else if (e.type === 'stake') line(e.won ? '¢' : '¢', e.won ? `High Stakes: +${e.amount}¢` : `High Stakes: −${e.amount}¢`, '');
@@ -81,7 +83,7 @@ function handleEvents(events = []) {
     else if (e.type === 'toast') { toast(esc(e.text), e.tone || ''); if (e.tone === 'bad') SFX.bad(); }
     else if (e.type === 'followers' && e.delta) toast(`<b>${e.delta > 0 ? '▲ +' : '▼ '}${num(e.delta)} on ${esc(e.name)}</b><div class="small">Now ${num(e.total)} — real people.</div>`, e.delta > 0 ? 'quest' : '');
     else if (e.type === 'bought') toast(`<b>Bought ${esc(e.name)}</b><div class="small">−${e.price}¢</div>`);
-    else if (e.type === 'sprintDone') { toast(`<b>⏱ ${e.total} pts — rank ${esc(e.rank)}</b><div class="small">${e.pb && e.prevBest ? `New personal best (was ${e.prevBest}). ` : ''}+${e.coins}¢</div>`, 'quest', 8000); if (e.pb || e.rank === 'S' || e.rank === 'A') confetti = true; sfx = 'quest'; }
+    else if (e.type === 'sprintDone') { toast(`<b>⏱ ${e.total} pts — rank ${esc(e.rank)}</b><div class="small">${e.pb && e.prevBest ? `New personal best (was ${e.prevBest}). ` : ''}+${e.coins}¢</div>`, 'quest', 8000); if (e.pb || ['A', 'S', 'S+', 'SS'].includes(e.rank)) confetti = true; sfx = 'quest'; }
   }
   if (lines.length) {
     const shown = lines.slice(0, 6).join('') + (lines.length > 6 ? `<div class="small">+${lines.length - 6} more — see Activity on Home</div>` : '');
@@ -99,7 +101,12 @@ function handleEvents(events = []) {
       ${e.mode === 'shipped' ? `<div class="small">${e.verified ? 'Verified live ✓ — real numbers will show up when you sync.' : 'Saved on your honor — log its numbers when you check in.'} Come back in 24h for the stats check-in.</div>` : '<div class="small">It counts as finished. Polish it, work the production board, or ship it from the Vault any time for the big loot.</div>'}
       <button type="button" class="btn primary big" data-act="closeModal">Next</button></div>`, e.mode === 'shipped' ? 'Shipped' : 'Banked');
   }
-  for (const e of events.filter((x) => x.type === 'levelup')) {
+  // A level-up never covers a running clock: mid-Sprint it becomes a one-line toast and the dialog waits for the run to end.
+  const racing = !!(G.S?.sprint?.run && !G.S.sprint.run.done);
+  const lvls = events.filter((x) => x.type === 'levelup');
+  if (racing && lvls.length) { heldLevelups.push(...lvls); toast(`<b>⬆ Level ${lvls[lvls.length - 1].level}</b><div class="small">Details when the run is over.</div>`, 'unlock', 4000); }
+  const due = racing ? [] : [...heldLevelups.splice(0), ...lvls];
+  for (const e of due) {
     SFX.level(); burst();
     modal(`<div class="lvlup"><div class="eyebrow">Level up</div><div class="lvlup-n">Level ${e.level}</div><div class="lvlup-t">${esc(e.title)}</div>
       ${e.unlocks.length ? `<div class="lvlup-unlocks">${e.unlocks.map((u) => `<div class="lvlup-unlock" data-card><b>🔓 ${esc(u.name)}</b><div class="small">${esc(u.blurb || '')}${u.where ? ` <i>${esc(u.where)}.</i>` : ''}</div></div>`).join('')}</div>` : ''}
@@ -134,11 +141,12 @@ function render() {
 function setState(d) { if (d.state) G.S = d.state; if (d.view) G.V = d.view; }
 function nav(to, arg = null) {
   G.route = to; G.arg = arg; G.ui.studio.stage = null;
+  if (to === 'gut' && G.ui.gut.reveal) { G.ui.gut.reveal = null; G.ui.gut.pair = null; }   // an answered round is history: never replay its verdict on the way back in
   const h = `#/${to}${arg ? '/' + arg : ''}`; if (location.hash !== h) history.pushState(null, '', h);
   render(); $('#main')?.scrollTo(0, 0); onEnter();
 }
 function fromHash() { const [, r, a] = location.hash.split('/'); G.route = r || 'home'; G.arg = a || null; }
-window.addEventListener('popstate', () => { fromHash(); render(); onEnter(); });
+window.addEventListener('popstate', () => { fromHash(); if (G.route === 'gut' && G.ui.gut.reveal) { G.ui.gut.reveal = null; G.ui.gut.pair = null; } render(); onEnter(); });
 
 async function act(action, opts = {}) {
   if (busy && !opts.force) return null;
@@ -171,7 +179,15 @@ function measure(text, unit) {
 }
 function updateCount(el) {
   const out = document.querySelector(`[data-count-for="${CSS.escape(el.dataset.keep)}"]`); if (!out) return;
-  const [n, u] = measure(el.value, el.dataset.count); out.textContent = `${n} ${u}`;
+  const [n, u] = measure(el.value, el.dataset.count); let text = `${n} ${u}`;
+  if (el.dataset.count === 'posts' && el.dataset.perPost) {   // a thread writer needs each post's count while typing, not after scoring
+    const cap = Number(el.dataset.perPost); const posts = el.value.trim().split(/\n\s*\n/).filter((x) => x.trim());
+    const lens = posts.map((x) => measure(x, 'c')); const zh = lens.some((l) => l[1] === '字'); const lim = zh ? Math.floor(cap / 2) : cap;
+    const over = lens.map((l, i) => (l[0] > lim ? `post ${i + 1} is ${l[0]}/${lim}` : null)).filter(Boolean);
+    const cur = posts.length ? lens[lens.length - 1][0] : 0;
+    text += posts.length ? ` · this post ${cur}/${lim}${over.length ? ` · over: ${over.join(', ')}` : ' · all within the limit'}` : '';
+  }
+  out.textContent = text;
 }
 
 // ---------------- handlers ----------------
@@ -301,6 +317,8 @@ const H = {
   },
   sprintNext: async () => { const d = await act({ type: 'sprint.next' }, { noRender: true }); if (d) { const run = G.S.sprint.run; G.ui.sprint.t0 = Date.now(); G.ui.sprint.key = `${run.id}:${run.idx}`; } render(); document.querySelector('[data-form="sprint"] textarea')?.focus(); },
   sprintKeep: (el) => act({ type: 'sprint.keep', i: Number(el.dataset.i) }),
+  dareTake: async (el) => { await act({ type: 'piece.dare', id: el.dataset.id }); },
+  dareDrop: async (el) => { await act({ type: 'piece.dare', id: el.dataset.id, drop: true }); },
   sprintQuit: async () => { if (confirm('Quit this run? It won\'t count.')) await act({ type: 'sprint.quit' }); },
   sprintDismiss: () => { G.ui.sprint.dismissed = G.S.sprint?.run?.id; render(); },
   // scout

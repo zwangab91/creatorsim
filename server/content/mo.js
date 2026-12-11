@@ -198,7 +198,7 @@ export const MO_LINES = {
     `Nice autopsy. Every hit is a recipe if you look closely enough.`,
     `That's how you study, {name}. Not "wow, viral" — "why, exactly?"`,
     `Teardown done. You now know one more thing that works on real humans. Use it today.`,
-    `Good breakdown. Your remix hook is in the Idea Bank. It's better than you think.`,
+    `Filed. Your version is in the Idea Bank — the grade next to it is the Lab's honest read, so use the tip.`,
     `You took it apart and rebuilt it your way. Structure borrowed, voice yours.`,
   ],
   trendSaved: [
