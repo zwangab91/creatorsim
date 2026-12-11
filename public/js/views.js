@@ -411,6 +411,20 @@ function productionBoard(p) {
     ${list.map((t, i) => `<label class="check"><input type="checkbox" data-act-change="prod" data-id="${p.id}" data-i="${i}" ${done.includes(i) ? 'checked' : ''}> ${esc(t)}</label>`).join('')}
     <div class="dim small">Tick these as you really do them. A few XP each, and it keeps your streak alive on days when the work is filming or editing, not writing.</div></div>`;
 }
+// A script with beat markers ([HOOK], [1], [CTA]) is already a shot list: one row per beat, with how long it runs when spoken.
+function shotList(p) {
+  if (p.kind !== 'video' && p.kind !== 'short') return '';
+  const beats = []; let cur = null;
+  for (const raw of String(p.body || '').split('\n')) {
+    const l = raw.trim(); if (!l) continue;
+    const m = /^[\[【]([^\]】]{1,40})[\]】]\s*(.*)$/.exec(l);
+    if (m) { cur = { name: m[1], text: m[2] }; beats.push(cur); } else if (cur) cur.text += ` ${l}`; else { cur = { name: 'Open', text: l }; beats.push(cur); }
+  }
+  if (beats.length < 2) return '';
+  const secs = (t) => { const zi = (t.match(/[\u3400-\u9fff]/g) || []).length; const w = (t.replace(/[\u3400-\u9fff]/g, ' ').match(/[\p{L}\p{N}'’]+/gu) || []).length; return Math.max(1, Math.round((w / 150 + zi / 270) * 60)); };
+  const total = beats.reduce((a, b) => a + secs(b.text), 0);
+  return `<details class="shots"><summary>Shot list — ${beats.length} beats, about ${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')} spoken</summary><table class="board"><thead><tr><th>Shot</th><th>Beat</th><th>What is said</th><th>Runs</th><th>Got it</th></tr></thead><tbody>${beats.map((b, i) => `<tr><td>${i + 1}</td><td><b>${esc(b.name)}</b></td><td class="dim small">${esc(clip(b.text, 110))}</td><td>${secs(b.text)}s</td><td><input type="checkbox" data-keep="shot:${p.id}:${i}" aria-label="Shot ${i + 1} filmed" ${keep(`shot:${p.id}:${i}`, false) ? 'checked' : ''}></td></tr>`).join('')}</tbody></table><div class="dim small">Timings assume a speaking pace of 150 words a minute. Tick shots as you film them; the ticks stay on this device.</div></details>`;
+}
 function shipPanel(p) {
   const P = plat(p.platform); const caps = G.meta.caps[p.platform] || {};
   const text = shipText(p);
@@ -423,8 +437,9 @@ function shipPanel(p) {
     ${p.craft?.capped ? `<div class="dim small">Held back by the hook (${p.hookScore?.grade} ${p.hookScore?.score}): the rest of the piece scores ${p.craft.uncapped}, but nobody reads a strong draft behind a weak first line. Reopen the Hook stage to lift the cap.</div>` : ''}
     ${p.todo?.length ? `<div class="note">Still open from pre-flight: ${p.todo.map(esc).join(' · ')}</div>` : ''}
     ${needsMaking ? productionBoard(p) : ''}
+    ${shotList(p)}
     <ol class="shipsteps">
-      <li><b>${needsMaking ? 'Copy your script and packaging.' : 'Copy your work.'}</b> ${btn('Copy text', 'copy', `data-id="${p.id}"`, 'small')} ${btn('Download .txt', 'downloadPiece', `data-id="${p.id}"`, 'small')}</li>
+      <li><b>${needsMaking ? 'Copy your script and packaging.' : 'Copy your work.'}</b> ${btn('Copy text', 'copy', `data-id="${p.id}"`, 'small')} ${btn('Download .txt', 'downloadPiece', `data-id="${p.id}"`, 'small')}${p.kind === 'video' || p.kind === 'short' ? ` ${btn('Teleprompter', 'prompterOpen', `data-id="${p.id}"`, 'small')}` : ''}</li>
       <li><b>${needsMaking ? `Make it, then publish it on ${esc(P.name)} — for real.` : `Publish it on ${esc(P.name)} — for real.`}</b> <a class="btn small" href="${esc(compose)}" target="_blank" rel="noopener">Open ${esc(P.name)} ↗</a></li>
       <li><b>Paste the live link here.</b>
         <div class="inline"><input name="url" data-keep="ship:${p.id}" value="${esc(keep(`ship:${p.id}`))}" placeholder="https://…" aria-label="Live post URL">${btn('Verify & ship', 'ship', `data-id="${p.id}"`, 'primary')}</div>

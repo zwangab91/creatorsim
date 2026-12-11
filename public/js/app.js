@@ -261,7 +261,14 @@ const H = {
   scoreDraft: async (el) => { const f = form(el, 'draft'); const d = await act({ type: 'piece.draft', id: el.dataset.id, body: f.body }, { noRender: true }); if (d) { SFX.grade(); G.ui.studio.stage = 'draft'; } render(); },
   scorePackage: async (el) => { const f = form(el, 'package'); const d = await act({ type: 'piece.package', id: el.dataset.id, pkg: f }, { noRender: true }); if (d) { SFX.grade(); G.ui.studio.stage = 'package'; } render(); },
   preflight: async (el) => { const f = form(el, 'preflight'); const n = Number(el.dataset.n); const checks = Array.from({ length: n }, (_, i) => !!f[`pf${i}`]); const d = await act({ type: 'piece.preflight', id: el.dataset.id, checks }, { noRender: true }); if (d) G.ui.studio.stage = null; render(); },
-  downloadPiece: (el) => { const p = piece(el.dataset.id); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([shipText(p)], { type: 'text/plain;charset=utf-8' })); a.download = `${(p.topic || 'piece').replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 50)}.txt`; a.click(); toast('Saved as a text file.', 'info'); },
+  downloadPiece: (el) => { const p = piece(el.dataset.id); const a = document.createElement('a'); const making = ['video', 'short', 'carousel'].includes(p.kind); a.href = URL.createObjectURL(new Blob([making ? `${shipText(p)}\n\n--- ${p.kind === 'carousel' ? 'SLIDES' : 'SCRIPT'} ---\n\n${p.body || ''}` : shipText(p)], { type: 'text/plain;charset=utf-8' })); a.download = `${(p.topic || 'piece').replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 50)}.txt`; a.click(); toast('Saved as a text file.', 'info'); },
+  prompterOpen: (el) => prompterOpen(piece(el.dataset.id)),
+  tpToggle: () => tpPlay(!TP.playing),
+  tpSpeed: (el) => { TP.wpm = Math.max(80, Math.min(260, TP.wpm + Number(el.dataset.d))); setKeep('tp:wpm', TP.wpm); tpPaint(); },
+  tpSize: (el) => { TP.size = Math.max(24, Math.min(96, TP.size + Number(el.dataset.d))); setKeep('tp:size', TP.size); tpPaint(); },
+  tpMirror: () => { TP.mirror = !TP.mirror; tpPaint(); },
+  tpRestart: () => { tpPlay(false); const sc = document.getElementById('tp-scroll'); if (sc) { sc.scrollTop = 0; TP.y = 0; } },
+  tpClose: () => prompterClose(),
   copy: async (el) => { const p = piece(el.dataset.id); try { await navigator.clipboard.writeText(shipText(p)); toast('Copied. Go paste it where it belongs.', 'info'); } catch { toast('Couldn\'t reach the clipboard — open the preview below and copy from there.', 'bad'); } },
   bank: async (el) => { const d = await act({ type: 'piece.bank', id: el.dataset.id }); if (d) { G.ui.studio.stage = null; nav('studio'); } },
   ship: async (el) => { const f = form(el, 'ship'); toast('Checking the real platform…', 'info', 2500); const d = await act({ type: 'piece.ship', id: el.dataset.id, url: f.url }); if (d) { dropKeep(`ship:${el.dataset.id}`); if (d.note) toast(esc(d.note), 'info', 9000); } },
@@ -386,6 +393,46 @@ const H = {
   resume: async () => { G.ui.loggedOff = false; await act({ type: 'session.start', tz: new Date().getTimezoneOffset() }, { force: true }); nav('home'); },
 };
 
+// ---------- teleprompter: the script, big, scrolling at speaking pace ----------
+const TP = { open: false, playing: false, wpm: 150, size: 44, mirror: false, raf: 0, last: 0, y: 0, words: 0 };
+const tpWords = (t) => (String(t).match(/[\u3400-\u9fff]/g) || []).length / 2 + (String(t).replace(/[\u3400-\u9fff]/g, ' ').match(/[\p{L}\p{N}'’]+/gu) || []).length;
+function prompterOpen(p) {
+  if (!p || !String(p.body || '').trim()) return toast('There is no script to read yet.', 'bad');
+  prompterClose();
+  const lines = String(p.body).split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const m = /^[\[【]([^\]】]{1,40})[\]】]\s*(.*)$/.exec(l); return m ? { beat: m[1], text: m[2] } : { text: l }; });
+  TP.words = lines.reduce((a, l) => a + tpWords(l.text), 0); TP.wpm = Number(keep('tp:wpm', 150)); TP.size = Number(keep('tp:size', 44)); TP.mirror = false; TP.y = 0; TP.open = true;
+  const root = document.createElement('div'); root.id = 'prompter'; root.className = 'prompter'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Teleprompter');
+  root.innerHTML = `<div class="tp-bar"><button type="button" class="btn primary small" data-act="tpToggle" id="tp-play">▶ Start (Space)</button>
+    <span class="tp-group">Pace <button type="button" class="btn small" data-act="tpSpeed" data-d="-10" aria-label="Slower">−</button> <b id="tp-wpm"></b> <button type="button" class="btn small" data-act="tpSpeed" data-d="10" aria-label="Faster">+</button></span>
+    <span class="tp-group">Size <button type="button" class="btn small" data-act="tpSize" data-d="-4" aria-label="Smaller text">A−</button> <button type="button" class="btn small" data-act="tpSize" data-d="4" aria-label="Larger text">A+</button></span>
+    <button type="button" class="btn small" data-act="tpMirror" id="tp-mirror">Mirror</button><button type="button" class="btn small" data-act="tpRestart">↺ Top</button>
+    <span class="dim small" id="tp-time"></span><button type="button" class="btn small ghost" data-act="tpClose">✕ Close (Esc)</button></div>
+    <div class="tp-scroll" id="tp-scroll"><div class="tp-text" id="tp-text">${lines.map((l) => `${l.beat ? `<div class="tp-beat">${esc(l.beat)}</div>` : ''}${l.text ? `<p>${esc(l.text)}</p>` : ''}`).join('')}<div class="tp-end">— end —</div></div></div><div class="tp-eye" aria-hidden="true"></div>`;
+  document.body.appendChild(root); tpPaint(); root.querySelector('#tp-play').focus();
+}
+function tpPaint() {
+  const root = document.getElementById('prompter'); if (!root) return;
+  const text = root.querySelector('#tp-text'); text.style.fontSize = `${TP.size}px`; text.style.transform = TP.mirror ? 'scaleX(-1)' : '';
+  const secs = Math.round((TP.words / TP.wpm) * 60);
+  root.querySelector('#tp-wpm').textContent = `${TP.wpm} wpm`; root.querySelector('#tp-mirror').classList.toggle('on', TP.mirror);
+  root.querySelector('#tp-time').textContent = `${Math.round(TP.words)} words · about ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')} at this pace`;
+  root.querySelector('#tp-play').textContent = TP.playing ? '⏸ Pause (Space)' : '▶ Start (Space)';
+}
+function tpPlay(on) {
+  const sc = document.getElementById('tp-scroll'); if (!sc) return;
+  TP.playing = on; cancelAnimationFrame(TP.raf); tpPaint(); if (!on) return;
+  TP.last = performance.now(); TP.y = sc.scrollTop;
+  const step = (now) => {
+    if (!TP.playing) return;
+    const text = document.getElementById('tp-text'); const dur = Math.max(1, (TP.words / TP.wpm) * 60);
+    TP.y += ((now - TP.last) / 1000) * (text.scrollHeight / dur); TP.last = now; sc.scrollTop = TP.y;
+    if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2) return tpPlay(false);
+    TP.raf = requestAnimationFrame(step);
+  };
+  TP.raf = requestAnimationFrame(step);
+}
+function prompterClose() { TP.playing = false; TP.open = false; cancelAnimationFrame(TP.raf); document.getElementById('prompter')?.remove(); }
+
 document.addEventListener('click', (ev) => {
   const el = ev.target.closest('[data-act]'); if (!el || el.disabled) return;
   const fn = H[el.dataset.act]; if (!fn) return;
@@ -406,6 +453,7 @@ document.addEventListener('change', (ev) => {
   if (el.dataset && 'rerender' in el.dataset) { if (el.dataset.keep === 'np:platform') dropKeep('np:kind'); if (el.dataset.keep === 'link:platform') { G.ui.channels.needManual = false; G.ui.channels.linkNote = null; } render(); }
 });
 document.addEventListener('keydown', (ev) => {
+  if (TP.open) { if (ev.key === 'Escape') return prompterClose(); if (ev.key === ' ') { ev.preventDefault(); return tpPlay(!TP.playing); } if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') { ev.preventDefault(); return H.tpSpeed({ dataset: { d: ev.key === 'ArrowUp' ? 10 : -10 } }); } return; }
   if (ev.key === 'Escape' && modalQueue.length) return closeModal();
   if (ev.key === 'Enter' && modalQueue.length && ev.target.tagName !== 'TEXTAREA') { ev.preventDefault(); return $('#modal-root .btn.primary')?.click(); }
   if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') { const b = ev.target.closest('[data-form]')?.querySelector('.btn.primary'); if (b) { ev.preventDefault(); b.click(); } return; }
