@@ -385,7 +385,7 @@ function draftPanel(p, spec) {
 // Source desk: the checkable sentences of the player's own draft, each searched on real public indexes.
 function sourceDesk(p) {
   if (!String(p.body || '').trim() || !p.draftScore) return '';
-  const d = G.ui.studio.desk; const mine = d && d.pid === p.id ? d : null; const settled = mine?.settled || p.claims || {};
+  const d = G.ui.studio.desk; const mine = d && d.pid === p.id ? d : null; const settled = p.claims || {};   // the saved piece is the record, not the last answer from the desk
   const all = Object.values(p.claims || {}); const nS = all.filter((x) => x.status === 'sourced').length, nO = all.filter((x) => x.status === 'own').length, nT = all.filter((x) => x.status === 'todo').length;
   const tally = all.length ? `<div class="dim small">${nS} sourced · ${nO} your own data · ${nT} to read before posting</div>` : '';
   const KIND = { figure: 'figure', study: 'study', attribution: 'who said it', superlative: 'absolute', date: 'dated event' };
