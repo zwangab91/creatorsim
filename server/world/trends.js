@@ -23,7 +23,7 @@ import { baiduHot, zhihuHot, douyinHot, toutiaoHot, juejinHot, sspaiHot } from '
 import { isGrim, isPolitical, isJunkTitle, textWeight, capPerAuthor, ageDaysOf, hasStaleDate } from './safety.js';
 import {
   NICHES, NICHE_CHANNELS, SUBSTACK_PUBS, LONGFORM_SHARE, MEDIUM_FEEDS, HN_QUERIES, HN_LABEL, DEVTO_TAGS, MASTODON_TAGS,
-  BILI_NICHE, TOUTIAO_CATEGORY, BLUESKY_NICHE, SHORT_TEXT_PLATFORMS,
+  BILI_NICHE, TOUTIAO_CATEGORY, BLUESKY_NICHE, SHORT_TEXT_PLATFORMS, SHORT_VIDEO_PLATFORMS,
 } from './niches.js';
 
 export { NICHES, NICHE_CHANNELS };
@@ -66,6 +66,7 @@ function mk(source, kind, o) {
     ...(o.evergreen ? { evergreen: true } : {}),
     ...(o.tag ? { tag: cleanText(o.tag, 40) } : {}),
     ...(o.group ? { group: o.group } : {}),
+    ...(o.format ? { format: o.format } : {}),
   };
 }
 const strip = ({ group, mid, paid, ...rest }) => rest;
@@ -129,7 +130,7 @@ class Run {
 // ---------------- raw loaders (network → compact JSON, cached on disk; null = the source said no) ----------------
 
 function loadYoutube(channelId, list) {
-  return cached(`yt:${list}:${channelId}`, list === 'popular' ? TTL.catalog : TTL.feed, async () => {
+  return cached(`yt:${list}:${channelId}`, list === 'popular' || list === 'popularShorts' ? TTL.catalog : TTL.feed, async () => {
     const f = await ytPlaylistFeed(channelId, list, { ttl: 0 });
     if (!f.ok) return f.status === 404 ? { name: '', items: [] } : noteFail('youtube', f); // 404 = the channel has no videos of that kind
     return { name: f.channelName, items: f.items.filter((v) => v.title && v.stats.views != null).map((v) => ({ title: v.title, url: v.url, value: v.stats.views, ts: v.publishedAt })) };
@@ -391,20 +392,25 @@ const loadSspai = () => board('sspai', sspaiHot, (x) => ({ title: x.title, blurb
 // ---------------- English niche pools ----------------
 
 /** The niche's creators: each channel's newest long-form uploads and its all-time most viewed videos. */
-async function ytPool(run, niche) {
+async function ytPool(run, niche, { shorts = false } = {}) {
   const handles = NICHE_CHANNELS[niche] || NICHE_CHANNELS.general;
   const chans = (await Promise.all(handles.map((h) => ytResolveChannelId(h)))).map((c, i) => (c.ok ? { id: c.channelId, name: c.name || handles[i] } : null)).filter(Boolean);
-  const res = await run.all('youtube', chans.flatMap((c) => [loadYoutube(c.id, 'latest'), loadYoutube(c.id, 'popular')]));
+  // Shorts live in their own auto-playlists; only players who make short video pay for the extra requests
+  const lists = shorts ? ['latest', 'popular', 'shorts', 'popularShorts'] : ['latest', 'popular'];
+  const res = await run.all('youtube', chans.flatMap((c) => lists.map((l) => loadYoutube(c.id, l))));
   const out = [];
   chans.forEach((c, i) => {
-    for (const [list, r] of [['latest', res[2 * i]], ['popular', res[2 * i + 1]]]) {
-      if (!r) continue;
+    lists.forEach((list, k) => {
+      const r = res[lists.length * i + k]; if (!r) return;
+      const catalog = list === 'popular' || list === 'popularShorts';
+      const short = list === 'shorts' || list === 'popularShorts';
       for (const v of r.items) {
-        const it = mk('youtube', 'video', { title: v.title, url: v.url, author: r.name || c.name, metricLabel: 'views', metricValue: v.value, ts: v.ts, group: `yt|${c.id}|${list}` });
-        if (list === 'popular' && !isFresh(it)) it.evergreen = true;
-        if (fitItem(it) && (list === 'popular' || isFresh(it))) out.push(it);
+        const it = mk('youtube', 'video', { title: v.title, url: v.url, author: r.name || c.name, metricLabel: 'views', metricValue: v.value, ts: v.ts, group: `yt|${c.id}|${list}`, format: short ? 'short' : undefined });
+        if (short) it.sourceLabel = 'YouTube Shorts';
+        if (catalog && !isFresh(it)) it.evergreen = true;
+        if (fitItem(it) && (catalog || isFresh(it))) out.push(it);
       }
-    }
+    });
   });
   return out;
 }
@@ -501,6 +507,8 @@ async function blueskyHotPool(run) {
 
 /** Is the player's own medium the short text post? (`mains` = their platform ids.) */
 export const wantsShortText = (mains) => Array.isArray(mains) && mains.some((m) => SHORT_TEXT_PLATFORMS.includes(String(m).toLowerCase()));
+/** Does the player make vertical short video (TikTok, Reels)? Then YouTube Shorts from their niche is their playground. */
+export const wantsShortVideo = (mains) => Array.isArray(mains) && mains.some((m) => SHORT_VIDEO_PLATFORMS.includes(String(m).toLowerCase()));
 
 /** Original posts from the niche's Bluesky accounts. group = one account, so pairs are "same account, recent posts". */
 async function bskyNichePool(run, niche) {
@@ -708,18 +716,23 @@ export async function getTrends({ niche = 'general', lang = 'en', limit = 40, ge
     } else {
       const lf = LONGFORM_SHARE[n] ?? 0.15;
       const short = wantsShortText(mains);
+      const clips = wantsShortVideo(mains);
       const [yt, ss, comm, med, masto, general, hot, posts] = await Promise.all([
-        ytPool(run, n), substackPool(run, n), communityPool(run, n, ['now']), mediumPool(run, n), mastodonTagPool(run, n), generalPoolEn(run, geo),
+        ytPool(run, n, { shorts: clips }), substackPool(run, n), communityPool(run, n, ['now']), mediumPool(run, n), mastodonTagPool(run, n), generalPoolEn(run, geo),
         n === 'general' ? blueskyHotPool(run) : [], short ? bskyNichePool(run, n) : [],
       ]);
       const postsNow = posts.filter((p) => isFresh(p, 10));
+      const shortsNew = yt.filter((v) => v.group.endsWith('|shorts'));
+      const shortsNow = shortsNew.filter((v) => isFresh(v, 21));
       const ytNew = yt.filter((v) => v.group.endsWith('|latest'));
       const ytRecent = ytNew.filter((v) => isFresh(v, 30));
       const ssRecent = ss.filter((a) => isFresh(a, 45) && !a.paid);
       nicheBuckets = [
         // short-text players first see what people in their niche are posting this week
         { source: 'bluesky', weight: short ? 6 : 0, items: dealByAuthor(byVelocity(postsNow.length >= 8 ? postsNow : posts.filter((p) => isFresh(p, 30))), 2) },
-        { source: 'youtube', weight: weightOf(0.9 - lf), items: dealByAuthor(byVelocity(ytRecent.length >= 6 ? ytRecent : ytNew), 2) },
+        // short-video players first see the Shorts their niche posted this month
+        { source: 'youtube', weight: clips ? 7 : 0, items: dealByAuthor(byVelocity(shortsNow.length >= 8 ? shortsNow : shortsNew), 2) },
+        { source: 'youtube', weight: clips ? 2 : weightOf(0.9 - lf), items: dealByAuthor(byVelocity(ytRecent.length >= 6 ? ytRecent : ytNew), 2) },
         { source: 'substack', weight: weightOf(lf), items: dealByAuthor(byVelocity(ssRecent.length >= 4 ? ssRecent : ss.filter((a) => isFresh(a) && !a.paid)), 2) },
         { source: 'hackernews', weight: 2, items: byMetric(comm.filter((x) => x.source === 'hackernews' && isFresh(x, 14))) },
         { source: 'devto', weight: 1, items: byMetric(comm.filter((x) => x.source === 'devto' && isFresh(x, 10))) },
@@ -758,9 +771,15 @@ export async function getHits({ niche = 'general', lang = 'en', limit = 30, main
       const lf = LONGFORM_SHARE[n] ?? 0.15;
       const commShare = HN_QUERIES[n] ? (n === 'tech' || n === 'ai' ? 0.22 : 0.12) : 0;
       const short = wantsShortText(mains);
+      const clips = wantsShortVideo(mains);
       const [yt, ss, comm, hot, posts] = await Promise.all([
-        ytPool(run, n), substackPool(run, n), communityPool(run, n), n === 'general' ? blueskyHotPool(run) : [], short ? bskyNichePool(run, n) : [],
+        ytPool(run, n, { shorts: clips }), substackPool(run, n), communityPool(run, n), n === 'general' ? blueskyHotPool(run) : [], short ? bskyNichePool(run, n) : [],
       ]);
+      // per creator: their two best Shorts of the past months, then one from the all-time shelf
+      const shortHits = dealByAuthor([
+        ...dealByAuthor(byMetric(real(yt.filter((v) => v.group.endsWith('|shorts')))), 2),
+        ...dealByAuthor(byMetric(real(yt.filter((v) => v.group.endsWith('|popularShorts')))), 1),
+      ].filter((it, i, all) => all.findIndex((x) => x.id === it.id) === i), 3);
       const postHits = real(posts.filter((p) => p.metricValue >= 20));
       const postsRecent = postHits.filter((p) => isFresh(p, 60));
       // per creator: their best recent uploads first, then one evergreen hit from the catalog
@@ -778,7 +797,9 @@ export async function getHits({ niche = 'general', lang = 'en', limit = 30, main
       buckets = [
         // short-text players: the best recent posts from accounts in their niche, about a third of the list
         { source: 'bluesky', weight: short ? 6 : 0, items: dealByAuthor(byMetric(postsRecent.length >= 12 ? postsRecent : postHits), 3) },
-        { source: 'youtube', weight: weightOf(1 - lf - commShare), items: ytHits },
+        // short-video players: about two thirds of the list is Shorts from their niche
+        { source: 'youtube', weight: clips ? 8 : 0, items: shortHits },
+        { source: 'youtube', weight: clips ? 2 : weightOf(1 - lf - commShare), items: ytHits },
         { source: 'substack', weight: weightOf(lf), items: ssHits },
         { source: 'hackernews', weight: weightOf(commShare * 0.65), items: commShare ? byMetric(real(comm.filter((x) => x.source === 'hackernews'))) : [] },
         { source: 'devto', weight: weightOf(commShare * 0.35), items: commShare ? byMetric(real(comm.filter((x) => x.source === 'devto' && x.metricValue >= 15))) : [] },
@@ -890,6 +911,7 @@ export function pickPairs(groups, want, { shares = {}, seen = new Set(), perGrou
 
 const QUESTION = {
   youtube: 'Same channel. Which video pulled more views?',
+  shorts: 'Same channel. Which Short pulled more views?',
   blueskyAccount: 'Same account. Which post got more likes?',
   substack: 'Same publication. Which essay got more likes?',
   hackernews: 'Which story earned more points on Hacker News?',
@@ -959,14 +981,18 @@ export async function getGutPairs({ niche = 'general', lang = 'en', count = 10, 
       const commShare = HN_QUERIES[n] ? (n === 'tech' || n === 'ai' ? 0.2 : 0.1) : 0;
       const social = n === 'general' ? 0.1 : 0;
       const short = wantsShortText(mains) ? 0.5 : 0; // their own medium: about half the deal, when the accounts are there
+      const clips = wantsShortVideo(mains) ? (short ? 0.3 : 0.55) : 0;
       const [yt, ss, comm, hot, posts] = await Promise.all([
-        ytPool(run, n), substackPool(run, n), communityPool(run, n, ['month']), social ? blueskyHotPool(run) : [], short ? bskyNichePool(run, n) : [],
+        ytPool(run, n, { shorts: clips > 0 }), substackPool(run, n), communityPool(run, n, ['month']), social ? blueskyHotPool(run) : [], short ? bskyNichePool(run, n) : [],
       ]);
       const settled = (days) => (it) => it.ageDays === undefined || it.ageDays >= days; // numbers of brand-new posts are still moving
       groups = [
-        ...groupsFrom(yt.filter((v) => v.group.endsWith('|popular') || settled(4)(v)), (it) => (it.group.endsWith('|latest')
+        ...groupsFrom(yt.filter((v) => !v.format && (v.group.endsWith('|popular') || settled(4)(v))), (it) => (it.group.endsWith('|latest')
           ? { fam: 'video', weight: 3, sameAuthor: true, context: `${it.author} — same channel, recent uploads` }
           : { fam: 'video', weight: 2, sameAuthor: true, evergreen: true, context: `${it.author} — same channel, all-time most viewed` })),
+        ...groupsFrom(yt.filter((v) => v.format === 'short' && (v.group.endsWith('|popularShorts') || settled(4)(v))), (it) => (it.group.endsWith('|shorts')
+          ? { fam: 'clips', weight: 3, sameAuthor: true, context: `${it.author} — same channel, recent Shorts`, question: QUESTION.shorts }
+          : { fam: 'clips', weight: 2, sameAuthor: true, evergreen: true, context: `${it.author} — same channel, most viewed Shorts`, question: QUESTION.shorts })),
         ...groupsFrom(ss.filter(settled(3)), (it) => (it.group.endsWith('|recent')
           ? { fam: 'longform', weight: 3, sameAuthor: true, context: `${it.author} — same publication, past year` }
           : { fam: 'longform', weight: 1, sameAuthor: true, evergreen: true, context: `${it.author} — same publication, from the archive` })),
@@ -976,8 +1002,8 @@ export async function getGutPairs({ niche = 'general', lang = 'en', count = 10, 
         ...groupsFrom(hot.filter((p) => hookLen(p.title) >= 40), () => ({ fam: 'social', weight: 1, sameAuthor: false, context: 'Bluesky — What\'s Hot feed' })),
         ...groupsFrom(posts, (it) => ({ fam: 'short', weight: 3, sameAuthor: true, context: `${it.author} — same account, recent posts`, question: QUESTION.blueskyAccount })),
       ];
-      const rest = 1 - short;
-      shares = { short, video: Math.max(0.1, 1 - lf - commShare - social) * rest, longform: lf * rest, community: commShare * rest, social: social * rest };
+      const rest = 1 - short - clips;
+      shares = { short, clips, video: Math.max(0.1, 1 - lf - commShare - social) * rest, longform: lf * rest, community: commShare * rest, social: social * rest };
     }
     const perGroup = groups.length >= want ? 2 : 3;
     // Niche sources only: Wikipedia / Google Trends are general-interest trivia and never become Gut Check pairs.

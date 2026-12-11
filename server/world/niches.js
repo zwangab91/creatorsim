@@ -258,6 +258,8 @@ export const TOUTIAO_CATEGORY = {
 
 /** Players whose own medium is the short text post (X, Threads, Bluesky) get Bluesky posts mixed into their radar. */
 export const SHORT_TEXT_PLATFORMS = ['x', 'threads', 'bluesky'];
+/** Platforms whose native format is the vertical short video. YouTube Shorts is the one short-video feed readable without a login, so it stands in for all of them. */
+export const SHORT_VIDEO_PLATFORMS = ['tiktok', 'instagram'];
 
 const words = (list) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${list.trim().split(/\s*\|\s*/).join('|')})(?![\\p{L}\\p{N}])`, 'iu');
 

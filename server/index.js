@@ -268,6 +268,8 @@ async function sprintStart(S, a, events) {
   const mainKind = PLATFORMS[S.profile.mains[0]]?.kinds?.[0];
   const mine = pool.filter((i) => (['short', 'video', 'carousel'].includes(mainKind) ? i.kind === 'video' : ['article'].includes(mainKind) ? ['article', 'post'].includes(i.kind) || i.kind === 'video' : true));
   if (mine.length >= 8) pool = mine;
+  // someone who makes 30-second clips riffs on Shorts titles, not on 40-minute video essays
+  if (mainKind === 'short') { const clips = pool.filter((i) => i.format === 'short'); if (clips.length >= 8) pool = clips; }
   const fresh = pool.filter((i) => !seen.has(i.title)); if (fresh.length >= 5) pool = fresh;
   const hard = a.mode === 'gauntlet'; const boss = a.mode === 'headliner'; const want = boss ? 1 : hard ? SPRINT.gauntlet.rounds : SPRINT.rounds;
   if (pool.length < want) { const extra = curate([...(h.ok ? h.items : []), ...(t.ok ? t.items : [])], 4, lang).filter((i) => !pool.includes(i) && [...String(i.title)].length >= 10 && [...String(i.title)].length <= 130); pool = [...pool, ...extra]; }

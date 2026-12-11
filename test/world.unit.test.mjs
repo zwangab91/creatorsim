@@ -370,3 +370,20 @@ test('orderTrends: niche items first, general items after and marked', () => {
   assert.equal(orderTrends(niche, [], 20).length, 20, 'niche fills the list when no board answers');
   assert.equal(orderTrends([{ weight: 1, items: niche[0].items.slice(0, 3) }], general, 20).filter((x) => !x.general).length, 3);
 });
+
+test('short-video players are recognised by their platforms; Shorts pairs get their own share of the deal', async () => {
+  const { wantsShortVideo, wantsShortText } = await import('../server/world/trends.js');
+  assert.equal(wantsShortVideo(['tiktok', 'youtube']), true);
+  assert.equal(wantsShortVideo(['instagram']), true);
+  assert.equal(wantsShortVideo(['youtube', 'substack']), false);
+  assert.equal(wantsShortVideo(undefined), false);
+  assert.equal(wantsShortText(['tiktok']), false);
+  // two channels, each with a long-form group and a Shorts group: a clips share of 0.5 deals about half the pairs from Shorts
+  const item = (g, i, v) => ({ id: `${g}${i}`, url: `https://y/${g}/${i}`, title: `Title number ${i} of group ${g} long enough`, metricValue: v, metricLabel: 'views', ageDays: 30 + i, publishedAt: new Date(Date.now() - (30 + i) * 864e5).toISOString(), source: 'youtube', kind: 'video' });
+  const grp = (key, fam) => ({ key, fam, weight: 3, sameAuthor: true, context: key, items: [10, 9, 8, 7, 6, 5].map((k, i) => item(key, i, k * 20000 * (i + 1))) });
+  const groups = [grp('a|latest', 'video'), grp('b|latest', 'video'), grp('a|shorts', 'clips'), grp('b|shorts', 'clips')];
+  const picked = pickPairs(groups, 8, { shares: { clips: 0.5, video: 0.5 }, perGroup: 3, rnd: () => 0.42 });
+  const clips = picked.filter((p) => p.group.fam === 'clips').length;
+  assert.ok(picked.length >= 6, `dealt ${picked.length}`);
+  assert.ok(clips >= 2 && clips <= picked.length - 2, `${clips} of ${picked.length} from Shorts`);
+});
