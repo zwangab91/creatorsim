@@ -1,6 +1,7 @@
 // CreatorSim server: static client + JSON API. The engine holds the rules; this
 // file is the bridge between the engine and the real internet (server/world).
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -498,6 +499,15 @@ const routes = {
     const S = getPlayer(body.pid); S.xp += Math.max(0, Number(body.xp) || 0); S.coins += Math.max(0, Number(body.coins) || 0); S.packs += Math.max(0, Number(body.packs) || 0);
     const out = run(S, { type: 'idea.add', text: `dev grant ${Date.now()}` }); return pack(S, out.events);
   },
+  // A host that forgets its disk (a free instance put to sleep) can take a save back from the browser that played it.
+  // Off unless the host opts in, and never over a save the server still has.
+  'POST /api/restore': async (q, body) => {
+    if (process.env.CREATORSIM_RESTORE !== '1') throw uerr('No such endpoint.', 404);
+    const pid = String(body.pid || ''); const st = body.state;
+    if (!store.valid(pid) || !st || typeof st !== 'object' || st.id !== pid || !st.profile || typeof st.profile !== 'object' || !Array.isArray(st.pieces) || !Array.isArray(st.sessions) || !Number.isFinite(st.xp)) throw uerr('That backup cannot be read.');
+    if (live.get(pid) || store.load(pid)) return { ok: true, restored: false };
+    store.save(st); live.set(pid, st); return { ok: true, restored: true };
+  },
   'GET /api/admin/sessions': async () => {
     const rows = [];
     for (const id of store.list()) {
@@ -528,8 +538,28 @@ function readBody(req) {
   });
 }
 
+// A hosted preview. With CREATORSIM_KEY set, the server answers only to a browser that opened the keyed link once
+// (?key=…), which leaves a cookie; everyone else gets a closed door, pages and API alike.
+const KEY = process.env.CREATORSIM_KEY || '';
+const sameKey = (a) => { const x = Buffer.from(String(a || '')); const y = Buffer.from(KEY); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+function keyOk(req, u, res) {
+  if (!KEY) return true;
+  if (sameKey(u.searchParams.get('key'))) {
+    res.setHeader('set-cookie', `cs_key=${encodeURIComponent(KEY)}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`);
+    return true;
+  }
+  const m = String(req.headers.cookie || '').match(/(?:^|;\s*)cs_key=([^;]+)/);
+  return !!m && sameKey(decodeURIComponent(m[1]));
+}
+
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
+  if (u.pathname === '/healthz') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('ok'); }
+  if (!keyOk(req, u, res)) {
+    if (u.pathname.startsWith('/api/')) { res.writeHead(401, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); return res.end(JSON.stringify({ ok: false, error: 'This is a private preview. Open it with the link you were given.' })); }
+    res.writeHead(401, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    return res.end('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CreatorSim</title><body style="font:16px system-ui;margin:15vh auto;max-width:28em;padding:0 1em"><h1>Private preview</h1><p>Open this game with the full link you were given (it ends in <code>?key=…</code>). After the first visit this browser is remembered.</p></body>');
+  }
   if (!u.pathname.startsWith('/api/')) return serveStatic(req, res, u.pathname);
   const fn = routes[`${req.method} ${u.pathname}`];
   const send = (status, obj) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };

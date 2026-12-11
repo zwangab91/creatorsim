@@ -172,7 +172,20 @@ function render() {
   if (focusKey) { const el = document.querySelector(`[data-keep="${CSS.escape(focusKey)}"]`); if (el && el.type !== 'checkbox' && el.type !== 'radio') { el.focus(); if (sel) try { el.setSelectionRange(sel[0], sel[1]); } catch { /* not a text field */ } } }
   document.querySelectorAll('[data-count]').forEach(updateCount);
 }
-function setState(d) { if (d.state) G.S = d.state; if (d.view) G.V = d.view; }
+// The browser keeps a copy of the save. A hosted copy of the game can lose its disk (a free host put to sleep); when
+// that happens the next visit hands the copy back instead of starting over.
+const BACKUP = 'creatorsim.backup';
+function setState(d) {
+  if (d.state) { G.S = d.state; try { localStorage.setItem(BACKUP, JSON.stringify({ pid: d.state.id, at: Date.now(), state: d.state })); } catch { /* storage full or blocked: the server copy is still the record */ } }
+  if (d.view) G.V = d.view;
+}
+async function restoreFromBrowser(pid) {
+  try {
+    const b = JSON.parse(localStorage.getItem(BACKUP) || 'null'); if (!b || b.pid !== pid || !b.state) return null;
+    await api('/api/restore', { pid, state: b.state });
+    return await api(`/api/state?pid=${encodeURIComponent(pid)}`);
+  } catch { return null; }
+}
 function nav(to, arg = null) {
   G.route = to; G.arg = arg; G.ui.studio.stage = null;
   if (to === 'gut' && G.ui.gut.reveal) { G.ui.gut.reveal = null; G.ui.gut.pair = null; }   // an answered round is history: never replay its verdict on the way back in
@@ -597,7 +610,7 @@ async function boot() {
     const qp = new URLSearchParams(location.search).get('pid');
     G.pid = qp || localStorage.getItem('creatorsim.pid');
     let d = null;
-    if (G.pid) { try { d = await api(`/api/state?pid=${encodeURIComponent(G.pid)}`); } catch { G.pid = null; } }
+    if (G.pid) { try { d = await api(`/api/state?pid=${encodeURIComponent(G.pid)}`); } catch { d = await restoreFromBrowser(G.pid); if (!d) G.pid = null; } }
     if (!G.pid) { const n = await api('/api/new', {}); G.pid = n.pid; d = await api(`/api/state?pid=${G.pid}`); }
     localStorage.setItem('creatorsim.pid', G.pid);
     setState(d); fromHash();

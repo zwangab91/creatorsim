@@ -89,6 +89,15 @@ Chinese-language creators get Chinese scoring rules, Bilibili trends and their o
 | `CREATORSIM_UA` | generic | User-Agent for public reads |
 | `CREATORSIM_DEV` | unset | `1` enables a local-only route for granting XP while testing |
 
+### Hosting a private copy
+
+The server runs anywhere Node 20+ runs (`npm start`, port from `PORT`). Two settings make a hosted copy usable:
+
+- `CREATORSIM_KEY`: when set, the server answers only to a browser that opened `https://your-host/?key=<the key>`
+  once; that visit leaves a cookie. Everyone else gets a "private preview" page, for pages and API alike.
+- `CREATORSIM_RESTORE=1`: for hosts that lose their disk when they sleep. The browser keeps a copy of its own save
+  and hands it back if the server no longer has it. The server never overwrites a save it still has.
+
 ## Tests
 
 ```bash
