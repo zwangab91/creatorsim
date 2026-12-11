@@ -47,20 +47,29 @@ Closed platforms pay a smaller "on your honor" reward until you log real numbers
 1. **Mo's next move** on Home always points at one thing worth doing now.
 2. **Studio**: every piece goes Hook → Draft → Package → Pre-flight → Ship. Each stage is scored, explained line
    by line, and can be rewritten for a better grade. The editor's notes quote the exact sentence that is costing
-   you points; clearing a note pays.
+   you points; clearing a note pays. A draft that already grades well can ask for the **red pen**: a second
+   pass that flags figures with no named source, the paragraph to cut, hedges and unexplained jargon.
 3. **Ship or bank**: ship it for real (big loot, real numbers later), or bank it in the Vault and work the
-   production board (film, edit, schedule) until it is live.
+   production board (film, edit, schedule) until it is live. A video script opens in a full-screen
+   **teleprompter** and its beat markers become a shot list with spoken run times; any piece downloads as text.
 4. **Between pieces**: Gut Check (which of two real posts did better?), Hook Sprint (five real trends, one hook
    each, against the clock), Teardown (take a real hit apart and rebuild it for your niche), Scout (what people
    are searching for right now), Series (plan a show, keep an episode run alive), Remix (re-cut a finished piece
    for another platform).
 5. **Quests**: a tutorial chapter, craft chapters, real-world chapters (first ship, 100 true fans), three daily
-   quests and a chest, an Encore board after the chest, endless bounties that heat up, weekly quests, 129 trophies.
+   quests and a chest, an Encore board after the chest, endless bounties that heat up, weekly quests, trophies.
+   When the dailies are done, **Tonight's Headliner** opens: one real prompt, one take, five locks.
 6. **Come back tomorrow**: streaks, the 24-hour stats check-in on everything you shipped, rivals (real accounts
    you track), and a fresh board.
 
 New tools unlock as you level: Gut Check and Cards (2), Scout and Sprint (3), Teardown (4), Shop and Remix (5),
-Series and Rivals (6), Analytics (7), Sprint Gauntlet (8), High Stakes (9), Double Encore (10).
+Series and Rivals (6), Analytics (7), Sprint Gauntlet (8, or an A-rank Sprint), High Stakes (9), Call Your Shot
+(10, a wager on your own Sprint rank), Double Encore (12).
+
+The real posts you practise on match the medium you make. Video essayists get long-form YouTube, newsletter
+writers get Substack and Medium, short-text posters (X, Threads, Bluesky) get Bluesky posts from accounts in
+their niche, and short-video creators (TikTok, Reels) get YouTube Shorts from their niche's channels, since
+Shorts is the one short-video feed that can be read without a login.
 
 Chinese-language creators get Chinese scoring rules, Bilibili trends and their own card set (pick 中文 at start).
 
