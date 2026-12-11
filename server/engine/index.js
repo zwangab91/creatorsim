@@ -10,6 +10,7 @@ import { PLATFORMS, specFor, KINDS } from '../content/platforms.js';
 import { ALL_CARDS, CARD_BY_ID, HOOK_CARDS, FORMAT_CARDS, INTEL_CARDS, PROMPT_CARDS, MO_LINES, ALGO_LINES } from '../content/index.js';
 import * as SC from './scoring.js';
 import { redPen, stillOpen, RED_PEN_NAMES } from './redpen.js';
+import { scoreReply } from './reply.js';
 import { scoreHook, scoreDraft, scorePackage, craftScore, gradeRank, grade as gradeOf, textStats, HOOK_TYPES, hookTypeMatches, PACKAGE_FIELDS } from './scoring.js';
 
 export const SESSION_RESUME_MS = 5 * 60000;
@@ -1140,6 +1141,45 @@ A['engage.log'] = (S, E, ctx, a) => {
   bump(S, 'engage');
   if (capOk(S, ctx, 'engage', 12)) grantXp(S, E, ctx, 15, 'Genuine comment logged', { skill: 'community' });
   feed(S, ctx, '💬', 'Left a genuine comment on a real post');
+};
+// ---------- reply drill: a useful reply under a bigger account's post is how a small one gets seen ----------
+const REPLY_XP = [0, 6, 12, 18, 24];   // by grade rank D..S
+A['reply.submit'] = (S, E, ctx, a) => {
+  if (!isUnlocked(S, 'scout')) throw err('Scout unlocks at level 3.');
+  const p = a.post || {}; const title = clip(String(p.title || '').trim(), 300); if ([...title].length < 6) throw err('Pick a real post from Scout to reply to.');
+  const text = clip(String(a.text || '').trim(), 1200);
+  const r = scoreReply(text, { post: `${title} ${clip(String(p.blurb || ''), 300)}`, lang: S.profile.lang });
+  if (!r.words || r.words < 3) throw err('Write the reply first: one thing the post did not say.');
+  if (/([\p{L}\p{N}])\1{9,}/u.test(text)) throw err('That is a key held down, not a reply.');
+  const list = (S.replies ||= []); const today = dayKey(ctx.now, S.profile.tz);
+  const key = clip(String(p.url || title), 400);
+  const norm = (x) => String(x).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const same = list.find((x) => norm(x.text) === norm(text));
+  let e = list.find((x) => x.key === key && dayKey(x.ts, S.profile.tz) === today);
+  const rank = gradeRank(r.grade); const before = e ? e.paid || 0 : 0;
+  if (!e) { e = { id: uid(S, 'y'), key, post: { title, url: /^https?:\/\//.test(String(p.url || '')) ? clip(String(p.url), 400) : null, source: clip(String(p.source || ''), 40), author: clip(String(p.author || ''), 60) }, paid: 0, tries: 0 }; list.unshift(e); if (list.length > 40) list.length = 40; }
+  Object.assign(e, { ts: ctx.now, text, score: r.score, grade: r.grade, adds: r.adds, tries: (e.tries || 0) + 1 });
+  bump(S, 'reply_tries');
+  // paid once per post per day, for the best grade reached; the same words pasted under another post earn nothing
+  if (same && same !== e) E.push({ type: 'toast', tone: 'info', text: 'Same words as an earlier reply. A reply is written for one post.' });
+  else if (rank > before) {
+    if (!before) { bump(S, 'replies'); }
+    if (rank >= 2 && before < 2) bump(S, 'replies_b');
+    if (rank >= 3 && before < 3) bump(S, 'replies_a');
+    if (!before) e.counted = capOk(S, ctx, 'reply', 8);   // the cap counts posts, not rewrites
+    if (e.counted) grantXp(S, E, ctx, REPLY_XP[rank] - REPLY_XP[before], `Reply graded ${r.grade}`, { skill: 'community', flow: true });
+    else E.push({ type: 'toast', tone: 'info', text: 'Eight graded replies today is the cap. The rest are practice.' });
+    e.paid = rank; if (rank >= 2) touchFlow(S, E, ctx);
+  }
+  return { reply: r, id: e.id };
+};
+A['reply.posted'] = (S, E, ctx, a) => {
+  const e = (S.replies || []).find((x) => x.id === a.id); if (!e) throw err('That reply is gone.');
+  if (e.posted) throw err('Already logged.');
+  if (!e.post.url) throw err('This post has no link to log against.');
+  if (gradeRank(e.grade) < 1) throw err('Get it to a C or better before you post it under your name.');
+  A['engage.log'](S, E, ctx, { url: e.post.url, note: e.text });
+  e.posted = ctx.now;
 };
 A['revenue.add'] = (S, E, ctx, a) => {
   const amount = Number(a.amount); if (!Number.isFinite(amount) || amount <= 0 || amount > 1e8) throw err('Enter the amount you actually earned.');

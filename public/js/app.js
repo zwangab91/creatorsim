@@ -383,10 +383,13 @@ const H = {
     try { const d = await api(`/api/world/trends?pid=${G.pid}`); ui.items = d.items; ui.at = Date.now(); ui.partial = !!d.loading; } catch (e) { ui.error = e.message; ui.partial = false; }
     ui.loading = false; render();
     // A cold catalog answers with a partial list; fetch the rest quietly while the player reads.
-    if (ui.partial && (ui.tries = (ui.tries || 0) + 1) <= 3) setTimeout(() => { if (G.route === 'scout' && !ui.loading && ui.angleFor == null) H.scoutLoad(); }, 4500);
+    if (ui.partial && (ui.tries = (ui.tries || 0) + 1) <= 3) setTimeout(() => { if (G.route === 'scout' && !ui.loading && ui.angleFor == null && ui.replyFor == null) H.scoutLoad(); }, 4500);
   },
   scoutMore: () => { G.ui.scout.more = true; render(); },
-  angle: (el) => { const ui = G.ui.scout; ui.angleFor = ui.angleFor === el.dataset.id ? null : el.dataset.id; ui.angleSeed = Math.floor(Math.random() * 1000); render(); },
+  replyOpen: (el) => { const ui = G.ui.scout; ui.replyFor = ui.replyFor === el.dataset.id ? null : el.dataset.id; ui.angleFor = null; render(); },
+  replyScore: async (el) => { const ui = G.ui.scout; const t = ui.items.find((x) => x.id === el.dataset.id); const f = form(el, 'reply'); const d = await act({ type: 'reply.submit', post: { title: t.title, url: t.url, source: t.sourceLabel, author: t.author, blurb: t.blurb }, text: f.text }, { noRender: true }); if (d?.result?.reply) (ui.replyRes ||= {})[t.id] = { ...d.result.reply, id: d.result.id }; render(); },
+  replyPosted: async (el) => { const d = await act({ type: 'reply.posted', id: el.dataset.rid }); if (d) render(); },
+  angle: (el) => { const ui = G.ui.scout; ui.replyFor = null; ui.angleFor = ui.angleFor === el.dataset.id ? null : el.dataset.id; ui.angleSeed = Math.floor(Math.random() * 1000); render(); },
   angleUse: (el) => { setKeep(`angle:${G.ui.scout.angleFor}`, el.dataset.text); render(); },
   angleSave: async (el) => { const t = G.ui.scout.items.find((x) => x.id === el.dataset.id); const f = form(el, 'angle'); const d = await act({ type: 'idea.add', text: f.text, source: 'trend', ref: { title: t.title, url: t.url, source: t.sourceLabel } }); if (d) { dropKeep(`angle:${t.id}`); G.ui.scout.angleFor = null; render(); } },
   anglePiece: async (el) => { const t = G.ui.scout.items.find((x) => x.id === el.dataset.id); const f = form(el, 'angle'); const d = await act({ type: 'idea.add', text: f.text, source: 'trend', ref: { title: t.title, url: t.url, source: t.sourceLabel } }, { noRender: true }); if (d?.result?.ideaId) { dropKeep(`angle:${t.id}`); G.ui.scout.angleFor = null; setKeep('np:topic', f.text); G.ui.studio.fromIdea = { ideaId: d.result.ideaId }; G.ui.studio.newOpen = true; nav('studio'); } else render(); },

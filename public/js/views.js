@@ -789,14 +789,20 @@ export function scout() {
   const head = String(S.profile.nicheLabel || '').split(/\s+(?:for|to|that|who|with|in|on|and|without|when|from)\s+|[,;:—–(]/i)[0].trim();
   const niche = head && head.split(/\s+/).length <= 3 ? head : nicheName;
   const item = (t) => {
-    const open = ui.angleFor === t.id;
+    const open = ui.angleFor === t.id; const rOpen = ui.replyFor === t.id; const rr = rOpen ? (ui.replyRes || {})[t.id] : null;
+    const logged = rr && (S.replies || []).find((x) => x.id === rr.id)?.posted;
     const zh = S.profile.lang === 'zh'; const videoish = ['video', 'short', 'carousel'].includes(plat(S.profile.mains[0]).kinds?.[0]);
     const tpl = (zh ? ZH_ANGLES : m.angles).filter((a) => videoish || !/60 seconds|Reacting to|60秒|reaction/i.test(a)); const at = ui.angleSeed % Math.max(1, tpl.length - 4);
     const angles = open ? tpl.slice(at, at + 5).map((a) => a.replaceAll('{trend}', t.kind === 'post' && t.author ? (zh ? `${t.author}这条动态` : `${t.author}’s post`) : subjectOf(t.title, zh)).replaceAll('{niche}', zh ? (S.profile.nicheLabel && [...S.profile.nicheLabel].length <= 12 ? S.profile.nicheLabel : '我这个领域') : (S.profile.nicheLabel && S.profile.nicheLabel.split(/\s+/).length <= 4 && !/[,;:]/.test(S.profile.nicheLabel) ? S.profile.nicheLabel : `people into ${niche}`))) : [];
-    return `<div class="trend ${open ? 'open' : ''}" data-card>
+    return `<div class="trend ${open || rOpen ? 'open' : ''}" data-card>
       <div class="trend-head">${chip(t.sourceLabel, 'src')} <b>${esc(clip(t.title, 120))}</b>${t.metricValue != null ? ` <span class="dim small">${compact(t.metricValue)} ${esc(t.metricLabel || '')}</span>` : ''}${t.author || agoDays(t) ? ` <span class="dim small">${[t.author ? esc(t.author) : '', agoDays(t) ? esc(agoDays(t)) : ''].filter(Boolean).join(' · ')}</span>` : ''}</div>
       ${t.blurb ? `<div class="dim small">${esc(clip(t.blurb, 160))}</div>` : ''}
-      <div class="piece-actions">${t.url ? `<a class="btn ghost small" href="${esc(t.url)}" target="_blank" rel="noopener">Open ↗</a>` : ''}${btn(open ? 'Close' : 'Angle it', 'angle', `data-id="${t.id}"`, 'small' + (open ? '' : ' primary'))}</div>
+      <div class="piece-actions">${t.url ? `<a class="btn ghost small" href="${esc(t.url)}" target="_blank" rel="noopener">Open ↗</a>` : ''}${btn(open ? 'Close' : 'Angle it', 'angle', `data-id="${t.id}"`, 'small' + (open ? '' : ' primary'))}${btn(rOpen ? 'Close' : 'Reply drill', 'replyOpen', `data-id="${t.id}"`, 'small')}</div>
+      ${rOpen ? `<div class="angle" data-form="reply"><div class="eyebrow">Reply drill — the reply you would leave under this</div>
+        <p class="help small">A useful reply under a bigger account is how a small one gets seen. Read the post first, then add one thing it did not say: a number you measured, a case where it fails, your own example, or the question it leaves open. No links, no “great post”.</p>
+        <label>Your reply<textarea name="text" rows="3" maxlength="1200" data-keep="reply:${t.id}" placeholder="${zh ? '写一句原帖没说的…' : 'One thing the post did not say…'}">${esc(keep(`reply:${t.id}`))}</textarea></label>
+        <div class="bar">${btn(rr ? 'Grade the rewrite' : 'Grade reply', 'replyScore', `data-id="${t.id}"`, 'primary small')}${t.url ? `<a class="btn ghost small" href="${esc(t.url)}" target="_blank" rel="noopener">Read the post ↗</a>` : ''}${rr && t.url && rr.grade !== 'D' ? (logged ? chip('logged as a real comment ✓', 'ok') : btn('I posted it — log it', 'replyPosted', `data-rid="${rr.id}"`, 'small')) : ''}</div>
+        ${rr ? resultPanel(rr, 'Reply') : ''}</div>` : ''}
       ${open ? `<div class="angle" data-form="angle"><div class="eyebrow">Pick a starting angle, then make it yours</div>${angles.map((a) => `<button type="button" class="chipbtn" data-act="angleUse" data-text="${esc(a)}">${esc(clip(a, 120))}</button>`).join('')}
         <label>Your angle<textarea name="text" rows="2" maxlength="280" data-keep="angle:${t.id}">${esc(keep(`angle:${t.id}`))}</textarea></label>
         <div class="bar">${btn('Save angle to Idea Bank', 'angleSave', `data-id="${t.id}"`, 'primary small')}${btn('Start a piece from it now', 'anglePiece', `data-id="${t.id}"`, 'small')}</div></div>` : ''}

@@ -570,3 +570,40 @@ test('red pen, deeper read: unnamed authorities, relative-only numbers, absolute
   const honest = 'The trial was small, so the effect may be smaller in a larger group. It could also fade after a few weeks.\n\nIn the 2019 Dutch trial of 3,018 adults, sick days fell from 8.4 to 6.0 a year.';
   assert.equal(redPen(honest, { kind: 'article' }).some((n) => n.kind === 'hedge'), false, 'a modal or two is honest uncertainty, not hedging');
 });
+
+test('reply drill: praise alone fails, a reply that adds something pays once per post, rewrites pay the difference, posting it logs a real comment', async () => {
+  const { scoreReply } = await import('../server/engine/reply.js');
+  const post = 'Why your sourdough starter dies in winter';
+  const flat = scoreReply('Great post, totally agree!', { post });
+  assert.equal(flat.grade, 'D'); assert.ok(flat.tips.length);
+  const promo = scoreReply('I ran this for 6 weeks, check out my newsletter for the full log', { post });
+  assert.ok(promo.score <= 50, 'self-promotion is capped');
+  const good = scoreReply('I kept my starter at 18C for 3 weeks and it stalled, but moving it above the fridge fixed it in 2 days. Did you test a warmer spot?', { post });
+  assert.ok(['A', 'S'].includes(good.grade), `good reply grades ${good.grade} ${good.score}`);
+  const zh = scoreReply('我试过冬天把酵头放在18度的厨房，三周就不动了，不过放到冰箱顶上两天就活了。', { post: '为什么你的酵头冬天会死' });
+  assert.ok(zh.score >= 68 && zh.lang === 'zh', `zh reply ${zh.score}`);
+
+  const g = game({ level: 5 });
+  const p = { title: post, url: 'https://example.com/post/1', source: 'Hacker News', author: 'someone' };
+  assert.throws(() => g.run({ type: 'reply.submit', post: p, text: 'ok' }), /Write the reply/);
+  const xp0 = g.S.counters.xp_total || 0;
+  const r1 = g.run({ type: 'reply.submit', post: p, text: 'Mine stalls every winter too, but only in the kitchen by the window.' }).result;
+  assert.ok(r1.reply.score >= 55 && r1.id);
+  const xp1 = g.S.counters.xp_total; assert.ok(xp1 > xp0, 'first graded reply pays');
+  const again = g.run({ type: 'reply.submit', post: p, text: 'Mine stalls every winter too, but only in the kitchen by the window.' });
+  assert.equal(g.S.counters.xp_total, xp1, 'the same reply again pays nothing');
+  assert.equal(g.S.replies.length, 1, 'one entry per post per day');
+  g.run({ type: 'reply.submit', post: p, text: 'I kept my starter at 18C for 3 weeks and it stalled, but moving it above the fridge fixed it in 2 days. Did you test a warmer spot?' });
+  assert.ok(g.S.counters.xp_total > xp1, 'a better rewrite pays the difference');
+  assert.equal(g.S.counters.replies, 1); assert.ok(g.S.counters.replies_b >= 1);
+  // same words under another post earn nothing
+  const xp2 = g.S.counters.xp_total;
+  g.run({ type: 'reply.submit', post: { ...p, url: 'https://example.com/post/2', title: 'Starter troubleshooting megathread' }, text: 'I kept my starter at 18C for 3 weeks and it stalled, but moving it above the fridge fixed it in 2 days. Did you test a warmer spot?' });
+  assert.equal(g.S.counters.xp_total, xp2, 'a pasted reply is not a new reply');
+  // posting it is the existing honest log
+  const e0 = g.S.counters.engage || 0;
+  g.run({ type: 'reply.posted', id: r1.id });
+  assert.equal(g.S.counters.engage, e0 + 1); assert.ok(g.S.replies.find((x) => x.id === r1.id).posted);
+  assert.throws(() => g.run({ type: 'reply.posted', id: r1.id }), /Already logged/);
+  assert.ok(again.ok !== false);
+});
