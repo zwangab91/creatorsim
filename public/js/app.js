@@ -119,6 +119,7 @@ function handleEvents(events = []) {
     for (const e of events.filter((x) => x.type === 'pack')) {
       SFX.pack();
       modal(`<div class="packopen"><div class="eyebrow">${e.rare ? 'Rare pack' : 'Card pack'} opened — ${e.cards.length} cards</div><div class="pack-cards">${e.cards.map((c, i) => `<div class="flip" style="animation-delay:${i * 0.12}s">${cardFace(card(c.id), true, 1)}<div class="small center">${c.isNew ? '<b>NEW</b>' : `duplicate → +${c.dust}¢`}</div></div>`).join('')}</div>
+        ${e.rare && G.V.loot?.rareOdds ? `<div class="dim small">Rare pack: the first card is rare or better (rare ${G.V.loot.rareOdds.rare}% · epic ${G.V.loot.rareOdds.epic}% · legendary ${G.V.loot.rareOdds.legendary}%), and none of the three is a duplicate while your binder has room. The other two cards use the normal odds below.</div>` : ''}
         ${G.V.loot?.odds ? `<div class="dim small">Per card: common ${G.V.loot.odds.common}% · rare ${G.V.loot.odds.rare}% · epic ${G.V.loot.odds.epic}% · legendary ${G.V.loot.odds.legendary}%. An epic is certain within ${G.V.loot.epicIn} more pack${G.V.loot.epicIn > 1 ? 's' : ''}, a legendary within ${G.V.loot.legendaryIn}.</div>` : ''}
         <button type="button" class="btn primary big" data-act="closeModal">Add to binder</button></div>`, 'Pack opened');
     }

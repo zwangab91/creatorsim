@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Store } from './store.js';
-import { newPlayer, act, view, SPRINT, CALLS, XRAY_BUCKETS } from './engine/index.js';
+import { newPlayer, act, view, SPRINT, CALLS, XRAY_BUCKETS, GUT_LADDER } from './engine/index.js';
 import { publicPlatforms, PLATFORMS, KINDS } from './content/platforms.js';
 import { NICHES, ARCHETYPES, THEMES, SHOP, WHY_TAGS, PREFLIGHT, RARITY, SKILLS, PRODUCTION, DAILY_CHEST, ENCORE_CHEST } from './content/game.js';
 import { ALL_CARDS, ANGLE_TEMPLATES } from './content/index.js';
@@ -29,7 +29,7 @@ try { world = await import('./world/index.js'); } catch (e) {
 const META = {
   platforms: publicPlatforms(), kinds: KINDS, niches: NICHES, archetypes: ARCHETYPES, themes: THEMES, shop: SHOP, whyTags: WHY_TAGS,
   preflight: PREFLIGHT, rarity: RARITY, skills: SKILLS, cards: ALL_CARDS, hookTypes: HOOK_TYPES, hookGuide: HOOK_TYPE_GUIDE, packageFields: PACKAGE_FIELDS,
-  angles: ANGLE_TEMPLATES, sprint: SPRINT, calls: CALLS, xrayBuckets: XRAY_BUCKETS.map(({ id, label }) => ({ id, label })), production: PRODUCTION, dailyChest: DAILY_CHEST, encoreChest: ENCORE_CHEST, grades: [['S', 91], ['A', 80], ['B', 68], ['C', 55]], caps: world.CAPS, composeText: Object.fromEntries(Object.values(PLATFORMS).map((p) => [p.id, p.compose('__TEXT__')])),
+  angles: ANGLE_TEMPLATES, sprint: SPRINT, calls: CALLS, gutLadder: GUT_LADDER, xrayBuckets: XRAY_BUCKETS.map(({ id, label }) => ({ id, label })), production: PRODUCTION, dailyChest: DAILY_CHEST, encoreChest: ENCORE_CHEST, grades: [['S', 91], ['A', 80], ['B', 68], ['C', 55]], caps: world.CAPS, composeText: Object.fromEntries(Object.values(PLATFORMS).map((p) => [p.id, p.compose('__TEXT__')])),
 };
 
 const uerr = (message, status = 400) => Object.assign(new Error(message), { user: true, status });
@@ -167,9 +167,12 @@ function gutAnswer(S, body, events) {
   q.current = null;
   S.gut.seen = [...(S.gut.seen || []), c.id].slice(-400);
   const lab = labRead(c, winner);
-  const out = run(S, { type: 'gut.result', correct, source: c.source, pairId: c.id, stake: body.stake, lab: lab.pick ? lab.right : null });
+  // a streak should only break on a call the wording could have told you: not when the Lab cannot separate the two lines,
+  // and not when the better-written line lost (then the player read the craft right and the audience had other reasons)
+  const soft = !lab.pick ? 'tie' : !lab.right ? 'upset' : null;
+  const out = run(S, { type: 'gut.result', correct, source: c.source, pairId: c.id, stake: body.stake, lab: lab.pick ? lab.right : null, soft });
   events.push(...out.events);
-  return { correct, winner, save: out.result?.save || null, note: c.note || ageNote(c) || null, lab, sameAuthor: !!c.sameAuthor, kind: c.kind || 'post', a: c.a, b: c.b, metricLabel: c.metricLabel, ratio: Math.round((Math.max(c.a.value, c.b.value) / Math.max(1, Math.min(c.a.value, c.b.value))) * 10) / 10, streak: S.gut.streak, typeA: classifyHook(c.a.text), typeB: classifyHook(c.b.text) };
+  return { correct, winner, held: !!out.result?.held, save: out.result?.save || null, note: c.note || ageNote(c) || null, lab, sameAuthor: !!c.sameAuthor, kind: c.kind || 'post', a: c.a, b: c.b, metricLabel: c.metricLabel, ratio: Math.round((Math.max(c.a.value, c.b.value) / Math.max(1, Math.min(c.a.value, c.b.value))) * 10) / 10, streak: S.gut.streak, typeA: classifyHook(c.a.text), typeB: classifyHook(c.b.text) };
 }
 
 // A Gut Check call should be winnable by reading the two lines. Three things make it a coin flip instead:

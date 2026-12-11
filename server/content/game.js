@@ -64,10 +64,10 @@ export const APPS = [
 export const FEATURES = [
   { id: 'remix', name: 'Remix', level: 5, where: 'Open any finished piece in the Vault — the Remix picker is at the bottom of its Ship screen', blurb: 'Re-cut a finished piece for a second platform. Your script and hook come across; you rewrite it for the new room.' },
   { id: 'rivals', name: 'Rivals', level: 6, where: 'It lives in Channels, under your accounts', blurb: 'Pick real creators to chase. Their real numbers, on your leaderboard (in Channels).' },
-  { id: 'analytics', name: 'Analytics', level: 7, where: 'It lives on the You page', blurb: 'Your own patterns: which hook moves you land, where your drafts lose points, how your gut is trending (in You).' },
+  { id: 'analytics', name: 'Analytics', level: 9, where: 'It lives on the You page', blurb: 'Your own patterns: which hook moves you land, where your drafts lose points, how your gut is trending (in You).' },
   { id: 'bounty3', name: 'Third bounty slot', level: 7, where: 'It is already on the bounty board', blurb: 'One more contract on the board at all times.' },
   { id: 'gauntlet', name: 'Sprint Gauntlet', level: 8, where: 'It is a third button in Sprint', blurb: 'Hard mode in Sprint: ten prompts, sixty seconds each, double loot.' },
-  { id: 'stakes', name: 'High Stakes', level: 9, where: 'It is the stake picker under each Gut Check round', blurb: 'Put coins on your Gut Check call. Right doubles it.' },
+  { id: 'stakes', name: 'High Stakes', level: 7, where: 'It is the stake picker under each Gut Check round', blurb: 'Put coins on your Gut Check call. Right doubles it.' },
   { id: 'callshot', name: 'Call Your Shot', level: 10, where: 'It is the wager row above the Start button in Sprint', blurb: 'Bet coins on the rank you will hit in a timed Sprint. Call it right and it pays up to 8 times the stake.' },
   { id: 'encore2', name: 'Double Encore', level: 12, where: 'It shows up after you open an Encore chest', blurb: 'A second Encore board every day, with a rare chest.' },
 ];
@@ -290,6 +290,8 @@ export const ACHIEVEMENTS = [
   ...tier('rehearse', 'Read-Through', 'rehearsals', [1, 10, 40], 'Rehearse {n} script(s) on the teleprompter'),
   ...tier('replier', 'Good Company', 'replies_b', [1, 10, 40, 150], 'Draft {n} reply(ies) graded B or better under real posts'),
   ...tier('bench', 'Field Notes', 'benches', [1, 10, 40], 'Set {n} hook(s) next to real posts on the same topic'),
+  ...tier('circuit', 'Lap Record', 'circuits', [1, 5, 20], 'Clear all three heats of a nightly Sprint circuit {n} time(s)'),
+  ...tier('rungs', 'Ladder Climber', 'gut_rungs', [3, 15, 60], 'Reach {n} rung(s) on the nightly Gut Check ladder'),
   ...tier('surfer', 'Trend Surfer', 'trend_ideas', [1, 10, 50], 'Save {n} trend angle(s)'),
   ...tier('ideas', 'Idea Machine', 'ideas', [10, 50, 200], 'Capture {n} ideas'),
   ...tier('collector', 'Collector', 'cards_unique', [10, 40, 90, 140], 'Collect {n} different cards'),

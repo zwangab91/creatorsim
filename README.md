@@ -64,7 +64,7 @@ Closed platforms pay a smaller "on your honor" reward until you log real numbers
    you track), and a fresh board.
 
 New tools unlock as you level: Gut Check and Cards (2), Scout and Sprint (3), Teardown (4), Shop and Remix (5),
-Series and Rivals (6), Analytics (7), Sprint Gauntlet (8, or an A-rank Sprint), High Stakes (9), Call Your Shot
+Series and Rivals (6), High Stakes (7), Sprint Gauntlet (8, or an A-rank Sprint), Analytics (9), Call Your Shot
 (10, a wager on your own Sprint rank), Double Encore (12).
 
 The real posts you practise on match the medium you make. Video essayists get long-form YouTube, newsletter

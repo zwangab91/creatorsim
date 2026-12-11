@@ -195,7 +195,7 @@ test('gut check: skips are free three times a day, stakes pay and cost, second w
   assert.equal(miss2.result.save, null, 'only one second wind per run');
   assert.throws(() => g.run({ type: 'gut.save' }), /gone/);
   assert.deepEqual(g.S.gut.bySource.youtube, { n: 5, ok: 3 });
-  // stakes are ignored before level 9
+  // stakes are ignored before level 7
   const lo = game({ level: 2 }); lo.S.coins = 100; const lost = lo.run({ type: 'gut.result', correct: false, source: 'x', stake: 50 }); assert.ok(!lost.events.some((e) => e.type === 'stake')); assert.ok(lo.S.coins >= 100);
 });
 
@@ -606,4 +606,35 @@ test('reply drill: praise alone fails, a reply that adds something pays once per
   assert.equal(g.S.counters.engage, e0 + 1); assert.ok(g.S.replies.find((x) => x.id === r1.id).posted);
   assert.throws(() => g.run({ type: 'reply.posted', id: r1.id }), /Already logged/);
   assert.ok(again.ok !== false);
+});
+
+test('nightly loops: the Sprint circuit pays each heat once, the ghost is the best run, the Gut ladder counts right calls and a coin-flip miss holds the streak', async () => {
+  const { GUT_LADDER } = await import('../server/engine/index.js');
+  const g = game({ level: 8 }); g.S.unlocked.sprint = 1;
+  const rounds = ['number_list', 'story', 'question', 'how_to', 'result_first'].map((type, i) => ({ title: `Real prompt number ${i + 1} about bread`, source: 'YouTube', type }));
+  const weak = ['bread is nice and i like it a lot', 'sourdough thoughts for today', 'what about bread', 'how to bread', 'bread results'];
+  const strong = ['7 starter mistakes that cost me 30 loaves (number 3 took a year to spot)', 'I baked 30 loaves in 30 days and threw 11 away. Here is what the 12th taught me.', 'Why does your sourdough collapse 20 minutes after shaping? It is not the starter.', 'How to get an open crumb in 3 folds, without a Dutch oven or a $200 mixer', 'My loaf went from brick to bakery in one week. The only change was the water.'];
+  const play = (lines, mode) => { g.run({ type: 'sprint.start', rounds: mode === 'gauntlet' ? [...rounds, ...rounds].map((r, i) => ({ ...r, title: `${r.title} take ${i}` })) : rounds, timed: false, mode }); let out; const n = mode === 'gauntlet' ? 10 : 5; for (let i = 0; i < n; i++) { out = g.run({ type: 'sprint.submit', text: mode === 'gauntlet' ? lines[i % 5].replace(/30/g, String(31 + i)).replace('7 starter', `${8 + i} starter`).replace('one week', `${2 + i} weeks`).replace('20 minutes', `${21 + i} minutes`).replace('3 folds', `${4 + i} folds`) : lines[i % 5] }); if (i < n - 1) g.run({ type: 'sprint.next' }); } return out; };
+  play(weak);
+  const cz = () => g.S.sprint.circuit;
+  assert.ok(cz().mark > 0, 'first run sets the mark'); assert.ok(!cz().heats.beat, 'nothing to beat on the first run');
+  assert.equal(g.S.sprint.ghost.total, g.S.sprint.best); assert.equal(g.S.sprint.ghost.pts.length, 5);
+  const packs = g.S.packs; const mark = cz().mark;
+  const out = play(strong);
+  assert.ok(cz().heats.qualify, 'a B-or-better run qualifies'); assert.ok(cz().heats.beat, 'beating the mark is heat 2'); assert.ok(g.S.packs > packs, 'heat 2 pays a pack');
+  assert.ok(out.events.some((e) => e.type === 'sprintDone' && e.beatBy === cz().mark - mark));
+  assert.equal(g.S.sprint.ghost.total, cz().mark, 'the ghost moves to the new best run');
+  const rare = g.S.rarePacks; play(strong, 'gauntlet');
+  assert.ok(cz().heats.long && g.S.rarePacks > rare, 'a Gauntlet at B or better is heat 3'); assert.equal(g.S.counters.circuits, 1);
+  const packs2 = g.S.packs; play(strong.map((l) => `${l} Really.`));
+  assert.ok(g.S.packs - packs2 <= 1, 'heats pay once a night');   // (an A-rank envelope can still drop one)
+
+  // Gut ladder and coin-flip rounds
+  const h = game({ level: 5 }); const coins = h.S.coins;
+  for (let i = 0; i < 3; i++) h.run({ type: 'gut.result', correct: true, source: 'youtube' });
+  assert.equal(h.S.gut.ladder.ok, 3); assert.equal(h.S.gut.ladder.paid, 1); assert.ok(h.S.coins >= coins + GUT_LADDER[0].loot.coins);
+  const held = h.run({ type: 'gut.result', correct: false, source: 'youtube', soft: 'tie' });
+  assert.equal(h.S.gut.streak, 3, 'a miss on a coin-flip round holds the streak'); assert.ok(held.result.held);
+  h.run({ type: 'gut.result', correct: false, source: 'youtube', soft: null });
+  assert.equal(h.S.gut.streak, 0, 'a miss the wording could have told you breaks it'); assert.equal(h.S.gut.ladder.ok, 3, 'the ladder keeps its rungs');
 });

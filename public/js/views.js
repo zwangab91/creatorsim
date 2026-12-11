@@ -652,7 +652,7 @@ export function gut() {
     const r = ui.reveal; const side = (k) => { const x = r[k]; const win = r.winner === k; const mine = ui.choice === k; const when = agoDays(x);
       return `<div class="gut-card revealed ${win ? 'win' : 'lose'} ${mine ? 'mine' : ''}" data-card aria-label="Option ${k.toUpperCase()}${win ? ' — winner' : ''}"><div class="gut-tag">${k.toUpperCase()}${mine ? ' · your pick' : ''}${win ? ' · WINNER' : ''}</div><div class="gut-text">${esc(x.text)}</div><div class="gut-num">${num(x.value)} <small>${esc(r.metricLabel)}</small></div><div class="dim small">${esc(labRead(x.text, k === 'a' ? r.typeA : r.typeB))}</div><div class="dim small">${x.author ? `${esc(x.author)}` : ''}${when ? ` · posted ${esc(when)}` : ''} ${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">open ↗</a>` : ''}</div></div>`; };
     const save = r.save && !ui.saved ? r.save : null;
-    body = `<div class="gut-verdict ${r.correct ? 'ok' : 'bad'}" role="status">${r.correct ? `✓ Correct — streak ${S.gut.streak}` : ui.saved ? `✗ Missed it — second wind used, streak ${S.gut.streak} still alive` : '✗ Missed it — streak reset'} · the winner did ${r.ratio}× better${r.ratio < 1.5 ? ' (a close one)' : ''}</div>
+    body = `<div class="gut-verdict ${r.correct ? 'ok' : 'bad'}" role="status">${r.correct ? `✓ Correct — streak ${S.gut.streak}` : r.held ? `✗ Missed it — but your ${S.gut.streak}-streak holds` : ui.saved ? `✗ Missed it — second wind used, streak ${S.gut.streak} still alive` : '✗ Missed it — streak reset'} · the winner did ${r.ratio}× better${r.ratio < 1.5 ? ' (a close one)' : ''}</div>
       <div class="gut-pair">${side('a')}${side('b')}</div>
       ${r.lab?.line ? `<div class="labread" data-card aria-label="The Lab's read"><span class="eyebrow">The Lab's read</span> ${esc(r.lab.line)}</div>` : ''}
       ${r.note ? `<div class="dim small">${esc(r.note)}</div>` : ''}
@@ -665,9 +665,13 @@ export function gut() {
     body = `<div class="gut-q">Two real ${noun} from <b>${esc(p.sourceLabel)}</b>${p.context ? ` — ${esc(p.context)}` : ''}. Which one got more <b>${esc(p.metricLabel)}</b>?</div><div class="gut-pair">${side('a')}${side('b')}</div>
       <div class="bar" data-form="gutbar">${stakes ? `<label class="inline">Stake <select name="stake" data-keep="gut:stake" aria-label="Coins staked on this call">${[0, 10, 25, 50, 100, 150, 200, 300].filter((n) => n <= Math.min(300, 100 + 50 * Math.max(0, G.V.level.level - 9))).map((n) => `<option value="${n}" ${String(keep('gut:stake', '0')) === String(n) ? 'selected' : ''}>${n ? n + '¢' : 'nothing'}</option>`).join('')}</select></label>` : ''}${btn(`Skip — not my world ${free > 0 ? `(${free} free today)` : '(10¢)'}`, 'gutSkip', '', 'ghost small')}<span class="dim small">Real data, pulled live. Your pick is locked the moment you click. A skip never breaks a streak.</span></div>`;
   }
+  const lad = S.gut.ladder && S.gut.ladder.day === G.V.today ? S.gut.ladder : { ok: 0, paid: 0 }; const rungs = m.gutLadder || [];
+  const nextRung = rungs[lad.paid]; const lootText = (l) => (l.rare ? 'a RARE pack' : l.packs ? 'a pack' : `${l.coins}¢`);
+  const ladder = rungs.length ? `<section class="panel ladder" aria-label="Tonight's ladder"><div class="ladder-row"><span class="eyebrow">Tonight's ladder</span> ${rungs.map((g, i) => `<span class="rung ${i < lad.paid ? 'done' : i === lad.paid ? 'next' : ''}">${i < lad.paid ? '✓' : g.at} · ${esc(lootText(g.loot))}</span>`).join('')}</div>
+    <div class="dim small">${nextRung ? `<b>${lad.ok} right tonight</b> — ${nextRung.at - lad.ok} more for ${esc(lootText(nextRung.loot))}. ` : `<b>${lad.ok} right tonight</b> — ladder cleared. `}Right calls count, in any order. A miss never takes a rung back, and a streak only breaks on a call the wording could have told you.</div></section>` : '';
   return `<h1>Gut Check</h1>
   <div class="grid4"><section class="tile"><div class="eyebrow">Streak</div><div class="big">⚡ ${S.gut.streak}</div></section><section class="tile"><div class="eyebrow">Best streak</div><div class="big">${S.counters.gut_streak_best || 0}</div></section><section class="tile"><div class="eyebrow">Accuracy</div><div class="big">${played ? acc + '%' : '—'}</div><div class="dim small">${num(S.counters.gut_correct || 0)}/${num(played)} calls${(S.counters.gut_lab_n || 0) >= 3 ? ` · wording alone called ${S.counters.gut_lab_right || 0}/${S.counters.gut_lab_n}` : ''}</div></section><section class="tile"><div class="eyebrow">Streak loot</div><div class="dim small">Every 5 in a row: +25¢. Every 10: a card pack + 30¢. XP per call grows with the streak.</div></section></div>
-  <section class="panel gut" aria-label="Round">${body}</section>
+  ${ladder}<section class="panel gut" aria-label="Round">${body}</section>
   ${Object.keys(S.gut.tags || {}).length ? `<section class="panel" aria-label="Your theories"><h2>Your theory log</h2><div class="dim small">What you think makes winners win — ${Object.entries(S.gut.tags).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${esc(t)} ×${n}`).join(' · ')}</div></section>` : ''}`;
 }
 
@@ -686,7 +690,7 @@ export function sprint() {
     body = `${ui.error ? `<div class="note bad">${esc(ui.error)}</div>` : ''}
       <p class="help">Five rounds. Each one shows you something real people are watching, searching or arguing about <b>right now</b> and asks for one hook — your niche, your voice — using a specific move. Hit Keep on any line you like and it goes to your Idea Bank. Hooks you write here count for every hook quest.</p>
       ${unlocked('callshot') ? `<div class="callshot" data-form="callshot" data-card aria-label="Call Your Shot"><span class="eyebrow">Call your shot</span> I will hit rank <select name="rank" data-keep="call:rank" aria-label="Rank you are calling">${Object.entries(m.calls || {}).map(([r, x]) => `<option value="${r}" ${keep('call:rank', 'A') === r ? 'selected' : ''}>${r} — pays ${x}×</option>`).join('')}</select> for <select name="stake" data-keep="call:stake" aria-label="Coins on the call">${[0, 25, 50, 100, 200, 300].map((n) => `<option value="${n}" ${String(keep('call:stake', '0')) === String(n) ? 'selected' : ''}>${n ? n + '¢' : 'no bet'}</option>`).join('')}</select><span class="dim small"> Timed runs only. Miss the rank and the stake is gone. You have ¢ ${num(S.coins)}.</span></div>` : (G.V.level.level >= 8 ? '<div class="dim small">🔒 Call Your Shot (bet coins on the rank you will hit) opens at Lv 10.</div>' : '')}
-      ${headlinerPanel()}
+      ${headlinerPanel()}${circuitPanel()}
       <div class="bar">${btn(`Start a sprint — ${Math.round(cfg.limitMs / 1000)}s per hook`, 'sprintStart', 'data-timed="1"', 'primary big')}${btn('No clock (no speed bonus)', 'sprintStart', 'data-timed="0"', '')}${unlocked('gauntlet') ? btn(`Gauntlet — ${cfg.gauntlet.rounds} prompts, ${cfg.gauntlet.limitMs / 1000}s each, double loot`, 'sprintStart', 'data-mode="gauntlet"', 'rare') : '<span class="dim small">🔒 Gauntlet (hard mode): rank A in a Sprint, or reach Lv 8</span>'}</div>
       <p class="dim small">This is a drill: invent whatever detail the move needs. If you keep a line, swap in your true numbers before you post it.</p>${hist}`;
   } else if (run.done && run.mode === 'headliner') {
@@ -703,6 +707,7 @@ export function sprint() {
       <div class="dim small">Best ${num(best || 0)} · ${ranksFor(n)}</div>
       ${(() => { const up = [...cfg.ranks].reverse().map(([g, v]) => [g, Math.round((v * n) / cfg.rounds)]).find(([, v]) => v > run.total); const weak = [...run.rounds].sort((a, b) => (a.pts || 0) - (b.pts || 0))[0]; return up ? `<div class="chase"><b>${up[1] - run.total} points to rank ${esc(up[0])}.</b> Round ${run.rounds.indexOf(weak) + 1} was your weakest: ${weak?.pts ?? 0} of 120 points (craft ${weak?.craft ?? 0}${weak?.typeHit ? ' + 10 move' : ''}${weak?.speed ? ` + ${weak.speed} speed` : ''})${weak && !weak.typeHit ? '. It missed its move, which is +10' : ''}.</div>` : `<div class="chase"><b>Top rank.</b> ${max - run.total} points were still on the table.</div>`; })()}
       ${!hard && unlocked('gauntlet') && (S.counters.gauntlets || 0) === 0 ? `<div class="chase">The Gauntlet is open: ${cfg.gauntlet.rounds} prompts, ${cfg.gauntlet.limitMs / 1000} seconds each, double loot. ${btn('Enter the Gauntlet', 'sprintStart', 'data-mode="gauntlet"', 'rare small')}</div>` : ''}</div>
+      ${circuitPanel(true)}
       <div class="variants" aria-label="Your sprint hooks"><div class="eyebrow">Your hooks — keep the ones worth making</div>${run.rounds.map((r, i) => roundRow(r, i, true)).join('')}</div>
       <div class="bar">${btn(hard ? 'Run the Gauntlet again →' : 'Run it back →', 'sprintStart', hard ? 'data-mode="gauntlet"' : `data-timed="${run.timed ? 1 : 0}"`, 'primary big')}${hard ? btn('Back to the 5-round Sprint', 'sprintDismiss', '', '') : ''}${btn('Done', 'sprintDismiss', '', '')}</div>${hist}`;
   } else {
@@ -723,10 +728,31 @@ export function sprint() {
         <div class="dim">“${esc(r.text || '(blank)')}”</div>
         <div class="sprint-break">${chip(`craft ${r.craft}`)} ${chip(r.typeHit ? `${m.hookTypes[r.type]} landed +10${r.got && r.got !== r.type && m.hookTypes[r.got] ? ` (also reads as ${m.hookTypes[r.got]})` : ''}` : `${m.hookTypes[r.type]} missed${r.got ? ` — read as ${m.hookTypes[r.got] || r.got}` : ''}`, r.typeHit ? 'ok' : '')} ${run.timed ? chip(r.late ? 'over time — craft halved' : `speed +${r.speed}`, r.late ? '' : 'ok') : ''}</div>
         ${r.drill ? `<div class="dim small drillnote">Drill rule: a figure you invent against the clock counts half. With ${r.drill.figures.map((f) => `“${esc(f)}”`).join(', ')} this line reads ${r.drill.full}; without, ${r.drill.bare}. Your score is the middle.</div>` : ''}<ul class="tips">${(r.tips || []).map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>
+        ${ghostLine(run)}
         <div class="bar">${last ? '' : btn('Next round →', 'sprintNext', '', 'primary big')}${r.text && r.text.length >= 6 ? (r.kept ? chip('in Idea Bank', 'ok') : btn('Keep in Idea Bank', 'sprintKeep', `data-i="${run.idx}"`, 'small')) : ''}</div>`;
     }
   }
   return `<h1>Hook Sprint</h1>${tiles}<section class="panel sprint" aria-label="Sprint">${body}</section>`;
+}
+
+// Tonight's circuit: three heats, each with its prize in sight, so a second and a third run have a reason.
+function circuitPanel(after = false) {
+  const { S } = G; const sp = S.sprint || {}; const cz = sp.circuit && sp.circuit.day === G.V.today ? sp.circuit : { mark: 0, heats: {} };
+  const h = cz.heats || {}; const gOpen = unlocked('gauntlet');
+  const row = (done, n, text, prize, hint) => `<li class="${done ? 'ok' : ''}">${done ? '✓' : '○'} <b>Heat ${n}</b> · ${text} <span class="prize">${prize}</span>${!done && hint ? ` <span class="dim small">${hint}</span>` : ''}</li>`;
+  const left = [h.qualify, h.beat, h.long].filter((x) => !x).length;
+  return `<div class="circuit" data-card aria-label="Tonight's circuit"><div class="eyebrow">🏁 Tonight's circuit${left ? ` · ${left} heat${left > 1 ? 's' : ''} left` : ' · cleared'}</div><ul class="locks">
+    ${row(h.qualify, 1, 'finish a Sprint at rank B or better', '40¢', '')}
+    ${row(h.beat, 2, cz.mark ? `beat tonight's mark of <b>${cz.mark}</b> in another Sprint` : 'run a second Sprint and beat your first', 'a pack', cz.mark ? (after ? 'Run it back.' : '') : 'Your first run tonight sets the mark.')}
+    ${row(h.long, 3, 'finish a Gauntlet at rank B or better', 'a RARE pack', gOpen ? '' : 'The Gauntlet opens with a rank-A Sprint, or at level 8.')}
+  </ul>${left ? '' : '<div class="dim small">All three heats done. A new circuit opens tomorrow.</div>'}</div>`;
+}
+// Racing your own best run: where you stand against it after each round.
+function ghostLine(run) {
+  const g = G.S.sprint?.ghost; if (!g || !g.pts || run.mode === 'gauntlet' || run.mode === 'headliner' || run.rounds.length !== g.pts.length) return '';
+  const upTo = run.idx; const sum = (a) => a.slice(0, upTo + 1).reduce((n, x) => n + (x || 0), 0);
+  const me = sum(run.rounds.map((x) => x.pts)); const them = sum(g.pts); const d = me - them;
+  return `<div class="ghost dim small" aria-label="Ghost of your best run">👻 Your best run (${g.total}) had <b>${them}</b> after round ${upTo + 1}. You have <b>${me}</b>: ${d === 0 ? 'dead level' : d > 0 ? `<span class="up">${d} ahead</span>` : `<span class="down">${-d} behind</span>`}.</div>`;
 }
 
 // The subject of a real post, short enough to sit inside a sentence: the first clause, cut at a word, never mid-word.
@@ -944,6 +970,7 @@ export function shop() {
   const { S } = G; const m = G.meta;
   return `<h1>Shop</h1>
   <p class="help">You have <b>¢ ${num(S.coins)}</b>. Coins come from quests, bounties, trophies and duplicate cards — never from real money.</p>
+  ${(() => { const h = G.V.headliner; return h && unlocked('sprint') && !h.won && h.left > 0 && !h.free ? `<div class="note" role="note">🎤 Tonight's Headliner: ${h.tries ? 'another take' : 'a retake, if the first one misses,'} costs <b>${h.retry}¢</b>. ${S.coins < h.retry ? `You are ${h.retry - S.coins}¢ short of one right now.` : `Keep ${h.retry}¢ back if you plan to go for it.`}</div>` : ''; })()}
   <section class="panel" aria-label="Items"><h2>Supplies</h2><div class="shop-grid">${m.shop.map((i) => `<div class="shop-item" data-card><b>${esc(i.name)}</b><div class="dim small">${esc(i.blurb)}${i.id === 'freeze' ? ` You hold ${S.streak.freezes}.` : ''}</div>${btn(`Buy · ¢ ${i.price}`, 'buy', `data-item="${i.id}" ${S.coins < i.price ? 'disabled' : ''}`, 'primary small')}</div>`).join('')}</div></section>
   <section class="panel" aria-label="Themes"><h2>CreatorOS themes</h2><div class="shop-grid">${m.themes.map((t) => { const own = S.shop.themes.includes(t.id); const on = S.shop.theme === t.id;
     return `<div class="shop-item theme-swatch" data-card data-theme-preview="${t.id}"><b>${esc(t.name)}</b><div class="dim small">${esc(t.blurb)}</div>${on ? chip('in use', 'ok') : own ? btn('Use', 'theme', `data-id="${t.id}"`, 'small') : btn(`Buy · ¢ ${t.price}`, 'buy', `data-item="${t.id}" ${S.coins < t.price ? 'disabled' : ''}`, 'primary small')}</div>`; }).join('')}</div></section>`;

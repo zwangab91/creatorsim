@@ -87,7 +87,7 @@ function capOk(S, ctx, key, max) {
   if (c.day !== day) { c.day = day; c.n = 0; }
   if (c.n >= max) return false; c.n++; return true;
 }
-// The Gut Check table limit grows as the player does: 100 at level 9, +50 a level, 300 at most.
+// The Gut Check table limit grows as the player does: 100 until level 9, then +50 a level, 300 at most.
 export const stakeCap = (S) => Math.min(300, 100 + 50 * Math.max(0, (S.level || 1) - 9));
 export function isUnlocked(S, id) {
   if (S.unlocked[id]) return true;
@@ -990,6 +990,7 @@ A['xray.result'] = (S, E, ctx, a) => {
   return { right, bucket: bucket.id };
 };
 
+export const GUT_LADDER = [{ at: 3, loot: { coins: 20 } }, { at: 6, loot: { coins: 40 } }, { at: 10, loot: { packs: 1 } }, { at: 15, loot: { coins: 60 } }, { at: 20, loot: { rare: 1 } }];
 A['gut.result'] = (S, E, ctx, a) => {
   if (!isUnlocked(S, 'gut')) throw err('Gut Check unlocks at level 2.');
   bump(S, 'gut_played'); touchFlow(S, E, ctx);
@@ -998,14 +999,23 @@ A['gut.result'] = (S, E, ctx, a) => {
   const stake = isUnlocked(S, 'stakes') ? Math.max(0, Math.min(stakeCap(S), S.coins, Math.floor(Number(a.stake) || 0))) : 0;
   if (stake) { if (a.correct) { S.coins += stake; bump(S, 'coins_earned', stake); bump(S, 'stakes_won'); } else S.coins -= stake; E.push({ type: 'stake', won: !!a.correct, amount: stake }); }
   S.gut.lost = null;
+  const gday = dayKey(ctx.now, S.profile.tz); const lad = S.gut.ladder && S.gut.ladder.day === gday ? S.gut.ladder : (S.gut.ladder = { day: gday, ok: 0, paid: 0 });
   if (a.correct) {
     S.gut.streak++; bump(S, 'gut_correct'); setMax(S, 'gut_streak_best', S.gut.streak);
+    // tonight's ladder counts right calls, not consecutive ones: a miss never takes a rung back
+    lad.ok++;
+    while (lad.paid < GUT_LADDER.length && lad.ok >= GUT_LADDER[lad.paid].at) { const rung = GUT_LADDER[lad.paid++]; giveLoot(S, E, ctx, rung.loot, `Gut ladder: ${rung.at} right calls tonight`); bump(S, 'gut_rungs'); }
     if (S.gut.streak % 3 === 0) bump(S, 'gut_run3');
     if (S.gut.streak === 5) bump(S, 'gut_run5');
     if (S.gut.streak === 5) envelope(S, E, ctx, 'gut5', 'Five straight calls on real posts. That is taste, and taste is the only thing I cannot teach. Here.', { coins: 50 });
     grantXp(S, E, ctx, 8 + Math.min(10, S.gut.streak), `Gut Check ✓ (streak ${S.gut.streak})`, { skill: 'analytics', flow: true });
     if (S.gut.streak % 5 === 0) { giveLoot(S, E, ctx, S.gut.streak % 10 === 0 ? { packs: 1, coins: 30 } : { coins: 25 }, `Gut streak ×${S.gut.streak}`); mo(S, E, ctx, 'gutStreak', { n: S.gut.streak }); }
     else if (ctx.rng() < 0.2) mo(S, E, ctx, 'gutWin');
+  } else if (a.soft && S.gut.streak > 0) {
+    // a miss the wording could not have prevented is not a misread
+    bump(S, 'gut_held'); grantXp(S, E, ctx, 2, 'Gut Check ✗ — streak held', { skill: 'analytics' });
+    E.push({ type: 'toast', tone: 'info', text: a.soft === 'upset' ? `Upset: the better-written line lost this one. You read the craft right, so your ${S.gut.streak}-streak holds.` : `Coin-flip round: nothing in the wording separates these two. Your ${S.gut.streak}-streak holds.` });
+    return { streak: S.gut.streak, save: null, held: true };
   } else {
     const lost = S.gut.streak; S.gut.streak = 0;
     // Second wind: once per run, a streak of 3+ can be bought back.
@@ -1238,7 +1248,7 @@ A['pack.open'] = (S, E, ctx, a) => {
   for (let i = 0; i < 3; i++) {
     // slot 0 carries the guarantees: always new while the binder has room, and pity for the top rarities
     const force = i === 0 ? (pity.legendary >= 18 ? 'legendary' : pity.epic >= 6 ? 'epic' : null) : null;
-    const c = drawCard(S, ctx, rare && i === 0 ? 'rare' : 'common', { skip: seen, wantNew: i === 0, force });
+    const c = drawCard(S, ctx, rare && i === 0 ? 'rare' : 'common', { skip: seen, wantNew: i === 0 || rare, force });   // a rare pack never deals a duplicate while the binder has room
     if (c.rarity === 'legendary') { pity.legendary = 0; pity.epic = 0; } else if (c.rarity === 'epic') pity.epic = 0;
     seen.add(c.id); cards.push(addCard(S, E, ctx, c, true));
   }
@@ -1479,7 +1489,18 @@ A['sprint.submit'] = (S, E, ctx, a) => {
     S.coins += b.coins; bump(S, 'coins_earned', b.coins);
     if (hard && sprintIdx(rank) >= 3) giveLoot(S, E, ctx, { packs: 1 }, 'Gauntlet cleared');
     if (pb && prevBest > 0) grantXp(S, E, ctx, 20, 'New personal best');
-    E.push({ type: 'sprintDone', total: run.total, rank, pb, prevBest, coins: b.coins, runs: sp.runs });
+    // tonight's circuit: three heats with the prize in sight, so a second and a third run have a reason
+    const today = dayKey(ctx.now, S.profile.tz); const cz = sp.circuit && sp.circuit.day === today ? sp.circuit : (sp.circuit = { day: today, mark: 0, heats: {} });
+    const heat = (id, loot, label) => { if (cz.heats[id]) return; cz.heats[id] = ctx.now; giveLoot(S, E, ctx, loot, label); };
+    let beatBy = 0;
+    if (!hard) {
+      if (sprintIdx(rank) >= 2) heat('qualify', { coins: 40 }, 'Circuit heat 1: qualified');
+      if (cz.mark > 0 && run.total > cz.mark) { beatBy = run.total - cz.mark; heat('beat', { packs: 1 }, `Circuit heat 2: beat tonight's mark by ${beatBy}`); }
+      cz.mark = Math.max(cz.mark, run.total);
+      if (pb || !sp.ghost) sp.ghost = { total: run.total, pts: run.rounds.map((x) => x.pts || 0), ts: ctx.now };   // the run to race next time
+    } else if (sprintIdx(rank) >= 2) heat('long', { rare: 1 }, 'Circuit heat 3: Gauntlet finished at B or better');
+    if (!cz.done && cz.heats.qualify && cz.heats.beat && cz.heats.long) { cz.done = ctx.now; bump(S, 'circuits'); grantXp(S, E, ctx, 60, 'Circuit cleared: all three heats tonight', { skill: 'hook' }); feed(S, ctx, '🏁', 'Cleared tonight\'s Sprint circuit'); }
+    E.push({ type: 'sprintDone', total: run.total, rank, pb, prevBest, coins: b.coins, runs: sp.runs, mark: cz.mark, beatBy });
     if (run.call) {
       const won = sprintIdx(rank) >= sprintIdx(run.call.rank); const payout = won ? Math.round(run.call.stake * CALLS[run.call.rank]) : 0;
       if (won) { S.coins += payout; bump(S, 'coins_earned', payout - run.call.stake); bump(S, 'calls_won'); setMax(S, 'call_best', payout); }
@@ -1566,6 +1587,7 @@ export function view(S, ctx) {
   const loot = { chests: S.chests.map((c) => ({ id: c.id, name: c.name })), packs: isUnlocked(S, 'cards') ? S.packs : 0, rarePacks: isUnlocked(S, 'cards') ? S.rarePacks : 0,
     // the pity counters were always there; now the player can see them
     odds: (() => { const t = Object.values(RARITY).reduce((a, r) => a + r.w, 0); return Object.fromEntries(Object.entries(RARITY).map(([k, r]) => [k, Math.round((r.w / t) * 1000) / 10])); })(),
+    rareOdds: (() => { const ks = ['rare', 'epic', 'legendary']; const t = ks.reduce((a, k) => a + RARE_SLOT_W[k], 0); return Object.fromEntries(ks.map((k) => [k, Math.round((RARE_SLOT_W[k] / t) * 1000) / 10])); })(),
     epicIn: Math.max(1, 6 - (S.pity?.epic || 0)), legendaryIn: Math.max(1, 18 - (S.pity?.legendary || 0)) };
   const weekly = S.weekly ? S.weekly.quests.map(q(WEEKLY_POOL)).filter(Boolean) : [];
   const heat = 1 + Math.min(10, Math.max(0, (S.bountyHeat?.n || 0))) * 0.1;
