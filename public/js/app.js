@@ -69,7 +69,7 @@ function handleEvents(events = []) {
     else if (e.type === 'streak') line('🔥', `Streak: ${e.days} day${e.days > 1 ? 's' : ''}`, 'You showed up today.');
     else if (e.type === 'skill') line('▲', `${esc(e.name)} skill → Lv ${e.level}`, `+2% XP on ${esc(e.name.toLowerCase())} work`);
     else if (e.type === 'card') line('▚', `Card drop: ${esc(e.name)}`, `${esc(e.rarity)}${e.isNew ? ' · NEW' : ` · duplicate → +${e.dust}¢`}`);
-    else if (e.type === 'loot' && e.reason && !events.some((x) => x.type === 'chest' && x.name === e.reason) && (e.packs || e.rare || e.title || /^(Gut streak|Gauntlet)/.test(e.reason))) line('✚', `${esc(e.reason)}`, `${esc(rewardText(e))}${e.title ? ' — wear it from You → Settings' : ''}`);
+    else if (e.type === 'loot' && e.reason && !events.some((x) => x.type === 'chest' && x.name === e.reason) && (e.packs || e.rare || e.title || /^(Gut streak|Gauntlet|Day \d+ streak)/.test(e.reason))) line('✚', `${esc(e.reason)}`, `${esc(rewardText(e))}${e.title ? ' — wear it from You → Settings' : ''}`);
     else if (e.type === 'episode') { line('▤', `${esc(e.series)} — episode ${e.n} done`, e.n % 3 === 0 ? 'Third-episode pack dropped.' : 'The run is alive.'); sfx = 'quest'; }
     else if (e.type === 'notesFixed') line('✎', `${e.n} editor's note${e.n > 1 ? 's' : ''} cleared`, esc((e.notes || []).slice(0, 2).join(' · ')));
     else if (e.type === 'encore') { line('✦', e.n > 1 ? 'Double Encore board is up' : 'Encore board is up', 'Three bigger asks. Rare pack in the chest.'); }
@@ -102,7 +102,7 @@ function handleEvents(events = []) {
   for (const e of events.filter((x) => x.type === 'levelup')) {
     SFX.level(); burst();
     modal(`<div class="lvlup"><div class="eyebrow">Level up</div><div class="lvlup-n">Level ${e.level}</div><div class="lvlup-t">${esc(e.title)}</div>
-      ${e.unlocks.length ? `<div class="lvlup-unlocks">${e.unlocks.map((u) => `<div class="lvlup-unlock" data-card><b>🔓 ${esc(u.name)}</b><div class="small">${esc(u.blurb || '')}</div></div>`).join('')}</div>` : ''}
+      ${e.unlocks.length ? `<div class="lvlup-unlocks">${e.unlocks.map((u) => `<div class="lvlup-unlock" data-card><b>🔓 ${esc(u.name)}</b><div class="small">${esc(u.blurb || '')}${u.where ? ` <i>${esc(u.where)}.</i>` : ''}</div></div>`).join('')}</div>` : ''}
       <div class="small">Reward: ${esc(rewardText(e.reward)) || '—'}</div>
       <button type="button" class="btn primary big" data-act="closeModal">Let's go</button></div>`, `Level ${e.level}`);
   }
@@ -188,7 +188,7 @@ const piece = (id) => G.S.pieces.find((p) => p.id === id);
 const H = {
   closeModal: () => closeModal(),
   nav: (el) => nav(el.dataset.to),
-  go: (el) => { const to = el.dataset.to; if (to === 'studio' && el.dataset.piece) nav('studio', el.dataset.piece); else if (to === 'studio' && !G.S.pieces.some((p) => p.status === 'wip')) { G.ui.studio.newOpen = true; nav('studio'); } else nav(unlocked(to) ? to : 'home'); },
+  go: (el) => { const to = el.dataset.to; if (to === 'vault') { const done = G.S.pieces.find((p) => p.finishedAt); G.ui.studio.newOpen = false; if (done) nav('studio', done.id); else nav('studio'); } else if (to === 'studio' && el.dataset.piece) nav('studio', el.dataset.piece); else if (to === 'studio' && !G.S.pieces.some((p) => p.status === 'wip')) { G.ui.studio.newOpen = true; nav('studio'); } else nav(unlocked(to) ? to : 'home'); },
   lockedApp: (el) => { const a = G.V.apps.find((x) => x.id === el.dataset.id); toast(`<b>🔒 ${esc(a.name)}</b><div class="small">Unlocks at level ${a.level}. ${esc(a.blurb || '')}</div>`, 'unlock'); },
   obPlat: () => { setKeep('ob:platforms', [...document.querySelectorAll('input[name=platforms]:checked')].map((i) => i.value).join(',')); },
   onboard: async (el) => {
@@ -327,7 +327,7 @@ const H = {
     render();
   },
   // profile & session
-  saveProfile: async (el) => { const f = form(el, 'profile'); await act({ type: 'profile.update', name: f.name, niche: f.niche, nicheLabel: f.nicheLabel, title: f.title || null, lang: f.lang, sound: f.sound }); toast('Saved.', 'info'); },
+  saveProfile: async (el) => { const f = form(el, 'profile'); await act({ type: 'profile.update', name: f.name, niche: f.niche, nicheLabel: f.nicheLabel, title: f.title || null, lang: f.lang, sound: f.sound, quietMo: f.quietMo }); toast('Saved.', 'info'); },
   exportSave: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(G.S, null, 1)], { type: 'application/json' })); a.download = `creatorsim-${G.S.profile.name || 'save'}.json`; a.click(); },
   newGame: async () => { if (!confirm('Start a brand-new game? Your current save stays on disk but this browser will forget it.')) return; localStorage.removeItem('creatorsim.pid'); location.hash = ''; location.reload(); },
   logoffAsk: () => {

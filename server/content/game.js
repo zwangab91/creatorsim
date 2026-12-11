@@ -62,17 +62,23 @@ export const APPS = [
   { id: 'profile', name: 'You', icon: '☻', level: 1 },
 ];
 export const FEATURES = [
-  { id: 'remix', name: 'Remix', level: 5, blurb: 'Re-cut a finished piece for a second platform in one tap.' },
-  { id: 'rivals', name: 'Rivals', level: 6, blurb: 'Pick real creators to chase. Their real numbers, on your leaderboard (in Channels).' },
-  { id: 'analytics', name: 'Analytics', level: 7, blurb: 'Your own patterns: which hook moves you land, where your drafts lose points, how your gut is trending (in You).' },
-  { id: 'bounty3', name: 'Third bounty slot', level: 7, blurb: 'One more contract on the board at all times.' },
-  { id: 'gauntlet', name: 'Sprint Gauntlet', level: 8, blurb: 'Hard mode in Sprint: ten prompts, sixty seconds each, double loot.' },
-  { id: 'stakes', name: 'High Stakes', level: 9, blurb: 'Put coins on your Gut Check call. Right doubles it.' },
-  { id: 'encore2', name: 'Double Encore', level: 10, blurb: 'A second Encore board every day, with a rare chest.' },
+  { id: 'remix', name: 'Remix', level: 5, where: 'Open any finished piece in the Vault — the Remix picker is at the bottom of its Ship screen', blurb: 'Re-cut a finished piece for a second platform. Your script and hook come across; you rewrite it for the new room.' },
+  { id: 'rivals', name: 'Rivals', level: 6, where: 'It lives in Channels, under your accounts', blurb: 'Pick real creators to chase. Their real numbers, on your leaderboard (in Channels).' },
+  { id: 'analytics', name: 'Analytics', level: 7, where: 'It lives on the You page', blurb: 'Your own patterns: which hook moves you land, where your drafts lose points, how your gut is trending (in You).' },
+  { id: 'bounty3', name: 'Third bounty slot', level: 7, where: 'It is already on the bounty board', blurb: 'One more contract on the board at all times.' },
+  { id: 'gauntlet', name: 'Sprint Gauntlet', level: 8, where: 'It is a third button in Sprint', blurb: 'Hard mode in Sprint: ten prompts, sixty seconds each, double loot.' },
+  { id: 'stakes', name: 'High Stakes', level: 9, where: 'It is the stake picker under each Gut Check round', blurb: 'Put coins on your Gut Check call. Right doubles it.' },
+  { id: 'encore2', name: 'Double Encore', level: 10, where: 'It shows up after you open an Encore chest', blurb: 'A second Encore board every day, with a rare chest.' },
 ];
 export const LEVEL_REWARDS = { 2: { packs: 1 }, 3: { coins: 50 }, 4: { packs: 1 }, 5: { coins: 100 }, 6: { packs: 1, rare: 1 }, 7: { coins: 150, packs: 1 }, 8: { packs: 1, rare: 1 }, 9: { coins: 200, packs: 1 }, 10: { packs: 2, rare: 1 } };
 export function levelReward(level) { return LEVEL_REWARDS[level] || (level % 5 === 0 ? { coins: 150 + level * 10, packs: 1, rare: 1 } : level % 2 === 0 ? { coins: 100 + level * 10, packs: 1 } : { coins: 120 + level * 10 }); }
 
+// Streak ladder: what showing up again tomorrow is worth. Visible on Home so the next rung is never a mystery.
+export const STREAK_LADDER = [
+  { day: 2, reward: { coins: 20 } }, { day: 3, reward: { packs: 1 } }, { day: 5, reward: { coins: 60 } }, { day: 7, reward: { rare: 1, coins: 50 } },
+  { day: 10, reward: { packs: 1, coins: 80 } }, { day: 14, reward: { rare: 1, packs: 1 } }, { day: 21, reward: { rare: 1, coins: 200 } }, { day: 30, reward: { rare: 2, coins: 300 } },
+];
+export function streakReward(day) { const hit = STREAK_LADDER.find((r) => r.day === day); if (hit) return hit.reward; return day > 30 && day % 7 === 0 ? { rare: 1 } : null; }
 export const FAME_TIERS = [[0, 'Unknown'], [100, 'Emerging'], [1000, 'Micro'], [10000, 'Mid-tier'], [100000, 'Macro'], [1000000, 'Mega']];
 export function fameTier(n) { let t = FAME_TIERS[0][1]; for (const [v, name] of FAME_TIERS) if (n >= v) t = name; return t; }
 
@@ -205,7 +211,7 @@ export const ENCORE_POOL = [
   { id: 'e_notes', text: 'Clear 3 editor\'s notes on a draft', metric: 'notes_fixed', goal: 3, reward: { xp: 70, coins: 40 }, go: 'studio' },
   { id: 'e_ideas', text: 'Bank 4 ideas (Scout, Sprint keeps, or your own)', metric: 'ideas', goal: 4, reward: { xp: 60, coins: 35 }, go: 'scout', needs: 'scout' },
   { id: 'e_words', text: 'Write 250 more words', metric: 'words', goal: 250, reward: { xp: 70, coins: 40 }, go: 'studio' },
-  { id: 'e_remix', text: 'Remix a finished piece for another platform', metric: 'remixes', goal: 1, reward: { xp: 70, coins: 40 }, go: 'studio', needs: 'remix' },
+  { id: 'e_remix', text: 'Remix a finished piece for another platform', metric: 'remixes', goal: 1, reward: { xp: 70, coins: 40 }, go: 'vault', needs: 'remix' },
   { id: 'e_episode', text: 'Plan 3 episodes for a series', metric: 'series_plans', goal: 3, reward: { xp: 60, coins: 35 }, go: 'series', needs: 'series' },
 ];
 export const ENCORE_CHEST = { xp: 120, coins: 80, rare: 1 };
@@ -231,7 +237,7 @@ export const BOUNTY_POOL = [
   { id: 'b_trend', text: 'Save a trend angle', metric: 'trend_ideas', goal: 1, reward: { xp: 25, coins: 15 }, go: 'scout', needs: 'scout' },
   { id: 'b_kw', text: 'Run a keyword through the demand radar', metric: 'suggests', goal: 1, reward: { xp: 20, coins: 10 }, go: 'scout', needs: 'scout' },
   { id: 'b_formula', text: 'Use a formula card on a hook', metric: 'formula_hooks', goal: 1, reward: { xp: 25, coins: 15 }, go: 'studio', needs: 'cards' },
-  { id: 'b_remix', text: 'Remix a finished piece for another platform', metric: 'remixes', goal: 1, reward: { xp: 40, coins: 25 }, go: 'studio', needs: 'remix' },
+  { id: 'b_remix', text: 'Remix a finished piece for another platform', metric: 'remixes', goal: 1, reward: { xp: 40, coins: 25 }, go: 'vault', needs: 'remix' },
   { id: 'b_sprint', text: 'Finish a Hook Sprint', metric: 'sprints', goal: 1, reward: { xp: 40, coins: 25 }, go: 'sprint', needs: 'sprint' },
   { id: 'b_sprinta', text: 'Finish a Hook Sprint at rank A or better', metric: 'sprint_a_runs', goal: 1, reward: { xp: 60, coins: 40 }, go: 'sprint', needs: 'sprint' },
   { id: 'b_ontype', text: 'Hit the requested hook type 3 times in Sprints', metric: 'sprint_type_hits', goal: 3, reward: { xp: 35, coins: 20 }, go: 'sprint', needs: 'sprint' },
@@ -243,14 +249,17 @@ export const BOUNTY_POOL = [
 ];
 
 export const WEEKLY_POOL = [
-  { id: 'w_pieces', text: 'Finish 5 pieces this week', metric: 'pieces_done', goal: 5, reward: { xp: 250, coins: 120, packs: 1 }, go: 'studio' },
-  { id: 'w_hooks', text: 'Write 25 hooks this week', metric: 'hooks', goal: 25, reward: { xp: 150, coins: 80 }, go: 'studio' },
+  { id: 'w_pieces', text: 'Finish 5 pieces this week', metric: 'pieces_done', goal: 5, reward: { xp: 250, coins: 120, packs: 1 }, go: 'studio', shortform: true },
+  { id: 'w_long', text: 'Finish one long piece this week (article or full video script)', metric: 'pieces_done', goal: 1, reward: { xp: 250, coins: 120, packs: 1 }, go: 'studio', longform: true },
+  { id: 'w_revise', text: 'Clear 6 editor\'s notes on your long piece this week', metric: 'notes_fixed', goal: 6, reward: { xp: 180, coins: 90 }, go: 'studio', longform: true },
+  { id: 'w_hooks', text: 'Write 25 hooks this week', metric: 'hooks', goal: 25, reward: { xp: 150, coins: 80 }, go: 'studio', shortform: true },
+  { id: 'w_headlines', text: 'Try 8 headlines this week', metric: 'hooks', goal: 8, reward: { xp: 150, coins: 80 }, go: 'studio', longform: true },
   { id: 'w_gut', text: 'Call 30 Gut Checks correctly this week', metric: 'gut_correct', goal: 30, reward: { xp: 150, coins: 80 }, go: 'gut', needs: 'gut' },
   { id: 'w_teardowns', text: 'Tear down 5 real hits this week', metric: 'teardowns', goal: 5, reward: { xp: 180, coins: 90 }, go: 'teardown', needs: 'teardown' },
   { id: 'w_words', text: 'Write 2,000 words this week', metric: 'words', goal: 2000, reward: { xp: 200, coins: 100 }, go: 'studio' },
   { id: 'w_ship', text: 'Ship 3 pieces for real this week', metric: 'shipped', goal: 3, reward: { xp: 400, coins: 200, packs: 1, rare: 1 }, go: 'studio', real: true },
   { id: 'w_sprints', text: 'Finish 5 Hook Sprints this week', metric: 'sprints', goal: 5, reward: { xp: 200, coins: 100, packs: 1 }, go: 'sprint', needs: 'sprint' },
-  { id: 'w_notes', text: 'Clear 10 editor\'s notes this week', metric: 'notes_fixed', goal: 10, reward: { xp: 180, coins: 90 }, go: 'studio' },
+  { id: 'w_notes', text: 'Clear 10 editor\'s notes this week', metric: 'notes_fixed', goal: 10, reward: { xp: 180, coins: 90 }, go: 'studio', shortform: true },
   { id: 'w_episodes', text: 'Finish 3 series episodes this week', metric: 'series_eps', goal: 3, reward: { xp: 220, coins: 110, packs: 1 }, go: 'series', needs: 'series' },
   { id: 'w_days', text: 'Show up on 5 different days this week', metric: 'days_active', goal: 5, reward: { xp: 250, coins: 120, packs: 1 }, go: 'home' },
 ];

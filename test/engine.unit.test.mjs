@@ -175,7 +175,7 @@ test('content is internally consistent', () => {
   const ids = new Set();
   for (const ch of CHAPTERS) { for (const st of ch.steps) { assert.ok(!ids.has(st.id), `dup step ${st.id}`); ids.add(st.id); assert.ok(st.goal > 0); } if (ch.after) assert.ok(CHAPTERS.some((c) => c.id === ch.after)); }
   const appIds = new Set(APPS.map((a) => a.id));
-  for (const q of [...DAILY_POOL, ...BOUNTY_POOL, ...WEEKLY_POOL]) { assert.ok(q.metric && q.goal > 0, q.id); if (q.go) assert.ok(appIds.has(q.go), `${q.id} → ${q.go}`); }
+  for (const q of [...DAILY_POOL, ...BOUNTY_POOL, ...WEEKLY_POOL]) { assert.ok(q.metric && q.goal > 0, q.id); if (q.go) assert.ok(appIds.has(q.go) || q.go === 'vault', `${q.id} → ${q.go}`); }
   assert.equal(new Set(ACHIEVEMENTS.map((a) => a.id)).size, ACHIEVEMENTS.length);
   for (const t of ['session.start', 'piece.hook', 'piece.ship', 'sprint.start', 'sprint.submit', 'gut.result']) assert.ok(ACTIONS.includes(t), t);
   assert.ok(isUnlocked(newPlayer({ id: 'x', now: 0 }), 'studio'));

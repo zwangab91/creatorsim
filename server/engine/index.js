@@ -4,7 +4,7 @@
 import {
   APPS, FEATURES, CHAPTERS, DAILY_POOL, DAILY_CHEST, BOUNTY_POOL, WEEKLY_POOL, ACHIEVEMENTS, THEMES, SHOP, RARITY,
   SKILLS, skillLevel, SKILL_XP, levelFromXp, xpToNext, titleFor, fameTier, PREFLIGHT, ARCHETYPES, NICHES,
-  ENCORE_POOL, ENCORE_CHEST, levelReward, PRODUCTION,
+  ENCORE_POOL, ENCORE_CHEST, levelReward, PRODUCTION, STREAK_LADDER, streakReward,
 } from '../content/game.js';
 import { PLATFORMS, specFor, KINDS } from '../content/platforms.js';
 import { ALL_CARDS, CARD_BY_ID, HOOK_CARDS, FORMAT_CARDS, INTEL_CARDS, PROMPT_CARDS, MO_LINES, ALGO_LINES } from '../content/index.js';
@@ -110,7 +110,7 @@ function mo(S, E, ctx, key, vars = {}, from = 'mo') {
   const pool = (MO_LINES[key] && MO_LINES[key].length ? MO_LINES[key] : FALLBACK_MO[key]) || [];
   if (!pool.length) return;
   const always = MO_ALWAYS.has(key);
-  if (!always && ctx.now - (S._moAt || 0) < MO_GAP_MS) return;
+  if (!always && (S.settings?.quietMo || ctx.now - (S._moAt || 0) < MO_GAP_MS)) return; // quiet mode: milestones only
   const recent = S._moRecent || [];
   const fresh = pool.filter((l) => !recent.includes(l));
   if (!fresh.length && !always) return;
@@ -144,11 +144,14 @@ function grantXp(S, E, ctx, amount, reason, opts = {}) {
     const unlocks = [...APPS, ...FEATURES].filter((a) => a.level === S.level && !S.unlocked[a.id]);
     const rw = levelReward(S.level);
     giveLoot(S, E, ctx, rw, null);
-    E.push({ type: 'levelup', level: S.level, title: titleFor(S.level), unlocks: unlocks.map((u) => ({ id: u.id, name: u.name, blurb: u.blurb })), reward: rw });
+    E.push({ type: 'levelup', level: S.level, title: titleFor(S.level), unlocks: unlocks.map((u) => ({ id: u.id, name: u.name, blurb: u.blurb, where: u.where || null })), reward: rw });
     feed(S, ctx, '⬆', `Reached level ${S.level} — ${titleFor(S.level)}`);
     for (const u of unlocks) S.unlocked[u.id] = true;
-    if (unlocks.length) mo(S, E, ctx, 'unlockApp', { app: unlocks.map((u) => u.name).join(' + ') });
-    else mo(S, E, ctx, 'levelUp', { level: S.level, title: titleFor(S.level) });
+    // apps land on the dock; features live inside another screen, so say where
+    const apps = unlocks.filter((u) => APPS.includes(u)); const feats = unlocks.filter((u) => !APPS.includes(u));
+    if (apps.length) mo(S, E, ctx, 'unlockApp', { app: apps.map((u) => u.name).join(' + ') });
+    for (const f of feats) say(S, E, ctx, `${f.name} unlocked. ${f.where || f.blurb}.`, 'mo', !apps.length && f === feats[0]);
+    if (!unlocks.length) mo(S, E, ctx, 'levelUp', { level: S.level, title: titleFor(S.level) });
   }
   setMax(S, 'level', S.level);
 }
@@ -174,6 +177,7 @@ function touchStreak(S, E, ctx) {
   E.push({ type: 'streak', days: S.streak.current });
   feed(S, ctx, '🔥', `Creation streak: ${S.streak.current} day${S.streak.current > 1 ? 's' : ''}`);
   if (S.streak.current > 1) mo(S, E, ctx, 'streakKept', { days: S.streak.current });
+  const rung = streakReward(S.streak.current); if (rung) giveLoot(S, E, ctx, rung, `Day ${S.streak.current} streak`);
   const h = localHour(ctx.now, S.profile.tz);
   if (h < 4) bump(S, 'night_actions'); if (h >= 5 && h < 7) bump(S, 'dawn_actions');
 }
@@ -202,6 +206,7 @@ function dealEncore(S, ctx, n) {
 }
 function questAvailable(S, q) {
   if (q.longform && !isLongform(S)) return false;
+  if (q.shortform && isLongform(S)) return false;
   if (q.needs && !isUnlocked(S, q.needs)) return false;
   if (q.real && !Object.keys(S.platforms).length) return false;
   return true;
@@ -265,7 +270,7 @@ function applyStepUnlock(S, E, ctx, st) {
   const def = APPS.find((a) => a.id === st.unlock) || FEATURES.find((f) => f.id === st.unlock);
   E.push({ type: 'unlock', id: st.unlock, name: def?.name || st.unlock, blurb: def?.blurb || '' });
   feed(S, ctx, '🔓', `Unlocked ${def?.name || st.unlock}`);
-  mo(S, E, ctx, 'unlockApp', { app: def?.name || st.unlock });
+  if (APPS.includes(def)) mo(S, E, ctx, 'unlockApp', { app: def.name }); else say(S, E, ctx, `${def?.name || st.unlock} unlocked. ${def?.where || def?.blurb || ''}.`, 'mo', true);
 }
 function stepProgress(S, cs, st) { return Math.max(0, Math.min(st.goal, (S.counters[st.metric] || 0) - (st.abs ? 0 : cs.bases?.[st.id] || 0))); }
 
@@ -520,6 +525,7 @@ A['profile.update'] = (S, E, ctx, a) => {
   if (Array.isArray(a.platforms)) { const m = a.platforms.filter((p) => PLATFORMS[p]); if (m.length) S.profile.mains = m; }
   if (a.title !== undefined && (a.title === null || S.titles.includes(a.title))) S.title = a.title;
   if (a.sound !== undefined) S.settings.sound = !!a.sound;
+  if (a.quietMo !== undefined) S.settings.quietMo = !!a.quietMo;
 };
 
 A['idea.add'] = (S, E, ctx, a) => {
@@ -562,10 +568,12 @@ A['piece.hook'] = (S, E, ctx, a) => {
   const p = getPiece(S, a.id); if (p.status === 'shipped') throw err('This piece already shipped.');
   const text = clip(String(a.text || '').replace(/\s+/g, ' ').trim(), 320); if (text.length < 4) throw err('Write a hook first.');
   if (p.hooks.some((h) => h.text.toLowerCase() === text.toLowerCase())) throw err('You already scored that exact hook. Change something and try again.');
-  const r = scoreHook(text, pctx(S, p));
-  const prevBest = p.hooks.reduce((m, h) => Math.max(m, gradeRank(h.grade)), -1);
   const formula = a.formulaId && S.cards[a.formulaId] && CARD_BY_ID[a.formulaId]?.deck === 'hook' ? a.formulaId : null;
-  const v = { text, score: r.score, grade: r.grade, dims: r.dims, tips: r.tips, type: r.type, formula, ts: ctx.now };
+  // the scorer is told which move the formula card asks for, so the card and the grade can never disagree
+  const r = scoreHook(text, { ...pctx(S, p), formulaType: formula ? CARD_BY_ID[formula].type : null });
+  const prevBest = p.hooks.reduce((m, h) => Math.max(m, gradeRank(h.grade)), -1);
+  const onFormula = formula ? (typeof r.onFormula === 'boolean' ? r.onFormula : hookTypeMatches(text, CARD_BY_ID[formula].type)) : null;
+  const v = { text, score: r.score, grade: r.grade, dims: r.dims, why: r.why || null, tips: r.tips, type: r.type, formula, onFormula, ts: ctx.now };
   p.hooks.push(v); if (p.hooks.length > 14) p.hooks.shift();
   p.updatedAt = ctx.now;
   const best = p.hooks.reduce((m, h) => (h.score > m.score ? h : m), p.hooks[0]);
@@ -576,7 +584,11 @@ A['piece.hook'] = (S, E, ctx, a) => {
   const first = !(S.counters.hooks > 0);
   bump(S, 'hooks');
   const rank = gradeRank(r.grade);
-  if (rank >= 2) { bump(S, 'hooks_b'); bump(S, `hooks_type_${r.type}`); if (r.stats.words <= 9) bump(S, 'hooks_short_b'); }
+  if (rank >= 2) {
+    bump(S, 'hooks_b'); bump(S, `hooks_type_${r.type}`); if (r.stats.words <= 9) bump(S, 'hooks_short_b');
+    // a formula card that landed counts for its own move too, whatever the classifier called the line
+    const ft = formula && onFormula ? CARD_BY_ID[formula].type : null; if (ft && ft !== r.type) bump(S, `hooks_type_${ft}`);
+  }
   if (rank >= 3) bump(S, 'hooks_a');
   if (rank >= 4) bump(S, 'hooks_s');
   if (formula) { bump(S, 'formula_hooks'); addToSet(S, 'formulas_used', formula); }
@@ -1103,6 +1115,7 @@ export function act(S, action, ctx) {
 }
 
 // ---------- derived view for the client ----------
+const AUDIT_CACHE = new Map();
 export function view(S, ctx) {
   const lv = levelFromXp(S.xp);
   const apps = APPS.map((a) => ({ ...a, unlocked: isUnlocked(S, a.id) }));
@@ -1134,11 +1147,22 @@ export function view(S, ctx) {
   const sess = S.sessions[S.sessions.length - 1];
   const unread = S.inbox.filter((m) => !m.read).length;
   for (const a of apps) if (a.id === 'series') a.unlocked = isUnlocked(S, 'series');
+  // Channel audit: the same craft check the Studio uses, run over real posts (yours and your rivals'),
+  // so a grade can sit next to the number the platform actually reported.
+  const audit = {};
+  const auditOne = (c, platform) => {
+    const text = clip(String(c?.title || c?.text || '').replace(/\s+/g, ' ').trim(), 300); if (!c?.url || text.length < 4) return;
+    const key = `${platform}|${text}`; let hit = AUDIT_CACHE.get(key);
+    if (!hit) { const r = scoreHook(text, { platform, kind: PLATFORMS[platform]?.kinds[0] }); hit = { g: r.grade, s: r.score, t: r.type }; if (AUDIT_CACHE.size > 3000) AUDIT_CACHE.clear(); AUDIT_CACHE.set(key, hit); }
+    audit[c.url] = hit;
+  };
+  for (const [pid, L] of Object.entries(S.platforms || {})) for (const c of (L.catalog || []).slice(0, 15)) auditOne(c, L.platform || pid);
+  for (const r of S.rivals || []) for (const c of (r.recent || []).slice(0, 8)) auditOne(c, r.platform);
   const badges = { quests: S.chests.length, cards: (isUnlocked(S, 'cards') ? S.packs + S.rarePacks : 0), inbox: unread, studio: S.pieces.filter((p) => p.status === 'wip').length };
   return {
     level: { level: S.level, into: lv.into, need: lv.need, title: S.title || titleFor(S.level), rank: titleFor(S.level) },
     apps, features, nextUnlock, story, daily, weekly, bounties, bountyHeat: Math.round(heat * 10) / 10, achievements, skills, flow,
-    fame: { ...fame, tier: fameTier(fame.total) }, badges, loot, production: PRODUCTION, objective: objective(S, { story, daily, bounties }),
+    fame: { ...fame, tier: fameTier(fame.total) }, badges, loot, audit, production: PRODUCTION, streakLadder: STREAK_LADDER, objective: objective(S, { story, daily, bounties }),
     session: sess ? { start: sess.start, xp: S.xp - sess.xpStart, actions: sess.actions, open: !sess.end, minutes: Math.floor((ctx.now - sess.start) / 60000) } : null,
     trophies: { done: achievements.filter((a) => a.done).length, total: achievements.length },
     cardsTotal: ALL_CARDS.length, today: dayKey(ctx.now, S.profile.tz),

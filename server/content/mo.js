@@ -230,7 +230,7 @@ export const MO_LINES = {
     `Hold on. "{card}"?! Do you know how rare that is? Use it. Immediately.`,
     `{name}. You pulled "{card}". I've been in this business for years and seen it twice.`,
     `"{card}" — that's a good one. People build whole channels on that move.`,
-    `A rare pull: "{card}". Put it to work in the Hook Lab before you get sentimental.`,
+    `A rare pull: "{card}". Put it to work on your next piece before you get sentimental.`,
     `"{card}"! Shiny. Dangerous in the right hands. Yours are the right hands.`,
     `You got "{card}". I'm not jealous. I'm a little jealous.`,
   ],

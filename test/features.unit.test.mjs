@@ -236,3 +236,21 @@ test('loot bar and objective are separate: a waiting pack never hides the next r
   assert.equal(v.loot.packs, 3);
   assert.ok(v.objective && !/pack|chest/i.test(v.objective.text || ''), JSON.stringify(v.objective));
 });
+
+test('streak ladder: coming back pays on the advertised days', async () => {
+  const { STREAK_LADDER, streakReward } = await import('../server/content/game.js');
+  const g = game({ level: 2 });
+  g.run({ type: 'idea.add', text: 'first day of the streak' }); // onboarding day
+  g.run({ type: 'piece.new', platform: 'x', kind: 'post', topic: 'day one' });
+  const id = g.S.pieces[0].id; g.run({ type: 'piece.hook', id, text: GOOD });
+  assert.equal(g.S.streak.current, 1);
+  const packs0 = g.S.packs;
+  const day = 24 * 3600 * 1000;
+  let out = g.run({ type: 'piece.hook', id, text: `${GOOD} Day two.` }, day);
+  assert.equal(g.S.streak.current, 2);
+  assert.ok(out.events.some((e) => e.type === 'loot' && e.reason === 'Day 2 streak' && e.coins === streakReward(2).coins));
+  out = g.run({ type: 'piece.hook', id, text: `${GOOD} Day three.` }, day);
+  assert.equal(g.S.streak.current, 3); assert.equal(g.S.packs, packs0 + 1);
+  assert.deepEqual(view(g.S, { now: g.clock.now }).streakLadder, STREAK_LADDER);
+  assert.equal(streakReward(4), null); assert.deepEqual(streakReward(37), null); assert.deepEqual(streakReward(35), { rare: 1 });
+});

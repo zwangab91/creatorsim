@@ -128,7 +128,7 @@ export function home() {
   ${lootBar(true)}
   <div class="grid4">
     <section class="tile" aria-label="Level"><div class="eyebrow">Level ${V.level.level}</div><div class="big">${esc(V.level.rank)}</div>${meter('XP to next level', V.level.into, V.level.need, 'xp')}${V.nextUnlock ? `<div class="dim small">Next unlock: <b>${esc(V.nextUnlock.name)}</b> at Lv ${V.nextUnlock.level}</div>` : ''}</section>
-    <section class="tile" aria-label="Streak"><div class="eyebrow">Creation streak</div><div class="big">🔥 ${S.streak.current} <small>day${S.streak.current === 1 ? '' : 's'}</small></div><div class="dim small">Best ${S.streak.best} · ${S.streak.lastDay === V.today ? 'today is safe ✓' : 'write one hook today to keep it'}${S.streak.freezes ? ` · ❄ ${S.streak.freezes}` : ''}</div></section>
+    <section class="tile" aria-label="Streak"><div class="eyebrow">Creation streak</div><div class="big">🔥 ${S.streak.current} <small>day${S.streak.current === 1 ? '' : 's'}</small></div><div class="dim small">Best ${S.streak.best} · ${S.streak.lastDay === V.today ? 'today is safe ✓' : 'write one hook today to keep it'}${S.streak.freezes ? ` · ❄ ${S.streak.freezes}` : ''}</div>${streakStrip()}</section>
     <section class="tile" aria-label="Real fame"><div class="eyebrow">Real followers</div>${linked.length ? `<div class="big">${compact(V.fame.total)}</div><div class="dim small">${esc(V.fame.tier)} · +${num(V.fame.gain)} since you joined</div>` : `<div class="big">—</div><div class="dim small">Not linked yet. ${btn('Link a real account', 'nav', 'data-to="channels"', 'link')}</div>`}</section>
     <section class="tile" aria-label="Session"><div class="eyebrow">This session</div><div class="big">+${num(V.session?.xp || 0)} <small>XP</small></div><div class="dim small">${V.session?.minutes ?? 0} min in · ${num(S.counters.words || 0)} words written all-time · ${num(S.counters.pieces_done || 0)} piece${(S.counters.pieces_done || 0) === 1 ? '' : 's'} finished</div></section>
   </div>
@@ -283,7 +283,8 @@ function intelFor(p, n = 2) {
 
 function notesBlock(ds) {
   if (!ds) return ''; const notes = ds.notes || [];
-  if (!notes.length) return ds.complete ? '<div class="notes clean" aria-label="Editor\'s notes"><div class="eyebrow">Editor\'s notes</div><div class="dim small">Nothing flagged. Clean draft.</div></div>' : '';
+  if (!Array.isArray(ds.notes)) return '';
+  if (!notes.length) return ds.complete ? `<div class="notes clean" aria-label="Editor's notes"><div class="eyebrow">Editor's notes</div><div class="dim small">${ds.score >= 91 ? 'Nothing flagged. Clean draft.' : 'No single line to fix. What is left is about the draft as a whole — see below.'}</div></div>` : '';
   return `<div class="notes" aria-label="Editor's notes"><div class="eyebrow">Editor's notes (${notes.length}) — fix one, score again, +7 XP for each note you clear</div>${notes.map((n) => `<div class="note-row sev-${esc(n.severity || 'mid')}" data-card>${n.quote ? `<div class="note-quote">“${esc(clip(n.quote, 160))}”</div>` : ''}<div class="note-text">${esc(n.note || '')}</div>${n.fix ? `<div class="dim small">Try: ${esc(n.fix)}</div>` : ''}</div>`).join('')}</div>`;
 }
 
@@ -441,7 +442,7 @@ export function channels() {
       <div class="acct-num">${L.followers != null ? num(L.followers) : '—'} <small>${esc(P.followerWord)}${L.approx ? ' (rounded by platform)' : ''}</small></div>
       <div class="dim small">${delta != null ? `${delta >= 0 ? '+' : ''}${num(delta)} since you joined · ` : ''}checked ${ago(L.lastSync)} · ${esc(caps.note || '')}</div>
       <div class="inline" data-form="manual"><input type="number" min="0" name="followers" placeholder="${esc(P.followerWord.split(' ')[0])} right now" aria-label="${esc(P.name)} ${esc(P.followerWord)} now" data-keep="mf:${L.platform}" value="${esc(keep(`mf:${L.platform}`))}">${btn('Log number', 'manualFollowers', `data-platform="${L.platform}"`, 'small')}${btn('Unlink', 'unlink', `data-platform="${L.platform}"`, 'ghost small')}</div>
-      ${L.catalog?.length ? `<details><summary>Your ${L.catalog.length} most recent real posts</summary>${L.catalog.slice(0, 15).map((c) => `<div class="cat"><a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(clip(c.title || c.url, 80))}</a> <span class="dim small">${Object.entries(c.stats || {}).map(([k, v]) => `${compact(v)} ${k}`).join(' · ')}</span></div>`).join('')}</details>` : ''}
+      ${L.catalog?.length ? `<details><summary>Channel audit — your ${L.catalog.length} most recent real posts, graded</summary>${auditSummary(L.catalog)}${L.catalog.slice(0, 15).map((c) => `<div class="cat">${auditChip(c)}<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(clip(c.title || c.url, 80))}</a> <span class="dim small">${Object.entries(c.stats || {}).map(([k, v]) => `${compact(v)} ${k}`).join(' · ')}</span></div>`).join('')}</details>` : ''}
     </div>`;
   };
   const lf = keep('link:platform', S.profile.mains.find((p) => !S.platforms[p]) || 'youtube');
@@ -473,7 +474,7 @@ export function channels() {
     ${rivalsOpen ? `
     <p class="help">Pick real creators a step or two ahead of you. Their real numbers sit next to yours. YouTube, Bluesky and Bilibili are read live; for the rest, type the number you see on their profile.</p>
     ${board.length ? `<table class="board"><thead><tr><th>#</th><th>Creator</th><th>Platform</th><th>Followers</th><th></th></tr></thead><tbody>${board.map((r, i) => `<tr class="${r.you ? 'you' : ''}"><td>${i + 1}</td><td>${esc(r.name)}</td><td>${esc(plat(r.platform).name)}</td><td>${r.followers != null ? num(r.followers) : '—'}</td><td>${r.you ? '' : btn('Drop', 'delRival', `data-id="${r.id}"`, 'ghost small')}</td></tr>`).join('')}</tbody></table>` : ''}
-    ${S.rivals.filter((r) => r.recent?.length).map((r) => `<details><summary>${esc(r.name)} — latest real posts</summary>${r.recent.map((c) => `<div class="cat"><a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(clip(c.title || c.url, 80))}</a> <span class="dim small">${Object.entries(c.stats || {}).map(([k, v]) => `${compact(v)} ${k}`).join(' · ')}</span> ${unlocked('teardown') ? btn('Tear down', 'teardownRival', `data-title="${esc(c.title)}" data-url="${esc(c.url)}" data-source="${esc(plat(r.platform).name)}" data-metric="${c.stats?.views ?? c.stats?.likes ?? ''}" data-label="${c.stats?.views != null ? 'views' : 'likes'}"`, 'small') : ''}</div>`).join('')}</details>`).join('')}
+    ${S.rivals.filter((r) => r.recent?.length).map((r) => `<details><summary>${esc(r.name)} — latest real posts, graded</summary>${auditSummary(r.recent)}${r.recent.map((c) => `<div class="cat">${auditChip(c)}<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(clip(c.title || c.url, 80))}</a> <span class="dim small">${Object.entries(c.stats || {}).map(([k, v]) => `${compact(v)} ${k}`).join(' · ')}</span> ${unlocked('teardown') ? btn('Tear down', 'teardownRival', `data-title="${esc(c.title)}" data-url="${esc(c.url)}" data-source="${esc(plat(r.platform).name)}" data-metric="${c.stats?.views ?? c.stats?.likes ?? ''}" data-label="${c.stats?.views != null ? 'views' : 'likes'}"`, 'small') : ''}</div>`).join('')}</details>`).join('')}
     <div class="inline" data-form="rival"><select name="platform" data-keep="rv:platform" aria-label="Rival platform">${Object.values(m.platforms).map((p) => `<option value="${p.id}" ${keep('rv:platform', S.profile.mains[0] || 'youtube') === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select><input name="handle" data-keep="rv:handle" value="${esc(keep('rv:handle'))}" placeholder="their handle or profile URL" aria-label="Rival handle"><input name="followers" type="number" min="0" data-keep="rv:followers" value="${esc(keep('rv:followers', ''))}" placeholder="followers (only if we can't read it)" aria-label="Rival follower count, if the platform can't be read">${btn(ui.addingRival ? 'Looking them up…' : 'Add rival', 'addRival', ui.addingRival ? 'disabled' : '', 'small primary')}</div>` : '<div class="dim">Unlocks at level 6 — or when the Go Live chapter asks for it.</div>'}
   </section>
   <div class="grid2">
@@ -731,6 +732,26 @@ export function inbox() {
   return `<h1>Inbox</h1><section class="panel chat" aria-label="Messages">${[...S.inbox].reverse().slice(0, 60).map((m) => `<div class="msg ${m.from} ${m.letter ? 'letter' : ''}" data-card><div class="msg-from">${m.from === 'algo' ? 'the algorithm' : 'Mo'}${m.letter ? ' · note' : ''} <span class="dim">${ago(m.ts)}</span></div><div class="bubble">${esc(m.text)}</div></div>`).join('') || '<div class="dim">Quiet in here.</div>'}</section>`;
 }
 
+// Channel audit helpers: a craft grade next to the real number for posts that already exist.
+function auditChip(c) { const a = G.V.audit?.[c.url]; return a ? `<span class="audit-g g-${a.g}" title="Hook craft ${a.s}/100 · ${esc(G.meta.hookTypes[a.t] || 'Plain statement')}">${a.g}</span> ` : ''; }
+function auditSummary(list) {
+  const rows = (list || []).map((c) => ({ a: G.V.audit?.[c.url], v: c.stats?.views ?? c.stats?.likes })).filter((r) => r.a && typeof r.v === 'number');
+  if (rows.length < 6) return '<div class="dim small">Each title gets the same craft check your Studio hooks do. With six or more posts that have public numbers, the pattern shows up here.</div>';
+  const hi = rows.filter((r) => r.a.s >= 68); const lo = rows.filter((r) => r.a.s < 68); const med = (xs) => { const s = xs.map((r) => r.v).sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
+  if (hi.length < 2 || lo.length < 2) return `<div class="dim small">${hi.length < 2 ? 'Almost none of these titles reach grade B — that is the cheapest thing to fix on the next one.' : 'Nearly every title here is B or better. The titles are not the bottleneck.'}</div>`;
+  const mh = med(hi), ml = med(lo); const word = rows[0] && (list.find((c) => c.stats?.views != null) ? 'views' : 'likes');
+  const ratio = ml > 0 ? mh / ml : 0;
+  return `<div class="dim small">Titles graded B or better: median <b>${compact(mh)}</b> ${word} (${hi.length} posts). Below B: median <b>${compact(ml)}</b> (${lo.length} posts).${ratio >= 1.3 ? ` The stronger titles did ${ratio.toFixed(1)}× better here.` : ratio > 0 && ratio <= 0.77 ? ' Here the lower-graded titles did better — topic, timing and thumbnail are outweighing the title.' : ' No clear gap: on this channel the title is not what separates hits from misses.'} A small sample, so treat it as a hint.</div>`;
+}
+
+// The next rungs of the streak ladder, so "come back tomorrow" has a price tag on it.
+function streakStrip() {
+  const { S, V } = G; const cur = S.streak.current || 0; const ladder = V.streakLadder || [];
+  const upcoming = ladder.filter((r) => r.day > cur).slice(0, 3); if (!upcoming.length) return '';
+  const safe = S.streak.lastDay === V.today;
+  return `<div class="streak-strip" aria-label="Streak rewards">${upcoming.map((r) => `<span class="rung${r.day === cur + 1 ? ' next' : ''}"><b>Day ${r.day}</b> ${esc(rewardText(r.reward))}</span>`).join('')}</div>${safe && upcoming[0].day === cur + 1 ? `<div class="dim small">Come back tomorrow for the day-${cur + 1} reward.</div>` : ''}`;
+}
+
 // ---------------- profile ----------------
 function craftAnalytics() {
   const { S } = G; const m = G.meta; const L = S.log || {}; const hooks = L.hooks || []; const drafts = L.drafts || [];
@@ -780,7 +801,8 @@ export function profile() {
     <label>Niche, in your words<input name="nicheLabel" value="${esc(S.profile.nicheLabel || '')}" maxlength="60"></label></div>
     <div class="row3"><label>Title shown next to your name<select name="title"><option value="">${esc(V.level.rank)} (your level rank)</option>${S.titles.map((t) => `<option ${S.title === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
     <label>Content language<select name="lang"><option value="en" ${S.profile.lang !== 'zh' ? 'selected' : ''}>English</option><option value="zh" ${S.profile.lang === 'zh' ? 'selected' : ''}>中文</option></select></label>
-    <label class="check"><input type="checkbox" name="sound" ${S.settings.sound ? 'checked' : ''}> Sound effects</label></div>
+    <label class="check"><input type="checkbox" name="sound" ${S.settings.sound ? 'checked' : ''}> Sound effects</label>
+    <label class="check"><input type="checkbox" name="quietMo" ${S.settings.quietMo ? 'checked' : ''}> Quiet Mo — milestones only, no running commentary</label></div>
     <div class="bar">${btn('Save settings', 'saveProfile', '', 'primary small')}${btn('Export my save', 'exportSave', '', 'small')}${btn('Start over (new game)', 'newGame', '', 'ghost small')}</div>
   </section>`;
 }
