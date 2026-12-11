@@ -280,7 +280,7 @@ const H = {
     const p = piece(el.dataset.id); const o = outlineOf(p.id); const d = await act({ type: 'piece.outline', id: p.id, outline: o }, { noRender: true }); if (!d) return render();
     const k = `body:${p.id}`; const cur = keep(k, p.body || ''); const pts = o.points.filter(Boolean);
     const stub = p.kind === 'article'
-      ? [o.claim, ...pts.map((x) => `## ${x}\n`), o.objection ? `## The strongest objection\n${o.objection}\n` : '', o.payoff ? `## What to do with this\n${o.payoff}\n` : '', o.sources ? `Sources: ${o.sources}` : ''].filter(Boolean).join('\n\n')
+      ? [o.claim, ...pts.map((x) => `## ${x}`), o.objection ? `## The strongest objection\n${o.objection}` : '', o.payoff ? `## What to do with this\n${o.payoff}` : '', o.sources ? `Sources: ${o.sources}` : ''].filter(Boolean).join('\n\n')
       : p.kind === 'video'
         ? [`[HOOK] ${p.hook}`, o.claim ? `[SETUP] ${o.claim}` : '', ...pts.map((x, i) => `[${i + 1}] ${x}`), o.objection ? `[TURN] ${o.objection}` : '', o.payoff ? `[CTA] ${o.payoff}` : ''].filter(Boolean).join('\n\n')
         : [p.hook, o.claim, ...pts, o.objection, o.payoff].filter(Boolean).join('\n\n');
