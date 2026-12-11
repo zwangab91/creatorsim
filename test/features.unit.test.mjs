@@ -59,8 +59,8 @@ test('encore: the board appears only after the daily chest and pays its own ches
   assert.equal(g.S.daily.encore.n, 1, 'no second board before Double Encore unlocks');
 });
 
-test('encore: Double Encore deals a second board at level 10', () => {
-  const g = game({ level: 10 });
+test('encore: Double Encore deals a second board at level 12', () => {
+  const g = game({ level: 12 });
   for (const q of g.S.daily.quests) q.base = -1e9;
   g.run({ type: 'idea.add', text: 'settle the dailies please' });
   g.run({ type: 'chest.open', id: g.S.chests.find((c) => c.kind === 'daily').id });
@@ -351,4 +351,92 @@ test('ranking A in a Sprint opens the Gauntlet before level 8', async () => {
   const rank = g.S.sprint.last.rank;
   assert.equal(isUnlocked(g.S, 'gauntlet'), ['A', 'S', 'S+', 'SS'].includes(rank), `rank ${rank}`);
   if (['A', 'S', 'S+', 'SS'].includes(rank)) assert.ok(last.events.some((e) => e.type === 'unlock' && /Gauntlet/.test(e.name)));
+});
+
+test('red pen: a second pass finds notes, an edit clears them and pays, stet closes without pay', async () => {
+  const { redPen, stillOpen } = await import('../server/engine/redpen.js');
+  const body = [
+    "Coffee drinkers live longer. That doesn't mean coffee is why.",
+    'A study of 171,000 adults found that people who drank two to three cups a day were 30% less likely to die during the follow-up period.',
+    'But the people who drink coffee are not a random slice of the population, and there may possibly be dozens of other differences that could explain the gap, including income, sleep, how much they exercise, whether they smoke, and whether they were already sick when the study began, which is a problem that is very hard to remove from observational data even with good statistics.',
+    'So keep drinking it if you like it.',
+  ].join('\n\n');
+  const notes = redPen(body, { kind: 'article' });
+  const kinds = notes.map((n) => n.kind);
+  assert.ok(kinds.includes('source'), `unsourced figure is flagged: ${kinds}`);
+  assert.ok(kinds.includes('hedge') && kinds.includes('runon'));
+  const src = notes.find((n) => n.kind === 'source');
+  assert.equal(stillOpen(src, body, { kind: 'article' }).open, true);
+  const fixed = body.replace('A study of 171,000 adults', 'A 2022 study in the Annals of Internal Medicine of 171,000 adults');
+  assert.equal(stillOpen(src, fixed, { kind: 'article' }).open, false, 'naming the source clears it');
+  assert.equal(redPen('I tracked my own spending for 90 days and cut it by 31%.\n\nHere is how I did it and what I would skip.', { kind: 'post' }).some((n) => n.kind === 'source'), false, 'own measurements need no source');
+  const zh = redPen('第一步，妆前只用一层清爽防晒。80%的卡粉都是因为妆前太厚。\n\n第二步，粉底用美妆蛋按压，可能大概会好一点。', { kind: 'short' });
+  assert.ok(zh.some((n) => n.kind === 'source') && zh.some((n) => n.kind === 'hedge'), 'Chinese drafts get notes too');
+  assert.ok(zh.every((n) => /[一-鿿]/.test(n.ask)), 'and they are written in Chinese');
+});
+
+test('Call Your Shot: the stake leaves at the start, a miss costs it, and it is locked before level 10', async () => {
+  const { CALLS } = await import('../server/engine/index.js');
+  const rounds = Array.from({ length: 5 }, (_, i) => ({ title: `Real prompt number ${i} about budgets`, source: 'YouTube', type: 'number_list' }));
+  const g = game({ level: 10 }); g.S.coins = 500;
+  g.run({ type: 'sprint.start', timed: true, rounds, call: { rank: 'SS', stake: 100 } });
+  assert.equal(g.S.coins, 400, 'the stake leaves the wallet at the start');
+  for (let i = 0; i < 5; i++) { g.run({ type: 'sprint.submit', text: `a plain line number ${i} here` }); if (i < 4) g.run({ type: 'sprint.next' }); }
+  assert.equal(g.S.sprint.run.call.won, false);
+  assert.ok(g.S.coins < 500, 'a missed call does not pay the stake back');
+  assert.ok(CALLS.SS > CALLS.S && CALLS.S > CALLS.A);
+  const low = game({ level: 4 }); low.S.coins = 500;
+  assert.throws(() => low.run({ type: 'sprint.start', timed: true, rounds, call: { rank: 'A', stake: 50 } }), /level 10/);
+  assert.throws(() => g.run({ type: 'sprint.start', timed: false, rounds, call: { rank: 'A', stake: 50 } }), /clock/);
+});
+
+test('red pen in the game: notes open on request, an edit clears one and pays, the Inbox badge counts only envelopes', () => {
+  const g = game({ level: 6, platforms: ['substack', 'x'] });
+  const hook = 'Coffee drinkers live longer. A 171,000-person study shows why that is not the whole story.';
+  const body = [hook,
+    'A study of 171,000 adults found that people who drank two to three cups a day were 30% less likely to die during the follow-up period. The headlines wrote themselves, and they were wrong in an instructive way.',
+    'The people who drink coffee are not a random slice of the population. They earn more, sleep differently and smoke at different rates. Sick people often stop drinking coffee before a study begins, which makes the abstainers look worse than abstaining is.',
+    'That problem has a name, confounding, and it is the reason a 30% gap in an observational study might possibly be nothing at all.',
+    'So keep drinking it if you like it. Just do not expect the cup to do what the headline promised. What claim like this have you believed?'].join('\n\n');
+  const id = g.run({ type: 'piece.new', platform: 'substack', kind: 'article', topic: 'coffee and longevity studies' }).result.pieceId;
+  g.run({ type: 'piece.hook', id, text: hook });
+  const long = [hook,
+    'A study of 171,000 adults found that people who drank two to three cups a day were 30% less likely to die during the follow-up period. The headlines wrote themselves, and they were wrong in an instructive way.',
+    '## Who drinks coffee',
+    'Coffee drinkers are not a random slice of the population. In Britain they earn more, sleep on a different schedule and smoke at different rates than people who avoid it. Each of those habits moves life expectancy on its own, so the cup gets credit for work the paycheck did.',
+    '## The people who quit',
+    'Sick people often stop drinking coffee before a study begins. A man told by his cardiologist in March to cut caffeine shows up in the September survey as an abstainer, and his later heart attack lands in the wrong column. That makes abstaining look more dangerous than it is.',
+    '## What the number can carry',
+    'The name for this is confounding, and it is the reason a 30% gap in an observational study might possibly be nothing at all. When researchers at Harvard adjusted for income and smoking, the gap shrank by half. It did not vanish, which is why honest scientists say "associated with" and stop there.',
+    '## What to do with it',
+    'Keep drinking it if you like it. Two cups will not hurt you, and no trial has shown they will save you either. The useful habit is asking one question of every headline like this: who were the people in the other group?',
+    'What claim like this did you believe for years?'].join('\n\n');
+  g.run({ type: 'piece.draft', id, body: long });
+  const p = g.S.pieces.find((x) => x.id === id);
+  assert.ok(p.draftDone, `draft is complete (${p.draftScore.grade} ${p.draftScore.score})`);
+  if (!['B', 'A', 'S'].includes(p.draftScore.grade)) return; // the red pen needs a B; the scorer owns that bar
+  const r = g.run({ type: 'piece.redpen', id });
+  assert.ok(r.result.notes >= 1, 'the second pass finds something');
+  const src = p.redpen.notes.find((n) => n.kind === 'source'); assert.ok(src, 'the unsourced figure is one of the notes');
+  const before = g.S.counters.redpen_fixed || 0;
+  g.run({ type: 'piece.draft', id, body: long.replace('A study of 171,000 adults', 'A 2022 study in the Annals of Internal Medicine of 171,000 adults') });
+  assert.equal(p.redpen.notes.find((n) => n.id === src.id).state, 'fixed');
+  assert.ok((g.S.counters.redpen_fixed || 0) >= before + 1, 'the fix is counted');
+  for (const n of p.redpen.notes.filter((x) => x.state === 'open')) g.run({ type: 'piece.redpen', id, stet: n.id });
+  assert.ok(p.redpen.notes.every((n) => n.state !== 'open'));
+  assert.equal(view(g.S, { now: g.clock.now }).badges.inbox, g.S.inbox.filter((m) => m.gift && !m.claimed).length);
+});
+
+test('a remix saved untouched is not a finished draft; saved searches stop counting after three a day', () => {
+  const g = game({ level: 6 });
+  const id = makePiece(g); g.run({ type: 'piece.bank', id });
+  const rid = g.run({ type: 'piece.remix', id, platform: 'bluesky', kind: 'post' }).result.pieceId;
+  const rp = g.S.pieces.find((x) => x.id === rid);
+  g.run({ type: 'piece.draft', id: rid, body: rp.body });
+  assert.equal(rp.draftDone, false, 'the carried-over script, unchanged, does not complete the draft');
+  g.run({ type: 'piece.draft', id: rid, body: `${rp.body}\n\nOn Bluesky the short version is this: press the dough, count to three, and trust the dent more than the clock. I tested it on eleven loaves in a row last month.` });
+  assert.equal(rp.draftDone, true, 're-cut with new lines, it does');
+  const base = g.S.counters.ideas || 0;
+  for (let i = 0; i < 6; i++) g.run({ type: 'idea.add', text: `sourdough search phrase number ${i}`, source: 'search' });
+  assert.equal((g.S.counters.ideas || 0) - base, 3);
 });

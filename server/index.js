@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Store } from './store.js';
-import { newPlayer, act, view, SPRINT } from './engine/index.js';
+import { newPlayer, act, view, SPRINT, CALLS } from './engine/index.js';
 import { publicPlatforms, PLATFORMS, KINDS } from './content/platforms.js';
 import { NICHES, ARCHETYPES, THEMES, SHOP, WHY_TAGS, PREFLIGHT, RARITY, SKILLS, PRODUCTION, DAILY_CHEST, ENCORE_CHEST } from './content/game.js';
 import { ALL_CARDS, ANGLE_TEMPLATES } from './content/index.js';
@@ -29,7 +29,7 @@ try { world = await import('./world/index.js'); } catch (e) {
 const META = {
   platforms: publicPlatforms(), kinds: KINDS, niches: NICHES, archetypes: ARCHETYPES, themes: THEMES, shop: SHOP, whyTags: WHY_TAGS,
   preflight: PREFLIGHT, rarity: RARITY, skills: SKILLS, cards: ALL_CARDS, hookTypes: HOOK_TYPES, hookGuide: HOOK_TYPE_GUIDE, packageFields: PACKAGE_FIELDS,
-  angles: ANGLE_TEMPLATES, sprint: SPRINT, production: PRODUCTION, dailyChest: DAILY_CHEST, encoreChest: ENCORE_CHEST, grades: [['S', 91], ['A', 80], ['B', 68], ['C', 55]], caps: world.CAPS, composeText: Object.fromEntries(Object.values(PLATFORMS).map((p) => [p.id, p.compose('__TEXT__')])),
+  angles: ANGLE_TEMPLATES, sprint: SPRINT, calls: CALLS, production: PRODUCTION, dailyChest: DAILY_CHEST, encoreChest: ENCORE_CHEST, grades: [['S', 91], ['A', 80], ['B', 68], ['C', 55]], caps: world.CAPS, composeText: Object.fromEntries(Object.values(PLATFORMS).map((p) => [p.id, p.compose('__TEXT__')])),
 };
 
 const uerr = (message, status = 400) => Object.assign(new Error(message), { user: true, status });

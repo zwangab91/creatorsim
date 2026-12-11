@@ -72,9 +72,14 @@ function handleEvents(events = []) {
     else if (e.type === 'card') line('▚', `Card drop: ${esc(e.name)}`, `${esc(e.rarity)}${e.isNew ? ' · NEW' : ` · duplicate → +${e.dust}¢`}`);
     else if (e.type === 'loot' && e.reason && !events.some((x) => x.type === 'chest' && x.name === e.reason) && (e.packs || e.rare || e.title || /^(Gut streak|Gauntlet|Day \d+ streak)/.test(e.reason))) line('✚', `${esc(e.reason)}`, `${esc(rewardText(e))}${e.title ? ' — wear it from You → Settings' : ''}`);
     else if (e.type === 'episode') { line('▤', `${esc(e.series)} — episode ${e.n} done`, e.n % 3 === 0 ? 'Third-episode pack dropped.' : 'The run is alive.'); sfx = 'quest'; }
+    else if (e.type === 'envelope') { line('✉', 'An envelope from Mo is in your Inbox', esc(e.text)); }
+    else if (e.type === 'redpenFixed') { line('✎', `Red pen: ${e.n} note${e.n > 1 ? 's' : ''} fixed`, esc(e.notes.join(' · '))); sfx = 'quest'; }
+    else if (e.type === 'redpenClean') { line('✎', 'Second pass done — clean copy', `${e.fixed} of ${e.total} fixed · +${e.coins}¢${e.more ? ' · another read is open if you want it' : ''}`); sfx = 'quest'; confetti = true; }
+    else if (e.type === 'redpenPass') { line('✎', `Second pass: ${e.n} note${e.n > 1 ? 's' : ''} in red`, 'Each one quotes your line and asks for one change.'); }
     else if (e.type === 'dareDone') { line('✎', `Editor's dare beaten${e.third ? ' — all three on this piece' : ''}`, `${esc(e.text)} · +${e.coins}¢`); sfx = 'quest'; }
     else if (e.type === 'notesFixed') line('✎', `${e.n} editor's note${e.n > 1 ? 's' : ''} cleared`, esc((e.notes || []).slice(0, 2).join(' · ')));
     else if (e.type === 'encore') { line('✦', e.n > 1 ? 'Double Encore board is up' : 'Encore board is up', 'Three bigger asks. Rare pack in the chest.'); }
+    else if (e.type === 'callshot') { line('🎯', e.won ? `Called ${esc(e.call)}, hit ${esc(e.rank)}: +${e.payout - e.stake}¢` : `Called ${esc(e.call)}, landed ${esc(e.rank)}: −${e.stake}¢`, e.won ? `${e.stake}¢ became ${e.payout}¢` : 'The call was the bet. Run it back.'); if (e.won) confetti = true; }
     else if (e.type === 'stake') line(e.won ? '¢' : '¢', e.won ? `High Stakes: +${e.amount}¢` : `High Stakes: −${e.amount}¢`, '');
     else if (e.type === 'chapter') { line('📖', `New chapter: ${esc(e.name)}`, esc(e.intro)); cls = 'unlock'; }
     else if (e.type === 'chapterDone') { line('🏁', `Chapter complete: ${esc(e.name)}`, 'A chest is waiting.'); confetti = true; }
@@ -86,8 +91,8 @@ function handleEvents(events = []) {
     else if (e.type === 'sprintDone') { toast(`<b>⏱ ${e.total} pts — rank ${esc(e.rank)}</b><div class="small">${e.pb && e.prevBest ? `New personal best (was ${e.prevBest}). ` : ''}+${e.coins}¢</div>`, 'quest', 8000); if (e.pb || ['A', 'S', 'S+', 'SS'].includes(e.rank)) confetti = true; sfx = 'quest'; }
   }
   if (lines.length) {
-    const shown = lines.slice(0, 6).join('') + (lines.length > 6 ? `<div class="small">+${lines.length - 6} more — see Activity on Home</div>` : '');
-    toast(shown, `${cls} rewards`, 6500 + Math.min(6, lines.length) * 1200);
+    const shown = lines.slice(0, 4).join('') + (lines.length > 4 ? `<div class="small">+${lines.length - 4} more — all of it is in Activity on Home</div>` : '');
+    toast(shown, `${cls} rewards`, 6500 + Math.min(4, lines.length) * 1200);
     if (sfx) SFX[sfx]();
   }
   if (confetti) burst();
@@ -106,11 +111,13 @@ function handleEvents(events = []) {
   const lvls = events.filter((x) => x.type === 'levelup');
   if (racing && lvls.length) { heldLevelups.push(...lvls); toast(`<b>⬆ Level ${lvls[lvls.length - 1].level}</b><div class="small">Details when the run is over.</div>`, 'unlock', 4000); }
   const due = racing ? [] : [...heldLevelups.splice(0), ...lvls];
-  for (const e of due) {
+  // Two or three levels from one action arrive as one dialog, not a stack of them.
+  if (due.length) {
+    const e = due[due.length - 1]; const unlocks = due.flatMap((x) => x.unlocks || []); const rewards = due.map((x) => rewardText(x.reward)).filter(Boolean);
     SFX.level(); burst();
-    modal(`<div class="lvlup"><div class="eyebrow">Level up</div><div class="lvlup-n">Level ${e.level}</div><div class="lvlup-t">${esc(e.title)}</div>
-      ${e.unlocks.length ? `<div class="lvlup-unlocks">${e.unlocks.map((u) => `<div class="lvlup-unlock" data-card><b>🔓 ${esc(u.name)}</b><div class="small">${esc(u.blurb || '')}${u.where ? ` <i>${esc(u.where)}.</i>` : ''}</div></div>`).join('')}</div>` : ''}
-      <div class="small">Reward: ${esc(rewardText(e.reward)) || '—'}</div>
+    modal(`<div class="lvlup"><div class="eyebrow">Level up${due.length > 1 ? ` — ${due.length} levels at once` : ''}</div><div class="lvlup-n">Level ${e.level}</div><div class="lvlup-t">${esc(e.title)}</div>
+      ${unlocks.length ? `<div class="lvlup-unlocks">${unlocks.map((u) => `<div class="lvlup-unlock" data-card><b>🔓 ${esc(u.name)}</b><div class="small">${esc(u.blurb || '')}${u.where ? ` <i>${esc(u.where)}.</i>` : ''}</div></div>`).join('')}</div>` : ''}
+      <div class="small">Reward: ${esc(rewards.join(' · ')) || '—'}</div>
       <button type="button" class="btn primary big" data-act="closeModal">Let's go</button></div>`, `Level ${e.level}`);
   }
   for (const e of events.filter((x) => x.type === 'pack')) {
@@ -304,7 +311,8 @@ const H = {
   // sprint
   sprintStart: async (el) => {
     const ui = G.ui.sprint; if (ui.loading) return; ui.loading = true; ui.error = null; render();
-    const d = await act({ type: 'sprint.start', timed: el.dataset.timed !== '0', mode: el.dataset.mode || 'sprint' }, { force: true, noRender: true });
+    const stake = unlocked('callshot') && el.dataset.timed !== '0' ? Number(keep('call:stake', 0)) || 0 : 0;
+    const d = await act({ type: 'sprint.start', timed: el.dataset.timed !== '0', mode: el.dataset.mode || 'sprint', call: stake ? { rank: keep('call:rank', 'A'), stake } : null }, { force: true, noRender: true });
     ui.loading = false; if (d) { ui.t0 = Date.now(); ui.key = `${G.S.sprint.run.id}:0`; ui.fired = null; ui.dismissed = null; } else ui.error = 'Could not start a run. Try again.';
     render(); document.querySelector('[data-form="sprint"] textarea')?.focus();
   },
@@ -319,6 +327,9 @@ const H = {
   sprintKeep: (el) => act({ type: 'sprint.keep', i: Number(el.dataset.i) }),
   quietMo: async (el) => { await act({ type: 'profile.update', quietMo: el.dataset.on === '1' }); },
   dareTake: async (el) => { await act({ type: 'piece.dare', id: el.dataset.id }); },
+  claimEnvelope: async (el) => { await act({ type: 'inbox.claim', id: el.dataset.id }); },
+  redpenAsk: async (el) => { await act({ type: 'piece.redpen', id: el.dataset.id }); },
+  redpenStet: async (el) => { await act({ type: 'piece.redpen', id: el.dataset.id, stet: el.dataset.note }); },
   dareDrop: async (el) => { await act({ type: 'piece.dare', id: el.dataset.id, drop: true }); },
   sprintQuit: async () => { if (confirm('Quit this run? It won\'t count.')) await act({ type: 'sprint.quit' }); },
   sprintDismiss: () => { G.ui.sprint.dismissed = G.S.sprint?.run?.id; render(); },

@@ -186,3 +186,15 @@ table.board { width: 100%; border-collapse: collapse; font-size: 13.5px; margin:
 .chase { margin-top: 8px; padding: 8px 10px; border-left: 3px solid #ffd24a; background: rgba(255,210,74,.08); border-radius: 6px; font-size: 13.5px; }
 .labread { margin: 10px 0; padding: 9px 12px; background: var(--surface2); border-radius: 8px; font-size: 13.5px; } .labread .eyebrow { display: inline-block; margin-right: 8px; }
 .dare { margin-top: 12px; padding: 10px 12px; border: 1px dashed rgba(255,210,74,.55); border-radius: 10px; font-size: 13.5px; } .dare.on { border-style: solid; background: rgba(255,210,74,.07); } .dare .eyebrow { display: block; }
+
+.redpen { margin-top: 12px; padding: 12px 14px; border: 1px dashed color-mix(in srgb, #e5484d 55%, var(--line)); border-radius: 12px; background: color-mix(in srgb, #e5484d 5%, transparent); }
+.redpen.on { border-style: solid; }
+.rp-note { margin: 10px 0; padding: 10px 12px; border-left: 3px solid #e5484d; background: color-mix(in srgb, var(--panel) 80%, transparent); border-radius: 0 8px 8px 0; }
+.rp-note blockquote { margin: 4px 0 6px; padding: 0; font-style: italic; opacity: .85; }
+.rp-kind { font: 700 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: #e5484d; }
+.pts-how { display: block; font: 500 10px var(--mono); opacity: .6; }
+.skillmult { opacity: .75; }
+
+.callshot { margin: 10px 0; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--gold, #f5b83d) 50%, var(--line)); border-radius: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.callshot select { width: auto; }
+.rival-move { opacity: .85; }

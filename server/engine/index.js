@@ -9,6 +9,7 @@ import {
 import { PLATFORMS, specFor, KINDS } from '../content/platforms.js';
 import { ALL_CARDS, CARD_BY_ID, HOOK_CARDS, FORMAT_CARDS, INTEL_CARDS, PROMPT_CARDS, MO_LINES, ALGO_LINES } from '../content/index.js';
 import * as SC from './scoring.js';
+import { redPen, stillOpen, RED_PEN_NAMES } from './redpen.js';
 import { scoreHook, scoreDraft, scorePackage, craftScore, gradeRank, grade as gradeOf, textStats, HOOK_TYPES, hookTypeMatches, PACKAGE_FIELDS } from './scoring.js';
 
 export const SESSION_RESUME_MS = 5 * 60000;
@@ -85,6 +86,8 @@ function capOk(S, ctx, key, max) {
   if (c.day !== day) { c.day = day; c.n = 0; }
   if (c.n >= max) return false; c.n++; return true;
 }
+// The Gut Check table limit grows as the player does: 100 at level 9, +50 a level, 300 at most.
+export const stakeCap = (S) => Math.min(300, 100 + 50 * Math.max(0, (S.level || 1) - 9));
 export function isUnlocked(S, id) {
   if (S.unlocked[id]) return true;
   const def = APPS.find((a) => a.id === id) || FEATURES.find((f) => f.id === id);
@@ -105,7 +108,7 @@ function touchFlow(S, E, ctx) {
 // Moments Mo always speaks for. Everything else is chatter: rate-limited and never repeated back to back.
 const MO_ALWAYS = new Set(['welcome', 'firstHook', 'firstShipReal', 'shippedReal', 'streakLost', 'comeback', 'revenueFirst', 'unlockApp', 'levelUp', 'dailyAllDone', 'logoff', 'idleNudge']);
 const MO_GAP_MS = 150000;   // chatter at most every two and a half minutes; milestones always speak
-export function shortName(S) { const n = String(S.profile.name || '').split(/\s+[—–|:·-]\s+|[,(]/)[0].trim(); const w = n.split(/\s+/); return (w.length > 2 ? w[0] : n) || 'you'; }
+export function shortName(S) { const n = String(S.profile.name || '').split(/\s+[—–|:·-]\s+|[,(]/)[0].trim(); const w = n.split(/\s+/); const lead = /^(the|a|an|my|our|your|mr|mrs|ms|dr|team|its|it's)$/i.test(w[0] || ''); return (w.length > 2 && !lead ? w[0] : n) || 'you'; }
 function mo(S, E, ctx, key, vars = {}, from = 'mo') {
   const pool = (MO_LINES[key] && MO_LINES[key].length ? MO_LINES[key] : FALLBACK_MO[key]) || [];
   if (!pool.length) return;
@@ -123,6 +126,14 @@ function say(S, E, ctx, text, from = 'mo', letter = false) {
   const msg = { id: uid(S, 'm'), from, text, ts: ctx.now, read: !letter, letter: !!letter };
   S.inbox.push(msg); if (S.inbox.length > 120) S.inbox.splice(0, S.inbox.length - 120);
   E.push({ type: 'mo', from, text, letter: !!letter });
+}
+// An envelope is the one thing the Inbox badge counts: a note from Mo with something in it to claim.
+// Sent once each, at a handful of real firsts, so opening the Inbox always pays.
+function envelope(S, E, ctx, key, text, gift) {
+  S.flags ||= {}; if (S.flags[`env_${key}`]) return; S.flags[`env_${key}`] = ctx.now;
+  S.inbox.push({ id: uid(S, 'm'), from: 'mo', text, ts: ctx.now, read: false, letter: true, gift, claimed: false });
+  if (S.inbox.length > 120) S.inbox.splice(0, S.inbox.length - 120);
+  E.push({ type: 'envelope', text: clip(text, 90) });
 }
 
 function grantXp(S, E, ctx, amount, reason, opts = {}) {
@@ -151,7 +162,7 @@ function grantXp(S, E, ctx, amount, reason, opts = {}) {
     // apps land on the dock; features live inside another screen, so say where
     const apps = unlocks.filter((u) => APPS.includes(u)); const feats = unlocks.filter((u) => !APPS.includes(u));
     if (apps.length) mo(S, E, ctx, 'unlockApp', { app: apps.map((u) => u.name).join(' + ') });
-    for (const f of feats) say(S, E, ctx, `${f.name} unlocked. ${f.where || f.blurb}.`, 'mo', !apps.length && f === feats[0]);
+    for (const f of feats) say(S, E, ctx, `${f.name} unlocked. ${f.where || f.blurb}.`, 'mo');
     if (!unlocks.length) mo(S, E, ctx, 'levelUp', { level: S.level, title: titleFor(S.level) });
   }
   setMax(S, 'level', S.level);
@@ -414,7 +425,10 @@ function finishPiece(S, E, ctx, p) {
   if (p.finishedAt) return false;
   p.finishedAt = ctx.now;
   bump(S, 'pieces_done'); bump(S, `piece_${p.kind}`);
+  if ((S.counters.pieces_done || 0) === 1) envelope(S, E, ctx, 'first_piece', `${shortName(S)}, first one is in the can. Agents take ten percent. I am sending mine back this once. Spend it on a pack.`, { coins: 60, packs: 1 });
+  if ((S.counters.pieces_done || 0) === 3) envelope(S, E, ctx, 'third_piece', 'Three finished pieces is a body of work, small but real. I put something rare in this one.', { coins: 40, rare: 1 });
   addToSet(S, 'kinds_used', p.kind); addToSet(S, 'platforms_used', p.platform);
+  if (['article', 'video'].includes(p.kind)) bump(S, 'long_pieces_done');
   const c = craftOf(p); p.craft = c;
   if (c.grade === 'S') bump(S, 'all_s_pieces');
   if (ctx.now - p.createdAt < 6 * 60000 && !p.remixOf) bump(S, 'speedruns');
@@ -537,8 +551,10 @@ A['idea.add'] = (S, E, ctx, a) => {
   if (S.ideas.some((i) => i.text.toLowerCase() === text.toLowerCase())) throw err('That idea is already in the bank.');
   const idea = { id: uid(S, 'i'), text, source: a.source || 'me', ref: a.ref ? { title: clip(a.ref.title, 160), url: clip(a.ref.url, 400), source: a.ref.source } : null, hook: a.hook ? clip(a.hook, 280) : null, ts: ctx.now, used: false };
   S.ideas.unshift(idea); if (S.ideas.length > 300) S.ideas.length = 300;
-  bump(S, 'ideas');
-  if (idea.source === 'search') { bump(S, 'trend_ideas'); if (capOk(S, ctx, 'searchidea', 10)) grantXp(S, E, ctx, 8, 'Real search saved', { skill: 'analytics' }); }
+  // A search phrase saved verbatim is a lead, not an idea: three a day count toward quests and XP, the rest are just filed.
+  const counted = idea.source !== 'search' || capOk(S, ctx, 'searchidea', 3);
+  if (counted) bump(S, 'ideas');
+  if (idea.source === 'search') { if (counted) { bump(S, 'trend_ideas'); grantXp(S, E, ctx, 8, 'Real search saved', { skill: 'analytics' }); } else E.push({ type: 'toast', tone: 'info', text: 'Filed. Three saved searches a day count toward quests; after that, turn one into an angle or a piece.' }); }
   else if (idea.source === 'trend') { bump(S, 'trend_ideas'); grantXp(S, E, ctx, 12, 'Trend angle saved', { skill: 'analytics', flow: true }); touchFlow(S, E, ctx); if (ctx.rng() < 0.4) mo(S, E, ctx, 'trendSaved'); }
   else if (capOk(S, ctx, 'idea', 12)) { grantXp(S, E, ctx, 5, 'Idea captured'); if ((S.counters.ideas || 0) === 1) mo(S, E, ctx, 'ideaSaved'); }
   feed(S, ctx, '💡', `Idea: ${clip(text, 70)}`);
@@ -677,6 +693,12 @@ A['piece.draft'] = (S, E, ctx, a) => {
   p.body = body; p.draftScore = { score: r.score, grade: r.grade, dims: r.dims, why: r.why || null, tips: r.tips, notes, measure: r.measure, complete: r.complete, calibration: r.calibration || null }; p.updatedAt = ctx.now;
   const credit = newWords(body, p.prefill, r.words);
   if (credit > p.wordsCounted && !/(.)\1{9,}/.test(body)) { bump(S, 'words', credit - p.wordsCounted); p.wordsCounted = credit; }
+  // A remix is a re-cut. The carried-over script, saved untouched, is not a finished draft for the new room.
+  if (p.source === 'remix' && p.prefill && !wasDone && r.complete && credit < Math.max(10, Math.round((r.words || 0) * 0.2))) {
+    p.draftScore.complete = false;
+    if (!a.silent) E.push({ type: 'toast', tone: 'info', text: `This is still the original, almost word for word. Re-cut it for ${PLATFORMS[p.platform]?.name || 'the new platform'}: a new opening, a different order, lines that fit this room. About a fifth of it should be new.` });
+    return { draft: p.draftScore, cleared: 0, dare: null };
+  }
   if (a.silent) return { draft: p.draftScore };
   touchFlow(S, E, ctx);
   // Notes cleared since the last score: each one pays once per piece, and only if the draft did not get worse.
@@ -712,8 +734,60 @@ A['piece.draft'] = (S, E, ctx, a) => {
     E.push({ type: 'toast', tone: 'info', text: r.measure.n < (r.measure.min ?? spec.bodyMin) ? `Saved. ${(r.measure.min ?? spec.bodyMin) - r.measure.n} more ${r.measure.unit} to reach the minimum.` : 'Saved. Not quite complete yet — check the tips.' });
   }
   if (r.complete) p.draftBest = ['D', 'C', 'B', 'A', 'S'][Math.max(gradeRank(p.draftBest || 'D'), gradeRank(r.grade))];
+  if (p.redpen && r.complete && (!prev || r.score >= prev.score - 3)) {
+    const done = [];
+    for (const n of p.redpen.notes) if (n.state === 'open') { const st = stillOpen(n, body, pctx(S, p)); if (!st.open) { n.state = 'fixed'; n.how = st.how; done.push(n); } }
+    if (done.length) {
+      bump(S, 'redpen_fixed', done.length);
+      grantXp(S, E, ctx, RED_PEN.perNote * done.length, `Red pen: ${done.length} note${done.length > 1 ? 's' : ''} fixed`, { skill: 'story', flow: true });
+      E.push({ type: 'redpenFixed', n: done.length, notes: done.map((n) => RED_PEN_NAMES[n.kind] || n.kind) });
+      settleRedPen(S, E, ctx, p);
+    }
+  }
   if (dareResult && !dareResult.ok) E.push({ type: 'toast', tone: 'info', text: `Dare not beaten yet. ${dareResult.why}` });
   return { draft: p.draftScore, cleared: cleared.length, dare: dareResult };
+};
+
+// Red pen: a second pass on a draft that already grades B or better. Notes are generated on request,
+// re-checked on every save, and pay when the edit really removes the problem. "Stet" keeps a line as written.
+const RED_PEN = { perNote: 12, clean: { xp: 45, coins: 25 }, maxPasses: 3 };
+const redPenOpen = (p) => p.draftDone && p.status !== 'shipped' && p.draftScore && gradeRank(p.draftScore.grade) >= 2;
+function settleRedPen(S, E, ctx, p) {
+  const rp = p.redpen; if (!rp || rp.notes.some((n) => n.state === 'open')) return;
+  const pass = rp.notes.filter((n) => n.pass === rp.passes); if (!pass.length || rp.paid === rp.passes) return;
+  rp.paid = rp.passes;
+  const fixed = pass.filter((n) => n.state === 'fixed').length;
+  if (fixed * 2 >= pass.length) {
+    grantXp(S, E, ctx, RED_PEN.clean.xp, `Second pass done (${fixed}/${pass.length} fixed)`, { skill: 'story', flow: true });
+    S.coins += RED_PEN.clean.coins; bump(S, 'coins_earned', RED_PEN.clean.coins);
+    if (!p.cleanCopy) { p.cleanCopy = true; bump(S, 'clean_copies'); }
+    envelope(S, E, ctx, 'clean_copy', 'You went back into a draft that already graded well and made it better. Most people never do that once. Envelope enclosed.', { coins: 50, packs: 1 });
+    E.push({ type: 'redpenClean', fixed, total: pass.length, coins: RED_PEN.clean.coins, more: rp.passes < RED_PEN.maxPasses });
+    feed(S, ctx, '✎', `Second pass done on “${clip(p.topic, 40)}”`);
+  } else E.push({ type: 'toast', tone: 'info', text: `Pass closed: ${fixed} fixed, ${pass.length - fixed} kept as written. Fix at least half the notes for the clean-copy bonus.` });
+}
+A['piece.redpen'] = (S, E, ctx, a) => {
+  const p = getPiece(S, a.id);
+  if (!redPenOpen(p)) throw err('The red pen comes out on a finished draft graded B or better.');
+  const rp = (p.redpen ||= { passes: 0, notes: [], seen: [], paid: 0 });
+  if (a.stet) {
+    const n = rp.notes.find((x) => x.id === a.stet && x.state === 'open'); if (!n) return {};
+    n.state = 'stet'; bump(S, 'redpen_stet'); settleRedPen(S, E, ctx, p); return { stet: true };
+  }
+  if (rp.notes.some((n) => n.state === 'open')) throw err('Fix or keep the open notes first.');
+  if (rp.passes >= RED_PEN.maxPasses) throw err('Three passes is a finished edit. Ship it or bank it.');
+  const fresh = redPen(p.body, pctx(S, p)).filter((n) => !rp.seen.includes(n.id));
+  rp.passes++; bump(S, 'redpen_passes'); touchFlow(S, E, ctx);
+  if (!fresh.length) {
+    rp.paid = rp.passes;
+    if (!p.cleanCopy && rp.passes === 1) { p.cleanCopy = true; bump(S, 'clean_copies'); grantXp(S, E, ctx, 20, 'Clean on the first read', { skill: 'story' }); }
+    E.push({ type: 'toast', tone: 'good', text: 'The red pen found nothing on this pass. Clean copy.' });
+    return { notes: 0 };
+  }
+  for (const n of fresh) { rp.notes.push({ ...n, state: 'open', pass: rp.passes }); rp.seen.push(n.id); }
+  E.push({ type: 'redpenPass', n: fresh.length, pass: rp.passes });
+  if (rp.passes === 1 && !(S.counters.redpen_fixed > 0)) say(S, E, ctx, `Second pass: ${fresh.length} notes in red. Each one quotes your own line and asks for one change. Fix it and save, or mark it "keep as written".`, 'mo');
+  return { notes: fresh.length };
 };
 
 A['piece.package'] = (S, E, ctx, a) => {
@@ -836,13 +910,14 @@ A['gut.result'] = (S, E, ctx, a) => {
   bump(S, 'gut_played'); touchFlow(S, E, ctx);
   if (a.lab === true || a.lab === false) { bump(S, 'gut_lab_n'); if (a.lab) bump(S, 'gut_lab_right'); }   // how often wording alone called it
   const src = (S.gut.bySource ||= {}); const row = (src[a.source || 'web'] ||= { n: 0, ok: 0 }); row.n++; if (a.correct) row.ok++;
-  const stake = isUnlocked(S, 'stakes') ? Math.max(0, Math.min(100, S.coins, Math.floor(Number(a.stake) || 0))) : 0;
+  const stake = isUnlocked(S, 'stakes') ? Math.max(0, Math.min(stakeCap(S), S.coins, Math.floor(Number(a.stake) || 0))) : 0;
   if (stake) { if (a.correct) { S.coins += stake; bump(S, 'coins_earned', stake); bump(S, 'stakes_won'); } else S.coins -= stake; E.push({ type: 'stake', won: !!a.correct, amount: stake }); }
   S.gut.lost = null;
   if (a.correct) {
     S.gut.streak++; bump(S, 'gut_correct'); setMax(S, 'gut_streak_best', S.gut.streak);
     if (S.gut.streak % 3 === 0) bump(S, 'gut_run3');
     if (S.gut.streak === 5) bump(S, 'gut_run5');
+    if (S.gut.streak === 5) envelope(S, E, ctx, 'gut5', 'Five straight calls on real posts. That is taste, and taste is the only thing I cannot teach. Here.', { coins: 50 });
     grantXp(S, E, ctx, 8 + Math.min(10, S.gut.streak), `Gut Check ✓ (streak ${S.gut.streak})`, { skill: 'analytics', flow: true });
     if (S.gut.streak % 5 === 0) { giveLoot(S, E, ctx, S.gut.streak % 10 === 0 ? { packs: 1, coins: 30 } : { coins: 25 }, `Gut streak ×${S.gut.streak}`); mo(S, E, ctx, 'gutStreak', { n: S.gut.streak }); }
     else if (ctx.rng() < 0.2) mo(S, E, ctx, 'gutWin');
@@ -1077,6 +1152,12 @@ A['shop.buy'] = (S, E, ctx, a) => {
 };
 A['theme.set'] = (S, E, ctx, a) => { if (S.shop.themes.includes(a.id)) S.shop.theme = a.id; else throw err('You don\'t own that theme yet.'); };
 A['inbox.read'] = (S) => { for (const m of S.inbox) m.read = true; };
+A['inbox.claim'] = (S, E, ctx, a) => {
+  const m = S.inbox.find((x) => x.id === a.id); if (!m || !m.gift || m.claimed) return {};
+  m.claimed = true; m.read = true; bump(S, 'envelopes'); giveLoot(S, E, ctx, m.gift, "Mo's envelope");
+  E.push({ type: 'chest', name: "Mo's envelope", reward: m.gift });
+  return { claimed: true };
+};
 A['mo.nudge'] = (S, E, ctx) => { if (capOk(S, ctx, 'nudge', 6)) mo(S, E, ctx, 'idleNudge'); };
 A['prompt.draw'] = (S, E, ctx) => {
   const pool = PROMPT_CARDS.filter((p) => p.archetype === 'any' || p.archetype === S.profile.archetype);
@@ -1086,6 +1167,9 @@ A['prompt.draw'] = (S, E, ctx) => {
 
 
 // ---------- Hook Sprint: a timed arcade run on real prompts ----------
+// Call Your Shot: what a stake returns when the run lands on or above the called rank.
+export const CALLS = { A: 1.6, S: 2.5, 'S+': 4, SS: 8 };
+export const CALL_MAX = 300;
 export const SPRINT = { rounds: 5, limitMs: 90000, graceMs: 4000, ranks: [['SS', 545], ['S+', 510], ['S', 475], ['A', 425], ['B', 360], ['C', 300]], gauntlet: { rounds: 10, limitMs: 60000, mult: 2 } };
 const SPRINT_ORDER = ['D', 'C', 'B', 'A', 'S', 'S+', 'SS'];
 const sprintIdx = (r) => SPRINT_ORDER.indexOf(r);
@@ -1101,7 +1185,16 @@ A['sprint.start'] = (S, E, ctx, a) => {
   const rounds = (Array.isArray(a.rounds) ? a.rounds : []).filter((r) => r && r.title && HOOK_TYPES[r.type]).slice(0, want)
     .map((r) => ({ title: clip(String(r.title), 160), source: clip(String(r.source || ''), 40), url: r.url ? String(r.url).slice(0, 400) : null, metric: clip(String(r.metric || ''), 40), type: r.type, text: null, pts: null }));
   if (rounds.length < want) throw err('Could not load enough real prompts. Try again in a moment.');
-  sp.run = { id: uid(S, 'sr'), mode: hard ? 'gauntlet' : 'sprint', limitMs: hard ? SPRINT.gauntlet.limitMs : SPRINT.limitMs, timed: hard ? true : a.timed !== false, idx: 0, total: 0, startedAt: ctx.now, roundAt: ctx.now, rounds, done: false };
+  let call = null;
+  if (a.call && Number(a.call.stake) > 0) {
+    if (!isUnlocked(S, 'callshot')) throw err('Call Your Shot unlocks at level 10.');
+    if (!hard && a.timed === false) throw err('A call only counts on the clock. Start a timed run.');
+    if (!CALLS[a.call.rank]) throw err('Call a rank: A, S, S+ or SS.');
+    const stake = Math.max(0, Math.min(CALL_MAX, S.coins, Math.floor(Number(a.call.stake) || 0)));
+    if (stake < 10) throw err('The smallest call is 10 coins.');
+    S.coins -= stake; call = { rank: a.call.rank, stake }; bump(S, 'calls_made');
+  }
+  sp.run = { id: uid(S, 'sr'), mode: hard ? 'gauntlet' : 'sprint', limitMs: hard ? SPRINT.gauntlet.limitMs : SPRINT.limitMs, timed: hard ? true : a.timed !== false, idx: 0, total: 0, startedAt: ctx.now, roundAt: ctx.now, rounds, done: false, call };
   sp.seen = [...(sp.seen || []), ...rounds.map((r) => r.title)].slice(-80);
   return { run: sp.run };
 };
@@ -1160,6 +1253,14 @@ A['sprint.submit'] = (S, E, ctx, a) => {
     if (hard && sprintIdx(rank) >= 3) giveLoot(S, E, ctx, { packs: 1 }, 'Gauntlet cleared');
     if (pb && prevBest > 0) grantXp(S, E, ctx, 20, 'New personal best');
     E.push({ type: 'sprintDone', total: run.total, rank, pb, prevBest, coins: b.coins, runs: sp.runs });
+    if (run.call) {
+      const won = sprintIdx(rank) >= sprintIdx(run.call.rank); const payout = won ? Math.round(run.call.stake * CALLS[run.call.rank]) : 0;
+      if (won) { S.coins += payout; bump(S, 'coins_earned', payout - run.call.stake); bump(S, 'calls_won'); setMax(S, 'call_best', payout); }
+      run.call.won = won; run.call.payout = payout;
+      E.push({ type: 'callshot', won, call: run.call.rank, rank, stake: run.call.stake, payout });
+      feed(S, ctx, '🎯', won ? `Called ${run.call.rank}, hit ${rank}: ${run.call.stake}¢ became ${payout}¢` : `Called ${run.call.rank}, landed ${rank}: ${run.call.stake}¢ gone`);
+    }
+    if (!hard && sprintIdx(rank) >= 3) envelope(S, E, ctx, 'sprint_a', `Rank ${rank} on live prompts with a clock running. I showed the run to a friend who books talent. Envelope from both of us.`, { coins: 60, packs: 1 });
     feed(S, ctx, '⏱', `${hard ? 'Gauntlet' : 'Hook Sprint'}: ${run.total} pts — rank ${rank}${pb && prevBest ? ' (personal best)' : ''}`);
     // Ranking A proves the skill the Gauntlet asks for: open it now instead of making a strong player wait for level 8.
     if (!hard && sprintIdx(rank) >= 3 && !isUnlocked(S, 'gauntlet')) {
@@ -1242,7 +1343,7 @@ export function view(S, ctx) {
   const flow = { chain: alive ? S.flow.chain : 0, mult: Math.round(flowMult(S, ctx.now) * 10) / 10, msLeft: alive ? FLOW_WINDOW_MS - (ctx.now - S.flow.last) : 0, window: FLOW_WINDOW_MS };
   const fame = S.fame || { total: 0, gain: 0 };
   const sess = S.sessions[S.sessions.length - 1];
-  const unread = S.inbox.filter((m) => !m.read).length;
+  const unread = S.inbox.filter((m) => m.gift && !m.claimed).length;
   for (const a of apps) if (a.id === 'series') a.unlocked = isUnlocked(S, 'series');
   // Channel audit: the same craft check the Studio uses, run over real posts (yours and your rivals'),
   // so a grade can sit next to the number the platform actually reported.
