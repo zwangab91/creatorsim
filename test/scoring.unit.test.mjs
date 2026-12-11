@@ -1050,3 +1050,294 @@ test('r3b E6–E8: concreteness is not beat indices, 一整个 only as slang, an
   assert.ok(first.score <= 89 && first.score >= 82, `${first.score}`);
   assert.ok(first.sGate && /quotable/.test(first.sGate), first.sGate);
 });
+
+// ---- Round 4 ----
+const R4X = { platform: 'x', kind: 'thread' };
+const R4D = (source, move, extra = {}) => ({ platform: 'tiktok', kind: 'short', drill: { source, move }, fixedMove: true, ...extra });
+const NO_SWITCH = /would score higher|takes a different line|a different line/;
+
+test('r4 A1: in a drill the first figure is free, a leading list count is never a figure, stacked figures are still cut', () => {
+  for (const [t, src, move] of [['3 smells I keep finding in AI-written code', 'Code review in the age of AI', 'number_list'], ['25 years later ocarina of time still has the best water temple rage', 'Ocarina of Time water temple', 'story'], ['iron lung is a 2 hour game and i screamed for all of it', 'Iron Lung full playthrough', 'bold_claim'], ['3 deaths I keep blaming on lag', 'Elden Ring boss guide', 'number_list']]) {
+    const plain = scoreHook(t, { platform: 'tiktok', kind: 'short' });
+    const d = scoreHook(t, R4D(src, move));
+    assert.equal(d.drill.bare, d.drill.full, t);
+    assert.deepEqual(d.drill.halved || [], [], t);
+    assert.ok(d.score >= plain.score - 2, `${t}: drill ${d.score} vs plain ${plain.score}`); // only the requested move may differ
+  }
+  assert.deepEqual(scoreHook('3 smells I keep finding in AI-written code', R4D('Code review', 'number_list')).drill.figures, []);
+  const t = "$0 to $1.2k MRR in 60 days by moving my tool's models to HuggingFace";
+  const plain = scoreHook(t, R4X);
+  const d = scoreHook(t, { ...R4X, drill: { source: 'Indie hackers moving to open models', move: 'result_first' }, fixedMove: true });
+  assert.deepEqual(d.drill.halved, ['$1.2k', '60 days']);
+  assert.ok(d.drill.figures[0] === '$0');
+  assert.ok(d.score < plain.score, `${d.score} < ${plain.score}`);
+});
+
+test('r4 A2: with a fixed move no tip tells the player to switch moves', () => {
+  const lines = [['i was stuck in the water temple for a whole night', 'story'], ["you're making my 14-death mistake", 'warning'], ['The boring check almost nobody runs', 'curiosity'], ['how i plan to speedrun simpsons hit and run remastered on day one', 'how_to'], ['last night i screamed so loud at the veronica trailer my roommate called 911', 'story'], ['3 bank fees quietly eating your paycheck (the last one is $35 a pop)', 'number_list']];
+  for (const [t, move] of lines) {
+    const r = scoreHook(t, R4D('Some trending title', move, { niche: 'gaming' }));
+    for (const tip of r.tips) assert.ok(!NO_SWITCH.test(tip), `${t} → ${tip}`);
+  }
+  // in Hook Lab another move is only named when asked for
+  const lab = scoreHook('last night i screamed so loud at the veronica trailer my roommate called 911', { platform: 'tiktok', kind: 'short' });
+  for (const tip of lab.tips) assert.ok(!/(?:A|An) (?!sharper)[\w /-]+ line would score higher/.test(tip), tip);
+});
+
+test('r4 A3: a tip already shown twice in the run is dropped, unless it is the only tip', () => {
+  const ctx = { platform: 'x', kind: 'post' };
+  const first = scoreHook('half my bread recipes are a lie', ctx);
+  const nothing = first.tips.find((x) => /Nothing is won or lost/.test(x));
+  assert.ok(nothing, first.tips.join(' | '));
+  const seen = [nothing.replace('half my bread recipes are a lie', 'another line entirely'), nothing];
+  const r = scoreHook('my rye loaf tastes like a lie', { ...ctx, seenTips: seen });
+  assert.ok(!r.tipKeys.includes('nothing_won_lost') || r.tips.length === 1, r.tips.join(' | '));
+  assert.equal(r.tips.length, r.tipKeys.length);
+});
+
+test('r4 B1: a loss that happens to something owned is a stake', () => {
+  for (const t of ['half my prompts break in production and I only found out from a user', 'your build fails on every second push', 'the save file died the night before the speedrun', 'it leaked my API keys to a public repo']) {
+    const r = scoreHook(t, R4X);
+    assert.match(r.why.stakes, /lost or at risk/, t);
+    assert.ok(!r.tips.some((x) => /Nothing is won or lost/.test(x)), `${t}: ${r.tips.join(' | ')}`);
+  }
+  assert.ok(!/lost or at risk/.test(scoreHook('my build never breaks on a Friday', R4X).why.stakes));
+});
+
+test('r4 B2: a reversal punchline is a complete story with a turn; a flat two-sentence line is not', () => {
+  const ai = scoreHook('Last week I asked an AI to prove my date parser was correct. It wrote a lovely proof for a bug.', R4X);
+  assert.ok(ai.score >= 75, `${ai.score}`);
+  assert.match(ai.why.curiosity, /It wrote a lovely proof for a bug/);
+  for (const t of ['I spent Sunday perfecting a crispy golden sourdough for my in-laws. They got takeout.', 'I practised the water temple skip for a week to win the race. I died at the first door.', 'I switched banks to save on fees. The switch cost me $90 in overdraft.', 'Our CI was green on every commit for a month. Production crashed on day one.']) {
+    const r = scoreHook(t, R4X);
+    assert.match(r.why.curiosity, /reverses the setup/, t);
+    assert.match(r.why.stakes, /turned into its opposite|lost or at risk/, t);
+  }
+  for (const t of ['Last week I asked an AI to prove my date parser was correct. It wrote a proof.', 'I spent Sunday baking a sourdough loaf for my in-laws. They liked it.', 'I switched banks to save on fees. Here is the bank I picked.']) {
+    const r = scoreHook(t, R4X);
+    assert.ok(!/reverses the setup|turned into its opposite/.test(`${r.why.curiosity} ${r.why.stakes}`), t);
+  }
+});
+
+test('r4 B3: example stakes in tips come from the niche', () => {
+  const g = scoreHook('my speedrun timer is a lie', { platform: 'tiktok', kind: 'short', niche: 'gaming' });
+  const tip = g.tips.find((x) => /Nothing is won or lost/.test(x));
+  assert.ok(tip && /save file/.test(tip) && !/reputation/.test(tip), g.tips.join(' | '));
+  const f = scoreHook('my sourdough starter is a liar', { platform: 'tiktok', kind: 'short', niche: 'food' });
+  assert.ok(f.tips.some((x) => /grocery bill/.test(x)), f.tips.join(' | '));
+  const none = scoreHook('my speedrun timer is a lie', { platform: 'tiktok', kind: 'short' });
+  assert.ok(none.tips.some((x) => /money, time, a result, a reputation/.test(x)), none.tips.join(' | '));
+});
+
+test('r4 B4: lower-case names count when the source or topic shares them, and "word + number" titles are names', () => {
+  const r = scoreHook('how i plan to speedrun simpsons hit and run remastered on day one', R4D('Simpsons Hit and Run remastered announced', 'how_to'));
+  assert.match(r.why.specificity, /named thing \(simpsons hit/);
+  assert.ok(!r.tips.some((x) => /Name the thing/.test(x)), r.tips.join(' | '));
+  for (const [t, nm] of [['dawn of war 4 is the first rts my brother finished', 'dawn of war 4'], ['i played elden ring 2 for nine hours', 'elden ring 2'], ['gta 6 ruined my weekend', 'gta 6']]) {
+    const d = scoreHook(t, R4D('Some trending title', 'story'));
+    assert.match(d.why.specificity, new RegExp(`named thing \\(${nm}`), t);
+    assert.ok(!d.tips.some((x) => /Name the thing/.test(x)), `${t}: ${d.tips.join(' | ')}`);
+  }
+  assert.ok(!/named thing/.test(scoreHook('i was stuck in the water temple for 4 years', R4X).why.specificity));
+});
+
+test('r4 B5: units read naturally, and an N-noun compound already has its unit', () => {
+  const r = scoreHook('iron lung is a 2 hour game', { platform: 'tiktok', kind: 'short' });
+  assert.ok(r.tips.some((x) => /those 2 hours/.test(x)) || !r.tips.some((x) => /the 2 hour buy/.test(x)), r.tips.join(' | '));
+  assert.ok(!r.tips.some((x) => /the 2 hour\b/.test(x)), r.tips.join(' | '));
+  for (const t of ["you're making my 14-death mistake", 'my 3-ingredient bread failed', 'the 90-day plan that broke me']) {
+    assert.ok(!scoreHook(t, { platform: 'tiktok', kind: 'short' }).tips.some((x) => /a unit — dollars/.test(x)), t);
+  }
+});
+
+test('r4 C: move detection — counted result, "if … you" callout, defended bold claim, absolutes are not loops', () => {
+  assert.ok(hookTypeMatches('100 GTA 6 tests. Only 3 broke the game.', 'result_first'));
+  assert.ok(hookTypeMatches('40 tries, 2 wins', 'result_first'));
+  assert.ok(hookTypeMatches("if a youtuber ever lied about you, this is the video they don't want you to see", 'callout'));
+  assert.ok(!/absolute/.test(HOOK_TYPE_GUIDE.bold_claim.how) && /defend/.test(HOOK_TYPE_GUIDE.bold_claim.how));
+  assert.ok(hookTypeMatches(HOOK_TYPE_GUIDE.bold_claim.example, 'bold_claim'));
+  for (const t of ['This is the best mic I own', 'Nobody needs a standing desk', 'A $12 cable outlasted my $40 one by two years']) assert.ok(hookTypeMatches(t, 'bold_claim'), t);
+  const boring = scoreHook('The boring check almost nobody runs', R4X);
+  assert.match(boring.why.curiosity, /“The boring check”/);
+  assert.ok(!/almost nobody/i.test(boring.why.curiosity), boring.why.curiosity);
+  const abs = scoreHook('Almost nobody runs it', R4X);
+  assert.ok(abs.dims.curiosity <= 60);
+  assert.ok(abs.tips.some((x) => /defensible/.test(x)), abs.tips.join(' | '));
+});
+
+test('r4 D: promise words by stem, irregular verbs and near-synonyms; generic verbs are never missing', () => {
+  const body = 'My test suite quietly broke for three weeks and nobody noticed. The CI stayed green because a skipped fixture returned early.\n\nI diffed the test count per run. It dropped from 412 to 280 on March 3.\n\nThe fix was one line in conftest.py, so the count is checked on every run now.';
+  const r = scoreDraft(body, { platform: 'x', kind: 'thread', promise: 'know why your test suite silently breaks and find out how to figure out when' });
+  assert.ok(!/know|breaks|silently|find|figure/.test(r.why.promise.split('missing')[1] || ''), r.why.promise);
+});
+
+test('r4 E: a negated lens word is not that lens; a correct absence is credited; quotes are whole words', () => {
+  const r = scoreTeardown({ title: 'MrBeast reacts to his first videos', guessType: 'plain', why: 'no number, no promise, just a vibe and a name people already follow', remix: '', platform: 'youtube', kind: 'video' });
+  assert.ok(!r.why.found.some((x) => x.id === 'promise' || x.id === 'specificity'), JSON.stringify(r.why.found));
+  assert.ok(r.why.found.some((x) => x.id === 'absence' && x.quote === 'no number'), JSON.stringify(r.why.found));
+  const r2 = scoreTeardown({ title: 'I tried 5 budgeting apps for a month', guessType: 'number_list', why: 'The promise is clear and the number makes it specific', remix: '', platform: 'youtube', kind: 'video' });
+  assert.equal(r2.why.found.find((x) => x.id === 'promise').quote, 'promise');
+  // a title that does have a number: "no number" is not a correct absence
+  const r3 = scoreTeardown({ title: 'I tried 5 budgeting apps for a month', guessType: 'number_list', why: 'there is no number here, only a vibe', remix: '', platform: 'youtube', kind: 'video' });
+  assert.ok(!r3.why.found.some((x) => x.id === 'absence'));
+});
+
+test('r4 F: every meter shows its evidence, in drill mode and outside it, in 120 characters or fewer', () => {
+  const lines = ['half my prompts break in production and I only found out from a user', 'The boring check almost nobody runs', "$0 to $1.2k MRR in 60 days by moving my tool's models to HuggingFace", 'New runners: the shoe matters less than the first 10 minutes', 'Last week I asked an AI to prove my date parser was correct. It wrote a lovely proof for a bug.', '油皮底妆93块扛10小时，第3样才19'];
+  for (const t of lines) for (const ctx of [R4X, R4D('A trending title', 'curiosity'), { platform: 'substack', kind: 'article', topic: 'prompt testing' }]) {
+    const r = scoreHook(t, ctx);
+    for (const k of ['fit', 'specificity', 'curiosity', 'stakes', 'clarity']) {
+      assert.ok(r.why[k] && r.why[k].length > 0, `${t} ${k}`);
+      assert.ok([...r.why[k]].length <= 120, `${t} ${k}: ${r.why[k]}`);
+    }
+    for (const k of ['specificity', 'curiosity', 'stakes']) assert.ok(!/(?:^|, |; )(?:names the topic|urgency|takes a side|names who it is for|refuses the easy conclusion)(?:,|;|$)/.test(r.why[k]), `${t} ${k}: ${r.why[k]}`);
+  }
+});
+
+// ---- Round 4, second batch ----
+test('r4b G: in a drill extra figures never cost anything, and Chinese price idioms are one figure', () => {
+  for (const [t, ctx, del] of [['I lost $4k in 3 days, 70% of users in 2 weeks and 12 hours of sleep. The one flag I got wrong:', DRILL('Startup lessons'), 'I lost $4k. The one flag I got wrong:'], ['GTA 6 cost me $400 in preorders and 3 weekends. The one setting I missed:', DRILL('GTA 6 delayed'), 'GTA 6 cost me $400 in preorders. The one setting I missed:']]) {
+    const d = scoreHook(t, ctx);
+    const without = scoreHook(del, ctx);
+    assert.ok(d.score >= without.score - 1, `${d.score} vs ${without.score} without the extras`);
+    assert.ok(d.score >= d.drill.bare, JSON.stringify(d.drill));
+  }
+  const zh = scoreHook('橘朵眼影盘19块，9块9的散粉比大牌还稳', { platform: 'rednote', kind: 'carousel', drill: { source: '平价彩妆推荐' } });
+  assert.deepEqual(zh.drill.figures, ['19块', '9块9']);
+  assert.ok(!zh.tips.some((x) => /3 个数字/.test(x)), zh.tips.join(' | '));
+  assert.deepEqual(scoreHook('3块5的面膜贴了一周', { platform: 'rednote', kind: 'carousel', drill: { source: '面膜' } }).drill.figures, ['3块5']);
+});
+
+test('r4b H: a Chinese promise clause written out and closed by punctuation is present', () => {
+  const body = '油皮通勤党，早上只有10分钟，底妆一定要快。\n\n我试了一个月，踩了不少坑，最贵的那瓶反而最容易脱妆。\n\n所以哪三样平价单品最值得买？就是气垫、眼影、唇釉。气垫49块，眼影39块，唇釉29块，一共117块。\n\n早上10分钟出门完全够用。你们通勤化妆要多久？评论区告诉我。';
+  const r = scoreDraft(body, { platform: 'rednote', kind: 'carousel', promise: '知道哪三样平价单品最值得买，早上10分钟出门' });
+  assert.ok(!/没出现/.test(r.why.promise), r.why.promise);
+  assert.ok(r.dims.promise > 75, `${r.dims.promise}`);
+});
+
+test('r4b I: a hook figure the body contradicts gets one note quoting both; a repeated figure gets none', () => {
+  const ctx = { platform: 'x', kind: 'post', hook: 'This one setting costs you $200 more a year' };
+  const body = 'Auto-renew on my insurance was costing roughly $300 extra every year.\n\nI turned it off, called the insurer, and asked for the loyalty rate. They gave it to me in five minutes.\n\nCheck yours tonight.';
+  const r = scoreDraft(body, ctx);
+  const n = r.notes.filter((x) => x.kind === 'figure_mismatch');
+  assert.equal(n.length, 1);
+  assert.match(n[0].note, /\$200/); assert.match(n[0].note, /\$300/);
+  assert.ok(!scoreDraft(body.replace('roughly $300 extra', 'roughly $200 extra, not the $300 they quoted'), ctx).notes.some((x) => x.kind === 'figure_mismatch'));
+  const zh = scoreDraft('第一样是气垫，49块。\n\n第二样是眼影，39块。\n\n第三样是唇釉，72块。都在学生党能接受的范围。', { platform: 'rednote', kind: 'carousel', hook: '50块以内的三样底妆' });
+  assert.ok(zh.notes.some((x) => x.kind === 'figure_mismatch' && /50块/.test(x.note)), JSON.stringify(zh.notes.map((x) => x.kind)));
+});
+
+test('r4b J: a remix is never told it misses the niche label as its topic', () => {
+  const r = scoreTeardown({ title: 'I tried 5 budgeting apps for a month', guessType: 'number_list', why: 'a number and a promise', remix: "When is a high-yield savings account actually worth it? Here's the math", platform: 'youtube', kind: 'video', niche: 'money stuff nobody taught us' });
+  assert.ok(!r.remix.tips.some((x) => /never says what this is about/.test(x)), r.remix.tips.join(' | '));
+});
+
+test('r4b K: "if you <do X>, <bad consequence>" is a warning', () => {
+  const t = 'If you carry a credit card balance, the Fed just made it cost you more';
+  assert.ok(hookTypeMatches(t, 'warning'));
+  assert.equal(scoreHook(t, { platform: 'x', kind: 'post', formulaType: 'warning' }).type, 'warning');
+});
+
+test('r4b L: a singled-out item is the tease; brand and product names count as named', () => {
+  const r = scoreHook('3 bank fees quietly eating your paycheck (the last one is $35 a pop)', { platform: 'x', kind: 'post' });
+  assert.ok(!r.tips.some((x) => /Tease one item|The bracket can go/.test(x)), r.tips.join(' | '));
+  for (const [t, ctx] of [['卡姿兰气垫用了一个月，下午就斑驳', { platform: 'rednote', kind: 'carousel', drill: { source: '底妆' } }], ['Maybelline mascara made my lashes clump', DRILL('Mascara reviews')]]) {
+    assert.ok(!scoreHook(t, ctx).tips.some((x) => /Name the thing|点名：工具/.test(x)), t);
+  }
+});
+
+test('r4b M: frequent tips change wording with repetition and keep a stable key', () => {
+  const ctx = { platform: 'x', kind: 'post' };
+  const a = scoreHook('my rye loaf is a brick', ctx);
+  const i = a.tipKeys.indexOf('nothing_won_lost');
+  assert.ok(i >= 0, a.tipKeys.join(','));
+  const b = scoreHook('my rye loaf is a brick', { ...ctx, seenTips: [a.tips[i]] });
+  const j = b.tipKeys.indexOf('nothing_won_lost');
+  assert.ok(j >= 0 && b.tips[j] !== a.tips[i], b.tips.join(' | '));
+  assert.match(b.tips[j], /rye|loaf|brick/);
+  const c = scoreHook('my rye loaf is a brick', { ...ctx, seenTips: [a.tips[i], b.tips[j]] });
+  const k = c.tipKeys.indexOf('nothing_won_lost');
+  if (k >= 0) assert.ok(c.tips[k].length < a.tips[i].length);
+  assert.equal(a.tips.length, a.tipKeys.length);
+});
+
+// ---- Round 4, long-form batch ----
+const R4C_HOOK = 'The 2025 brain-plastic study: what it found and what it did not';
+const R4C_ART = `Last February a study in Nature Medicine reported plastic in human brain tissue, and the headlines ran with "a spoonful of plastic in your brain". Here are three simple questions to carry into the next scary health headline.
+
+## Question one: what did they measure?
+
+The team measured polyethylene (a common plastic used in bags and bottles) in 52 brain samples from 2016 and 2024. The 2024 samples held more, roughly 50% more by weight. That is a real finding, and it is worth taking seriously.
+
+Here is the part most coverage skipped.
+The method heats a sample and reads the gases that come off. Fat in brain tissue gives off some of the same gases as polyethylene, so a fatty organ can read high even when the plastic is lower than reported. The authors say this in their limitations section, and two outside chemists repeated the point to reporters.
+
+## Question two: compared with what?
+
+Polyethylene shows up in every sample in the study, including the controls. The numbers are a comparison between years, not a dose, and nobody has linked that dose to harm yet. For example, liver samples in the same paper held less, which fits the fat explanation as well as the plastic one.
+
+## Question three: what would change your mind?
+
+A replication with a second method, and a dose that tracks with symptoms. Until then, the honest read is simple: plastic is in us, the amount is uncertain, and the spoonful is a headline, not a measurement. What would you ask next?`;
+const R4C = { platform: 'substack', kind: 'article', hook: R4C_HOOK, promise: 'know how to read a scary health headline without panicking', topic: 'microplastics brain study' };
+
+test('r4c N: a promise set up by paraphrase counts, and function-like promise words are never missing', () => {
+  const r = scoreDraft(R4C_ART, R4C);
+  assert.match(r.why.promise, /set up in the opening/);
+  assert.ok(!/missing: [^)]*\b(?:know|read|without)\b/.test(r.why.promise), r.why.promise);
+  const para = scoreDraft(R4C_ART.replace('Here are three simple questions to carry into the next scary health headline.', 'Here are three simple questions for the next health headline that scares you.'), { ...R4C, promise: 'learn to judge a scary health headline calmly' });
+  assert.match(para.why.promise, /set up in the opening/);
+});
+
+test('r4c O: the opening is tied to the hook by stems, names and figures, and the evidence is shown', () => {
+  const r = scoreDraft(R4C_ART, R4C);
+  assert.match(r.why.structure, /carries the hook \(ties: /);
+  assert.ok(!r.notes.some((n) => n.kind === 'drift'));
+  const off = scoreDraft(R4C_ART, { ...R4C, hook: 'Why my landlord tripled the rent in 2019' });
+  assert.match(off.why.structure, /drifts from the hook \(absent: /);
+});
+
+test('r4c P: a one-line transition is never flagged as asserting without showing', () => {
+  const r = scoreDraft(R4C_ART, R4C);
+  assert.ok(!r.notes.some((n) => /Here is the part most coverage skipped/.test(n.quote)), JSON.stringify(r.notes.map((n) => n.quote)));
+});
+
+test('r4c Q: substance lists the topic words found and missing; stuffing a topic word adds nothing', () => {
+  const r = scoreDraft(R4C_ART, R4C);
+  assert.match(r.why.substance, /found: [^;)]*brain/);
+  assert.match(r.why.substance, /not found: [^)]*microplastics/);
+  const stuffed = scoreDraft(R4C_ART.replace('What would you ask next?', 'Brain study, brain study, brain study. What would you ask next?'), R4C);
+  assert.ok(stuffed.dims.substance <= r.dims.substance + 1, `${stuffed.dims.substance} vs ${r.dims.substance}`);
+});
+
+test('r4c R: a preview line with a concrete image or a reversal is not throat-clearing', () => {
+  const pk = scorePackage({ title: 'What the brain-plastic study actually found', preview: 'The study is real. The spoonful of plastic in your brain is not quite what it found.' }, { platform: 'substack', kind: 'article', topic: 'microplastics brain study' });
+  const c = pk.checks.find((x) => x.id === 'preview');
+  assert.ok(!/clears its throat|no concrete detail/.test(c.why), c.why);
+  const meta = scorePackage({ preview: 'In this post I want to talk about a new study.' }, { platform: 'substack', kind: 'article', topic: 'microplastics brain study' }).checks.find((x) => x.id === 'preview');
+  assert.match(meta.why, /clears its throat/);
+});
+
+test('r4c S: one token, one credit — a year is a moment, an episode number is a label', () => {
+  const y = scoreHook('The microplastics study from 2025 nobody read', SUB);
+  assert.ok(!/a number/.test(y.why.specificity) && /2025/.test(y.why.specificity), y.why.specificity);
+  const ep = scoreHook('What Smarter Every Day 317 gets right about plastic', SUB);
+  assert.ok(!/a number \(317\)/.test(ep.why.specificity), ep.why.specificity);
+});
+
+test('r4c T: a term glossed at its first mention is glossed for the whole piece', () => {
+  const r = scoreDraft(R4C_ART, R4C);
+  assert.ok(!r.notes.some((n) => n.kind === 'jargon' && /olyethylene/.test(n.note)), JSON.stringify(r.notes.filter((n) => n.kind === 'jargon')));
+});
+
+test('r4c U: notes carry stable keys, judgement notes can be waived, and a waived note is scored as passed', () => {
+  const ctx = { ...R4C, hook: 'Why my landlord tripled the rent in 2019' };
+  const r = scoreDraft(R4C_ART, ctx);
+  assert.ok(r.notes.every((n) => typeof n.key === 'string' && n.key));
+  assert.ok(Array.isArray(r.waivable) && r.waivable.length > 0, JSON.stringify(r.waivable));
+  const w = scoreDraft(R4C_ART, { ...ctx, waived: r.waivable });
+  for (const k of r.waivable) assert.ok(!w.notes.some((n) => n.key === k), k);
+  assert.ok(w.score >= r.score && w.dims.structure >= r.dims.structure, `${w.score} vs ${r.score}`);
+  const over = scoreDraft('word '.repeat(4000), { platform: 'x', kind: 'post' });
+  assert.ok(!(over.waivable || []).includes('post_over'));
+});
