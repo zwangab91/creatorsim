@@ -47,14 +47,15 @@ Closed platforms pay a smaller "on your honor" reward until you log real numbers
 1. **Mo's next move** on Home always points at one thing worth doing now.
 2. **Studio**: every piece goes Hook → Draft → Package → Pre-flight → Ship. Each stage is scored, explained line
    by line, and can be rewritten for a better grade. The editor's notes quote the exact sentence that is costing
-   you points; clearing a note pays. A draft that already grades well can ask for the **red pen**: a second
-   pass that flags figures with no named source, the paragraph to cut, hedges and unexplained jargon.
+   you points; clearing a note pays. A graded hook can be set next to **real posts on the same topic**, with
+   the numbers they earned. A draft that already grades well can ask for the **red pen**, which reads three
+   times: claims and sources, then clarity, then structure and cuts. Long pieces start from an outline desk.
 3. **Ship or bank**: ship it for real (big loot, real numbers later), or bank it in the Vault and work the
    production board (film, edit, schedule) until it is live. A video script opens in a full-screen
    **teleprompter** and its beat markers become a shot list with spoken run times; any piece downloads as text.
 4. **Between pieces**: Gut Check (which of two real posts did better?), Hook Sprint (five real trends, one hook
    each, against the clock), Teardown (take a real hit apart and rebuild it for your niche), Scout (what people
-   are searching for right now), Series (plan a show, keep an episode run alive), Remix (re-cut a finished piece
+   are searching for right now, plus a **Reply drill**: draft the reply you would leave under a real post), Series (plan a show, keep an episode run alive), Remix (re-cut a finished piece
    for another platform).
 5. **Quests**: a tutorial chapter, craft chapters, real-world chapters (first ship, 100 true fans), three daily
    quests and a chest, an Encore board after the chest, endless bounties that heat up, weekly quests, trophies.
@@ -212,5 +213,17 @@ What changed because of it:
   to stand on before the first paragraph.
 - **Chinese.** Live hits were empty in Teardown for Chinese players (a missing language argument); 字 counts
   disagreed between the meter, the quests and the totals; Sprint moves now have Chinese instructions and examples.
+- **Voice lines.** A person in the writer's life, a consequence ("so loud my roommate called 911") and a scene
+  now carry stakes and specificity without a digit, so a figure-free line can grade A. Sprint rank thresholds
+  dropped 20 points to match what the drill grader pays.
+- **The red pen reads in three passes** (claims and sources, then clarity, then structure and cuts), so a second
+  and third read of the same essay finds different things.
+- **Reply drill** in Scout: write the reply you would leave under a real post. It is graded on whether it adds
+  anything (a figure of your own, first-hand experience, a caveat, a question that moves it on), whether it is
+  about the post, and tone. Praise alone and self-promotion fail. Posting it is the player's job; logging that
+  they did feeds the existing honest comment log.
+- **Real posts on your topic.** After a hook is graded, one button searches public sources for posts whose
+  titles share its subject and shows them with the numbers they really earned (Hacker News title search and the
+  niche's own pools in English, Bilibili search in Chinese).
 - The session clock now stops when Log off is pressed, not when the reason has been typed, so the saved length
   matches the header. That makes later rounds read a minute or two shorter than earlier ones for the same sitting.
