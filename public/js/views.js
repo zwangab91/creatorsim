@@ -821,6 +821,7 @@ export function cards() {
   const totalOwned = Object.keys(S.cards).length;
   const rank = { legendary: 0, epic: 1, rare: 2, common: 3 };
   const sorted = [...all].sort((a, b) => (S.cards[b.id] ? 1 : 0) - (S.cards[a.id] ? 1 : 0) || rank[a.rarity] - rank[b.rarity]);
+  const owned = sorted.filter((c) => S.cards[c.id]); const missing = sorted.filter((c) => !S.cards[c.id]);
   return `<h1>Cards</h1>
   <p class="help">Collectibles that are actually useful: equip hook formulas in the Hook Lab, structure cards when you start a piece, and intel shows up in your pre-flight.</p>
   <section class="panel packs" aria-label="Packs">
@@ -830,7 +831,9 @@ export function cards() {
     ${meter('Collection', totalOwned, m.cards.length, 'xp')}
   </section>
   <nav class="tabs" aria-label="Decks">${Object.entries(decks).map(([id, name]) => `<button type="button" class="tab ${tab === id ? 'active' : ''}" data-act="cardsTab" data-tab="${id}"${tab === id ? ' aria-current="true"' : ''}>${name} ${ownedN(id)}/${m.cards.filter((c) => c.deck === id).length}</button>`).join('')}</nav>
-  <section class="card-grid" aria-label="${decks[tab]}">${sorted.map((c) => cardFace(c, !!S.cards[c.id], S.cards[c.id])).join('')}</section>`;
+  ${owned.length ? '' : '<p class="dim">Nothing from this deck yet. Open a pack: every card is a formula, a structure or a platform fact you can use in the Studio.</p>'}
+  <section class="card-grid" aria-label="${decks[tab]}">${[...owned, ...missing.slice(0, 3)].map((c) => cardFace(c, !!S.cards[c.id], S.cards[c.id])).join('')}</section>
+  ${missing.length > 3 ? `<p class="dim small">…and ${missing.length - 3} more still to find in this deck (${['legendary', 'epic', 'rare', 'common'].map((r) => [r, missing.slice(3).filter((c) => c.rarity === r).length]).filter(([, n]) => n).map(([r, n]) => `${n} ${r}`).join(' · ')}).</p>` : ''}`;
 }
 
 // ---------------- shop ----------------
