@@ -343,12 +343,12 @@ export const SHOP = [
 
 export const RARITY = { common: { w: 70, dust: 12, label: 'Common' }, rare: { w: 22, dust: 35, label: 'Rare' }, epic: { w: 7, dust: 90, label: 'Epic' }, legendary: { w: 1.2, dust: 250, label: 'Legendary' } };
 
-export const WHY_TAGS = ['Specific number', 'Curiosity gap', 'Big name / authority', 'Controversy', 'Pure usefulness', 'Timely / newsy', 'Emotion / story', 'Simplicity'];
+export const WHY_TAGS = ['Specific number', 'Curiosity gap', 'Big name / authority', 'Controversy', 'Pure usefulness', 'Timely / newsy', 'Emotion / story', 'Simplicity', 'Bigger topic, not better wording', 'Luck / timing'];
 
 export const PREFLIGHT = {
   post: ['I read it out loud once', 'The first line works without the rest', 'No typo in line one'],
   thread: ['Post #1 works alone', 'Every post earns the next one', 'Last post has a clear ask'],
-  article: ['Headline promises one clear thing', 'First paragraph gets to the point', 'I cut at least one paragraph', 'Links checked'],
+  article: ['Headline promises one clear thing', 'First paragraph gets to the point', 'I cut at least one paragraph', 'Every figure checked against its source', 'Links checked'],
   video: ['First 30 seconds scripted word-for-word', 'Title + thumbnail make sense together at phone size', 'I know the one moment people will rewatch', 'Captions / chapters planned'],
   short: ['Hook lands in the first second', 'Captions on, safe zones clear', 'It loops or ends on the payoff'],
   carousel: ['Cover readable at thumbnail size', 'Every slide has one idea', 'Last slide tells them what to do'],
