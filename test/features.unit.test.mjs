@@ -342,7 +342,7 @@ test("editor's dares: an A or S draft gets a harder, checkable ask that pays onc
 
 test('ranking A in a Sprint opens the Gauntlet before level 8', async () => {
   const { sprintRank, isUnlocked } = await import('../server/engine/index.js');
-  assert.equal(sprintRank(545), 'SS'); assert.equal(sprintRank(510), 'S+'); assert.equal(sprintRank(475), 'S'); assert.equal(sprintRank(424), 'B');
+  assert.equal(sprintRank(525), 'SS'); assert.equal(sprintRank(490), 'S+'); assert.equal(sprintRank(455), 'S'); assert.equal(sprintRank(404), 'B');
   const g = game(); g.S.unlocked.sprint = 1;
   assert.equal(isUnlocked(g.S, 'gauntlet'), false);
   const rounds = ['number_list', 'story', 'question', 'how_to', 'result_first'].map((type, i) => ({ title: `Real prompt number ${i + 1} about bread`, source: 'YouTube', type }));

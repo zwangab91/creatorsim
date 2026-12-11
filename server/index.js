@@ -300,7 +300,7 @@ const routes = {
     else if (a.type === 'rival.add') extra = await linkAccount(S, { ...a, rival: true }, events);
     else if (a.type === 'sync') extra = { report: await syncAll(S, events) };
     else if (a.type === 'sprint.start') extra = await sprintStart(S, a, events);
-    else if (['gut.result', 'rival.update', 'scout.suggest', 'xray.result'].includes(a.type)) throw uerr('Not allowed from the client.');
+    else if (['gut.result', 'rival.update', 'scout.suggest', 'xray.result', 'bench.result'].includes(a.type)) throw uerr('Not allowed from the client.');
     else { const out = run(S, a); events.push(...out.events); extra = { result: out.result }; }
     if (a.type === 'onboard' || a.type === 'profile.update') { gutQueues.delete(S.id); prewarm(S); }   // a new niche means new real data
     return pack(S, events, extra);
@@ -313,6 +313,15 @@ const routes = {
     if (!r.ok) return { ok: false, error: r.error };
     const out = run(S, { type: 'scout.suggest' });
     return pack(S, out.events, { suggestions: r.suggestions, q: term });
+  },
+  'GET /api/world/bench': async (q) => {
+    const S = getPlayer(q.pid); const p = S.pieces.find((x) => x.id === q.id); if (!p) throw uerr('Open a piece first.');
+    const hook = String(p.hook || '').trim(); if ([...hook].length < 6) throw uerr('Grade a hook first, then see what it stands next to.');
+    const r = await world.getBench({ hook, topic: p.topic, niche: S.profile.niche, lang: langOf(S), mains: S.profile.mains });
+    if (!r.ok) return { ok: false, error: r.error };
+    const items = r.items.filter((i) => !grim(i.title)).map((i) => ({ ...i, labRead: classifyHook(i.title) }));
+    const out = run(S, { type: 'bench.result', id: p.id, n: items.length });
+    return pack(S, out.events, { items, words: r.words, hook });
   },
   'GET /api/world/post': async (q) => {
     getPlayer(q.pid); const url = String(q.url || '').trim(); if (!/^https?:\/\//.test(url)) throw uerr('Paste a full link.');

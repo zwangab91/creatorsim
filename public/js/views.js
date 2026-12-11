@@ -238,6 +238,22 @@ function gradeLine(score) {
   const g = G.meta.grades || []; const up = [...g].reverse().find(([, n]) => score < n);
   return `<div class="dim small">${g.map(([k, n]) => `${k} ${n}+`).join(' · ')}${up ? ` — <b>${up[1] - score} point${up[1] - score === 1 ? '' : 's'} to ${up[0]}</b>` : ' — top grade'}</div>`;
 }
+// The player's hook next to real posts on the same subject, with the numbers those really earned.
+function benchBlock(p) {
+  const b = G.ui.studio.bench; const mine = b && b.pid === p.id ? b : null; const T = G.meta.hookTypes;
+  if (!mine) return `<div class="bench" aria-label="Real posts on this topic"><div class="bar">${btn('See real posts on this topic', 'bench', `data-id="${p.id}"`, 'small')}<span class="dim small">Your line next to ones that are already out there, with their real numbers.</span></div></div>`;
+  if (mine.loading) return '<div class="bench" aria-label="Real posts on this topic"><div class="loading">Searching the real web for this topic…</div></div>';
+  if (mine.error) return `<div class="bench" aria-label="Real posts on this topic"><div class="note bad">${esc(mine.error)}</div><div class="bar">${btn('Try again', 'bench', `data-id="${p.id}"`, 'small')}</div></div>`;
+  const stale = mine.hook !== p.hook; const on = mine.words?.length ? ` · searched on ${mine.words.map((w) => `“${esc(w)}”`).join(', ')}` : '';
+  if (!mine.items.length) return `<div class="bench" aria-label="Real posts on this topic"><div class="eyebrow">Real posts on this topic${on}</div><p class="dim small">Nothing on the public sources shares these words. That is either an open lane or words nobody searches for: try the plainest name for the subject in your topic line.</p><div class="bar">${btn('Search again', 'bench', `data-id="${p.id}"`, 'small')}</div></div>`;
+  const moves = mine.items.map((i) => i.labRead).filter(Boolean); const top = Object.entries(moves.reduce((m, k) => ((m[k] = (m[k] || 0) + 1), m), {})).sort((a, b) => b[1] - a[1])[0];
+  const myType = p.hooks.find((h) => h.text === p.hook)?.type;
+  const read = top && top[1] >= 2 ? `${top[1]} of these ${mine.items.length} open as <b>${esc(T[top[0]] || top[0])}</b>${myType ? `; yours reads as <b>${esc(T[myType] || myType)}</b>${myType === top[0] ? ', the same door, so the difference has to be in the specifics' : ', a different door into the same room'}` : ''}.` : `No two of these open the same way${myType ? `; yours reads as <b>${esc(T[myType] || myType)}</b>` : ''}.`;
+  return `<div class="bench" aria-label="Real posts on this topic"><div class="eyebrow">Real posts on this topic${on}</div>
+    ${mine.items.map((i) => `<div class="bench-row" data-card>${chip(i.sourceLabel, 'src')} <b>${esc(clip(i.title, 140))}</b> <span class="dim small">${i.metricValue != null ? `${compact(i.metricValue)} ${esc(i.metricLabel || '')}` : ''}${agoDays(i) ? ` · ${esc(agoDays(i))}` : ''}${i.labRead && T[i.labRead] ? ` · reads as ${esc(T[i.labRead])}` : ''}${G.S.profile.lang !== 'zh' && i.match?.length ? ` · shares ${i.match.map((w) => `“${esc(w)}”`).join(', ')}` : ''}</span> ${i.url ? `<a class="linkbtn" href="${esc(i.url)}" target="_blank" rel="noopener">Open ↗</a>` : ''}</div>`).join('')}
+    <p class="dim small">${read} These numbers are theirs, earned with their audience on their day. Read them for what they put first, not as a target.</p>
+    <div class="bar">${btn(stale ? 'Search again for the new hook' : 'Search again', 'bench', `data-id="${p.id}"`, 'small')}</div></div>`;
+}
 function resultPanel(r, title, extra = '') {
   if (!r) return '';
   const why = r.why || {}; const cls = (v) => 'dim-' + (v >= 80 ? 'hi' : v >= 60 ? 'mid' : 'lo');
@@ -291,6 +307,7 @@ function hookPanel(p, spec) {
     <label>Your hook<textarea name="text" rows="3" data-keep="hook:${p.id}" data-count="c" maxlength="320" placeholder="${['article'].includes(p.kind) ? 'Write the headline a reader would open…' : p.kind === 'video' ? 'Write the title someone would click…' : 'Write the line that stops the scroll…'}">${esc(text)}</textarea></label>
     <div class="bar"><span class="count" data-count-for="hook:${p.id}" data-pb="skip"></span>${btn('Score hook', 'scoreHook', `data-id="${p.id}"`, 'primary')}${p.hooks.length ? btn(p.draftDone ? 'Back to draft →' : 'Lock it in → Draft', 'stage', 'data-stage="draft"', '') : ''}</div>
     ${last ? resultPanel(last, `Latest hook · ${G.meta.hookTypes[last.type] || last.type}`, onF) : ''}
+    ${last ? benchBlock(p) : ''}
     ${p.hooks.length ? `<div class="variants" aria-label="Your scored hooks"><div class="eyebrow">Your attempts (${p.hooks.length}) — best one is used unless you pick another</div>${p.hooks.map((h, i) => `<div class="variant ${p.hook === h.text ? 'on' : ''}" data-card>${gradeBadge(h.grade)}<span class="variant-text">${esc(h.text)}</span><span class="dim small">${h.score}</span>${p.hook === h.text ? chip('in use', 'ok') : btn('Use this one', 'pickHook', `data-id="${p.id}" data-idx="${i}"`, 'small')}</div>`).reverse().join('')}</div>` : ''}
   </section>`;
 }

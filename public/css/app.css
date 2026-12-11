@@ -233,3 +233,5 @@ table.board { width: 100%; border-collapse: collapse; font-size: 13.5px; margin:
 .xray-outline td:first-child { max-width: 340px; }
 .xray-bar { display: inline-block; width: 140px; height: 8px; background: rgba(255, 255, 255, 0.08); border-radius: 4px; vertical-align: middle; overflow: hidden; }
 .xray-bar i { display: block; height: 100%; background: var(--accent, #ffd23f); }
+
+.bench { margin-top: 12px; background: var(--surface2); border-radius: var(--radius); padding: 12px 14px; } .bench-row { padding: 7px 0; border-bottom: 1px dashed var(--line); line-height: 1.45; } .bench-row:last-of-type { border-bottom: 0; }

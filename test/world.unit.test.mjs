@@ -411,3 +411,22 @@ test('skeletonOf reads the structure of an essay: sections, paragraph sizes, fir
   assert.ok(k.words > 250 && k.longestPara >= 120 && k.medianPara > 0);
   assert.equal(world.skeletonOf('<div>no paragraphs</div>'), null);
 });
+
+test('bench: search terms come from the topic first, acronyms keep their capitals, one generic shared word is not a match', async () => {
+  const { benchTerms, benchMatch, benchWords } = await import('../server/world/trends.js');
+  const terms = benchTerms('A brain scan can find amyloid years before symptoms. Here is what it cannot tell you', 'what an amyloid PET scan can and cannot tell you');
+  const words = terms.map((t) => t.k);
+  assert.equal(words[0], 'pet'); assert.ok(words.includes('amyloid')); assert.ok(!words.includes('cannot') && !words.includes('what'));
+  assert.ok(terms.find((t) => t.k === 'pet').acro, 'PET is an acronym');
+  const m = (title) => benchMatch(terms, title).map((t) => t.k);
+  assert.deepEqual(m('FindMyCat – Open-Source Pet Tracker'), [], 'PET is not "pet"');
+  assert.deepEqual(m('Tau PET imaging beats amyloid-based approach'), ['pet', 'amyloid']);
+  // short words match whole, long ones on their stem, and one root is one term
+  const t2 = benchTerms('How I cut my LLM bill from $310 to $90 a month', 'llm costs');
+  const m2 = (title) => benchMatch(t2, title).map((t) => t.k);
+  assert.deepEqual(m2('Today a company sold $81 billion in shares'), []);
+  assert.ok(m2('New LLM optimization technique slashes memory costs').includes('llm'));
+  const w3 = benchWords('The 50/30/20 budget is broken for renters', 'budgeting on rent');
+  assert.equal(w3.filter((w) => w.startsWith('budget')).length, 1, JSON.stringify(w3));
+  assert.deepEqual(benchWords('I did it and you can too', ''), []);
+});

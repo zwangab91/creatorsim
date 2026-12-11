@@ -1142,6 +1142,15 @@ A['engage.log'] = (S, E, ctx, a) => {
   if (capOk(S, ctx, 'engage', 12)) grantXp(S, E, ctx, 15, 'Genuine comment logged', { skill: 'community' });
   feed(S, ctx, '💬', 'Left a genuine comment on a real post');
 };
+// ---------- bench: the player's hook next to real posts on the same subject (the server fetches them) ----------
+A['bench.result'] = (S, E, ctx, a) => {
+  const p = S.pieces.find((x) => x.id === a.id); if (!p) return;
+  bump(S, 'bench_looks');
+  if (!(a.n > 0) || p.benched) return;   // paid once per piece, and only when there was something real to read
+  p.benched = ctx.now; bump(S, 'benches');
+  if (capOk(S, ctx, 'bench', 4)) grantXp(S, E, ctx, 8, 'Read real posts on your topic', { skill: 'analytics' });
+};
+
 // ---------- reply drill: a useful reply under a bigger account's post is how a small one gets seen ----------
 const REPLY_XP = [0, 6, 12, 18, 24];   // by grade rank D..S
 A['reply.submit'] = (S, E, ctx, a) => {
@@ -1316,7 +1325,7 @@ const HL_TIP_CLASH = { noI: /\b(first person|say “?I”?|your own (story|resul
 // Call Your Shot: what a stake returns when the run lands on or above the called rank.
 export const CALLS = { A: 1.6, S: 2.5, 'S+': 4, SS: 8 };
 export const CALL_MAX = 300;
-export const SPRINT = { rounds: 5, limitMs: 90000, graceMs: 4000, ranks: [['SS', 545], ['S+', 510], ['S', 475], ['A', 425], ['B', 360], ['C', 300]], gauntlet: { rounds: 10, limitMs: 60000, mult: 2 } };
+export const SPRINT = { rounds: 5, limitMs: 90000, graceMs: 4000, ranks: [['SS', 525], ['S+', 490], ['S', 455], ['A', 405], ['B', 340], ['C', 280]], gauntlet: { rounds: 10, limitMs: 60000, mult: 2 } };
 const SPRINT_ORDER = ['D', 'C', 'B', 'A', 'S', 'S+', 'SS'];
 const sprintIdx = (r) => SPRINT_ORDER.indexOf(r);
 const SPRINT_BONUS = { SS: { xp: 140, coins: 90 }, 'S+': { xp: 105, coins: 60 }, S: { xp: 80, coins: 40 }, A: { xp: 60, coins: 25 }, B: { xp: 45, coins: 15 }, C: { xp: 30, coins: 8 }, D: { xp: 15, coins: 3 } };
@@ -1376,7 +1385,7 @@ A['sprint.submit'] = (S, E, ctx, a) => {
   const blank = text.length < 4;
   const sc = blank ? { score: 0, dims: {}, tips: ['Blank at the buzzer. A bad hook always outscores no hook — write anything.'], type: null }
     // a timed riff on somebody else's title: any figure typed here is invented, so the grader counts it at half
-    : scoreHook(text, { platform: main, kind: PLATFORMS[main].kinds[0], worn: S.stock || {}, drill: { source: r.title } });
+    : scoreHook(text, { platform: main, kind: PLATFORMS[main].kinds[0], worn: S.stock || {}, drill: { source: r.title }, seenTips: run.rounds.slice(0, run.idx).flatMap((x) => x.tips || []) });
   for (const k of sc.stock || []) (S.stock ||= {})[k] = (S.stock[k] || 0) + 1;
   const norm = text.toLowerCase().replace(/\s+/g, ' ');
   const dup = !blank && (sp.recent || []).includes(norm);

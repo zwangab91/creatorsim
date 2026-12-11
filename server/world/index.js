@@ -12,11 +12,11 @@ import { bskyPost, bskyProfile, bskyRecentPosts } from './bluesky.js';
 import { biliPost, biliProfile, biliRecentPosts } from './bilibili.js';
 import { xPost, tiktokPost, closedPost, closedProfile, closedRecent, timeFromId } from './oembed.js';
 import { substackPost, substackProfile, substackRecentPosts, mediumPost, mediumProfile, mediumRecentPosts, substackSkeleton, skeletonOf } from './articles.js';
-import { getTrends, getHits, getGutPairs, suggest, NICHES, NICHE_CHANNELS } from './trends.js';
+import { getTrends, getHits, getGutPairs, getBench, suggest, NICHES, NICHE_CHANNELS } from './trends.js';
 import { isGrim, grimWhy, isJunkTitle, capPerAuthor } from './safety.js';
 
 export { parseUrl, normalizeHandle, sameHandle, profileUrl, parseCount, timeFromId, PLATFORM_IDS };
-export { getTrends, getHits, getGutPairs, suggest, NICHES, NICHE_CHANNELS };
+export { getTrends, getHits, getGutPairs, getBench, suggest, NICHES, NICHE_CHANNELS };
 export { isGrim, grimWhy, isJunkTitle, capPerAuthor };
 
 /** What can really be read without the player's login. Keep this honest — the UI promises only what is true here. */

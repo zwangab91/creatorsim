@@ -1043,3 +1043,106 @@ export async function suggest({ q, platform = 'youtube', lang = 'en' } = {}) {
     return fail(`Suggestions are unavailable right now (${e?.message || e}).`);
   }
 }
+
+// ---------------- bench: real posts on the same topic as the player's own line ----------------
+
+const BENCH_STOP = new Set(('the a an and or but so of to in on at for with from by is are was were be been it its this that these those i you he she we they my your our their me us them as if not no yes do does did have has had just very really about into over out up down than then there here what which who when where why how all any some more most much many one two three four five can could will would should may might also too only own same such every never always still ever thing things stuff people way ways time times year years day days week weeks month months hour hours minute minutes make made makes making get gets got getting know knew need needs want wants like new old best worst good bad better worse first last next nobody everyone something nothing anything tell tells told says said say stop start started here\'s what\'s don\'t didn\'t doesn\'t can\'t won\'t isn\'t i\'m i\'ve it\'s that\'s wrong right real really actually finally learned tried took take turned went work works worked using used use cannot tell mean means meant live lives longer shorter before after until while because without within across between against each both either neither whose onto upon aren\'t wasn\'t found find finds think thought show shows showed keep keeps kept give gives gave goes going come comes came look looks looked').split(' '));
+// Words that are about the kind of post, not its subject: fine as a second match, never enough alone.
+const BENCH_GENERIC = new Set('study studies research guide guides tips lesson lessons mistake mistakes reason reasons rule rules result results test tests review reviews story stories truth myth myths fact facts problem problems question questions answer answers idea ideas plan plans system systems method methods tool tools trick tricks habit habits beginner beginners cost costs price prices money bill bills number numbers data report reports case cases change changes point points part parts kind level life world home job jobs side scan scans users readers symptoms broken'.split(' '));
+const reEsc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const benchRe = (t) => {
+  if (t.acro) return new RegExp(`(?<![\\p{L}\\p{N}])${reEsc(t.w)}s?(?![\\p{L}\\p{N}])`, 'u');   // an acronym keeps its capitals: PET is not "pet"
+  const w = t.k;
+  if (w.length >= 7) return new RegExp(`(?<![\\p{L}\\p{N}])${reEsc(w.slice(0, 6))}`, 'iu');   // long words match on their stem
+  const base = w.length > 4 ? w.replace(/ies$/, 'y').replace(/(?<=[^s])s$/, '') : w;   // short ones as whole words: "bill" is not "billion"
+  return new RegExp(`(?<![\\p{L}\\p{N}])${reEsc(base)}(?:s|es|ed|ing|['’]s)?(?![\\p{L}\\p{N}])`, 'iu');
+};
+
+/** The terms worth searching on: names and acronyms first, then the longer plain words. `topic` words outrank `hook` words. */
+export function benchTerms(hook, topic = '', max = 6) {
+  const seen = new Map();
+  const take = (text, bonus) => {
+    const raw = String(text || '').match(/[A-Za-z][A-Za-z0-9+#.-]*[A-Za-z0-9+#]/g) || [];
+    raw.forEach((w, i) => {
+      const k = w.toLowerCase().replace(/['’]s$/, ''); if (k.length < 3 || BENCH_STOP.has(k) || /^\d+$/.test(k)) return;
+      const acro = /^[A-Z]{2,}[0-9]*s?$/.test(w); const name = acro || /[0-9]/.test(w) || (i > 0 && /^[A-Z]/.test(w));
+      const generic = BENCH_GENERIC.has(k);
+      const score = bonus + (name ? 6 : 0) + Math.min(k.length, 10) - (generic ? 8 : 0);
+      const root = k.length >= 7 ? k.slice(0, 6) : k.replace(/(ies|es|s|ing|ed|ers?)$/, '');   // "budget" and "budgeting" are one word to search on
+      const old = seen.get(root);
+      if (!old || old.score < score) seen.set(root, { k: old && old.k.length <= k.length ? old.k : k, w: acro ? w.replace(/s$/, '') : w, acro: acro || (old?.acro ?? false), generic, score });
+    });
+  };
+  take(topic, 4); take(hook, 0);
+  return [...seen.values()].sort((a, b) => b.score - a.score).slice(0, max);
+}
+export const benchWords = (hook, topic, max) => benchTerms(hook, topic, max).map((t) => t.k);
+const cjkGrams = (t) => { const z = String(t || '').match(/[㐀-鿿]/g) || []; const out = new Set(); for (let i = 0; i < z.length - 1; i++) out.add(z[i] + z[i + 1]); return out; };
+
+/** Which of `terms` a title really contains (whole word or its stem). */
+export function benchMatch(terms, title) {
+  const t = String(title || '');
+  return terms.filter((x) => benchRe(x).test(t));
+}
+
+function searchHN(q) {
+  return cached(`hn:bench:${q}`, TTL.feed, async () => {
+    const res = await getJson(`https://hn.algolia.com/api/v1/search?tags=story&query=${encodeURIComponent(q)}&restrictSearchableAttributes=title&numericFilters=${encodeURIComponent('points>40')}&hitsPerPage=30`, { ttl: 0 });
+    if (!res.ok || !Array.isArray(res.data?.hits)) return [];
+    return res.data.hits.filter((h) => h.title && h.objectID).map((h) => ({ title: h.title, url: `https://news.ycombinator.com/item?id=${h.objectID}`, blurb: hostOf(h.url), author: h.author, value: h.points, ts: toIso(h.created_at_i) }));
+  });
+}
+
+/**
+ * Real posts on the same subject as a line the player just wrote, with the numbers they really earned.
+ * First the niche's own pools (already fetched for Scout and Teardown), then a live title search for the two strongest words.
+ */
+export async function getBench({ hook = '', topic = '', niche = 'general', lang = 'en', mains, limit = 5 } = {}) {
+  try {
+    const zh = langOf(lang) === 'zh';
+    const terms = zh ? [] : benchTerms(hook, topic); const words = terms.map((t) => t.k);
+    const strong = new Set(terms.filter((t) => !t.generic).slice(0, 2).map((t) => t.k));
+    const grams = zh ? cjkGrams(`${topic} ${hook}`) : null;
+    if (!zh && !words.length) return { ok: true, items: [], words: [] };
+    const scoreOf = (title) => (zh ? [...cjkGrams(title)].filter((g) => grams.has(g)) : benchMatch(terms, title).map((t) => t.k));
+    const pools = await Promise.all([
+      getHits({ niche, lang, limit: 60, mains, budgetMs: 2500 }).catch(() => null),
+      getTrends({ niche, lang, limit: 40, mains, budgetMs: 2500 }).catch(() => null),
+    ]);
+    const local = pools.flatMap((r) => (r && r.ok ? r.items : [])).filter((it) => it.kind !== 'topic' && it.url && it.metricValue != null);
+    let live = [];
+    if (zh) {
+      const key = cleanText(topic || hook, 14);
+      const res = key ? await biliSearch(key).catch(() => null) : null;
+      if (res?.ok) live = res.videos.filter((v) => v.stats?.views != null).map((v) => mk('bilibili', 'video', { title: v.title, url: v.url, author: v.author, metricLabel: '播放', metricValue: v.stats.views, ts: v.publishedAt, lang: 'zh' }));
+    } else {
+      // titles with two of the words first (that is the same subject), then each word alone
+      const top = terms.slice(0, 4).map((t) => (t.acro ? t.w : t.k)); const qs = top.slice(0, 2);
+      for (let i = 0; i < top.length; i++) for (let j = i + 1; j < top.length; j++) qs.push(`${top[i]} ${top[j]}`);
+      const found = await Promise.all(qs.map((w) => searchHN(w).catch(() => [])));
+      live = found.flat().map((h) => mk('hackernews', 'article', { title: h.title, blurb: h.blurb, url: h.url, author: h.author, metricLabel: 'points', metricValue: h.value, ts: h.ts }));
+    }
+    const seen = new Set(); const ranked = [];
+    for (const it of [...local, ...live]) {
+      if (!it.title || seen.has(it.url) || isGrim(it.title) || isPolitical(it.title) || isJunkTitle(it.title)) continue;
+      const match = scoreOf(it.title);
+      // one shared word is only a match when it is one of the two the line is really about
+      if (zh ? match.length < 2 : !(match.length >= 2 || (match.length === 1 && strong.has(match[0])))) continue;
+      // the words the line is most about weigh most: sharing its first two beats sharing its fourth and fifth
+      const weight = zh ? match.length : match.reduce((n, w) => n + (words.length - words.indexOf(w)), 0);
+      seen.add(it.url); ranked.push({ ...it, match: match.slice(0, 4), _m: match.length, _w: weight });
+    }
+    // more shared words first; among equals the one that travelled further within its own source
+    ranked.sort((a, b) => (b._m >= 2) - (a._m >= 2) || b._w - a._w || (b.metricValue || 0) - (a.metricValue || 0));
+    const out = []; const perSource = new Map();
+    const close = ranked.filter((x) => x._m >= 2).length; let loose = 0;
+    for (const it of ranked) {
+      const n = perSource.get(it.source) || 0; if (n >= 3 && close < limit) continue;
+      if (it._m < 2 && ++loose > (close ? 2 : 4)) continue;   // one shared word is a neighbour, not the same subject: keep those few
+      perSource.set(it.source, n + 1); const { _m, _w, group, ...rest } = it; out.push(rest); if (out.length >= limit) break;
+    }
+    return { ok: true, items: out, words: zh ? [] : words.slice(0, 4) };
+  } catch (e) {
+    return fail(`Real posts are unavailable right now (${e?.message || e}).`);
+  }
+}

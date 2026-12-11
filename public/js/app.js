@@ -386,6 +386,12 @@ const H = {
     if (ui.partial && (ui.tries = (ui.tries || 0) + 1) <= 3) setTimeout(() => { if (G.route === 'scout' && !ui.loading && ui.angleFor == null && ui.replyFor == null) H.scoutLoad(); }, 4500);
   },
   scoutMore: () => { G.ui.scout.more = true; render(); },
+  bench: async (el) => {
+    const ui = G.ui.studio; const id = el.dataset.id; ui.bench = { pid: id, loading: true }; render();
+    try { const d = await api(`/api/world/bench?pid=${G.pid}&id=${encodeURIComponent(id)}`); if (d.ok === false) ui.bench = { pid: id, error: d.error || 'Could not reach the real web just now.' }; else { ui.bench = { pid: id, items: d.items || [], words: d.words || [], hook: d.hook }; setState(d); if (d.events) handleEvents(d.events); } }
+    catch (e) { ui.bench = { pid: id, error: e.message }; }
+    render();
+  },
   replyOpen: (el) => { const ui = G.ui.scout; ui.replyFor = ui.replyFor === el.dataset.id ? null : el.dataset.id; ui.angleFor = null; render(); },
   replyScore: async (el) => { const ui = G.ui.scout; const t = ui.items.find((x) => x.id === el.dataset.id); const f = form(el, 'reply'); const d = await act({ type: 'reply.submit', post: { title: t.title, url: t.url, source: t.sourceLabel, author: t.author, blurb: t.blurb }, text: f.text }, { noRender: true }); if (d?.result?.reply) (ui.replyRes ||= {})[t.id] = { ...d.result.reply, id: d.result.id }; render(); },
   replyPosted: async (el) => { const d = await act({ type: 'reply.posted', id: el.dataset.rid }); if (d) render(); },
