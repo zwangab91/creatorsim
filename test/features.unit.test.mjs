@@ -638,3 +638,22 @@ test('nightly loops: the Sprint circuit pays each heat once, the ghost is the be
   h.run({ type: 'gut.result', correct: false, source: 'youtube', soft: null });
   assert.equal(h.S.gut.streak, 0, 'a miss the wording could have told you breaks it'); assert.equal(h.S.gut.ladder.ok, 3, 'the ladder keeps its rungs');
 });
+
+test('card sets: three formulas of one move pay a trio once, every formula of that move pays the full set once', async () => {
+  const { setProgress, SET_REWARDS } = await import('../server/engine/index.js');
+  const { HOOK_CARDS } = await import('../server/content/index.js');
+  const g = game({ level: 5 }); const type = 'curiosity';
+  const mine = HOOK_CARDS.filter((c) => c.type === type && (c.lang || 'en') !== 'zh');
+  for (const c of mine) delete g.S.cards[c.id];
+  g.S.sets = {}; g.S.counters.set_trios = 0; g.S.counters.sets_full = 0;
+  assert.deepEqual(setProgress(g.S, type), { type, have: 0, total: mine.length, stage: 0 });
+  let coins = g.S.coins; const packs = g.S.packs;
+  g.run({ type: 'card.grant', id: mine[0].id }); g.run({ type: 'card.grant', id: mine[1].id });
+  assert.equal(g.S.counters.set_trios, 0);
+  const third = g.run({ type: 'card.grant', id: mine[2].id });
+  assert.equal(g.S.counters.set_trios, 1); assert.ok(g.S.coins >= coins + SET_REWARDS.trio.coins); assert.ok(third.events.some((e) => e.type === 'loot' && /Trio/.test(e.reason)));
+  coins = g.S.coins; g.run({ type: 'card.grant', id: mine[2].id });
+  assert.equal(g.S.counters.set_trios, 1, 'a duplicate does not pay the trio again');
+  for (const c of mine.slice(3)) g.run({ type: 'card.grant', id: c.id });
+  assert.equal(g.S.counters.sets_full, 1); assert.equal(g.S.packs, packs + SET_REWARDS.full.packs); assert.equal(setProgress(g.S, type).stage, 2);
+});

@@ -294,6 +294,8 @@ export const ACHIEVEMENTS = [
   ...tier('rungs', 'Ladder Climber', 'gut_rungs', [3, 15, 60], 'Reach {n} rung(s) on the nightly Gut Check ladder'),
   ...tier('surfer', 'Trend Surfer', 'trend_ideas', [1, 10, 50], 'Save {n} trend angle(s)'),
   ...tier('ideas', 'Idea Machine', 'ideas', [10, 50, 200], 'Capture {n} ideas'),
+  ...tier('sets', 'Matched Set', 'set_trios', [1, 5, 10], 'Collect three formulas of the same move, {n} time(s)'),
+  ...tier('fullsets', 'Full House', 'sets_full', [1, 3, 10], 'Complete {n} full set(s) of hook formulas'),
   ...tier('collector', 'Collector', 'cards_unique', [10, 40, 90, 140], 'Collect {n} different cards'),
   ...tier('packrat', 'Pack Rat', 'packs_opened', [5, 25, 100], 'Open {n} packs'),
   ...tier('streak', 'On Fire', 'streak_best', [3, 7, 30, 100, 365], 'Reach a {n}-day creation streak', [30, 80, 300, 1000, 5000]),

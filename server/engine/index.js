@@ -420,7 +420,19 @@ function addCard(S, E, ctx, card, silent) {
   let dust = 0;
   if (isNew) { S.newCards.push(card.id); } else { dust = RARITY[card.rarity]?.dust || 5; S.coins += dust; bump(S, 'coins_earned', dust); }
   if (!silent) E.push({ type: 'card', id: card.id, name: card.name, rarity: card.rarity, deck: card.deck, isNew, dust });
+  if (isNew && card.deck === 'hook') checkSet(S, E, ctx, card.type);
   return { id: card.id, name: card.name, rarity: card.rarity, deck: card.deck, isNew, dust };
+}
+// Sets: the hook formulas of one move. Three of them is a trio, all of them a full set; each pays once.
+export const SET_REWARDS = { trio: { coins: 40 }, full: { coins: 100, packs: 1 } };
+export function setProgress(S, type) {
+  const cards = HOOK_CARDS.filter((c) => c.type === type && cardFit(S, c) > 0);
+  return { type, have: cards.filter((c) => S.cards[c.id]).length, total: cards.length, stage: (S.sets || {})[type] || 0 };
+}
+function checkSet(S, E, ctx, type) {
+  const p = setProgress(S, type); const sets = (S.sets ||= {}); const name = HOOK_TYPES[type] || type;
+  if (p.stage < 1 && p.have >= Math.min(3, p.total)) { sets[type] = 1; bump(S, 'set_trios'); giveLoot(S, E, ctx, SET_REWARDS.trio, `Trio: three ${name} formulas`); }
+  if ((sets[type] || 0) < 2 && p.total > 3 && p.have >= p.total) { sets[type] = 2; bump(S, 'sets_full'); giveLoot(S, E, ctx, SET_REWARDS.full, `Full set: every ${name} formula`); feed(S, ctx, '▚', `Completed the ${name} set`); }
 }
 
 // ---------- pieces ----------
@@ -1239,6 +1251,8 @@ A['series.unplan'] = (S, E, ctx, a) => { const sr = (S.series || []).find((x) =>
 A['series.del'] = (S, E, ctx, a) => { S.series = (S.series || []).filter((x) => x.id !== a.id); for (const p of S.pieces) if (p.seriesId === a.id) p.seriesId = null; };
 
 // ---------- loot / shop ----------
+// server-only (dev grant and tests): put one named card in the binder the way a pack would
+A['card.grant'] = (S, E, ctx, a) => { const c = CARD_BY_ID[a.id]; if (!c) throw err('No such card.'); return addCard(S, E, ctx, c, true); };
 A['pack.open'] = (S, E, ctx, a) => {
   const rare = a.rare ? S.rarePacks > 0 : S.packs <= 0 && S.rarePacks > 0;
   if (rare) { if (S.rarePacks <= 0) throw err('No rare packs to open.'); S.rarePacks--; } else { if (S.packs <= 0) throw err('No packs to open. Quests, level-ups and ships drop them.'); S.packs--; }
