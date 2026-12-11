@@ -298,10 +298,12 @@ function intelFor(p, n = 2) {
 }
 
 function notesBlock(ds) {
-  if (!ds) return ''; const notes = ds.notes || [];
-  if (!Array.isArray(ds.notes)) return '';
-  if (!notes.length) return ds.complete ? `<div class="notes clean" aria-label="Editor's notes"><div class="eyebrow">Editor's notes</div><div class="dim small">${ds.score >= 91 ? 'Nothing flagged. Clean draft.' : 'No single line to fix. What is left is about the draft as a whole — see below.'}</div></div>` : '';
-  return `<div class="notes" aria-label="Editor's notes"><div class="eyebrow">Editor's notes (${notes.length}) — fix one, score again, +7 XP for each note you clear</div>${notes.map((n) => `<div class="note-row sev-${esc(n.severity || 'mid')}" data-card>${n.quote ? `<div class="note-quote">“${esc(clip(n.quote, 160))}”</div>` : ''}<div class="note-text">${esc(n.note || '')}</div>${n.fix ? `<div class="dim small">Try: ${esc(n.fix)}</div>` : ''}</div>`).join('')}</div>`;
+  if (!ds || !Array.isArray(ds.notes)) return '';
+  const fixes = ds.notes.filter((n) => !n.positive); const keeps = ds.notes.filter((n) => n.positive);
+  const row = (n) => `<div class="note-row sev-${n.positive ? 'good' : esc(n.severity || 'mid')}" data-card>${n.quote ? `<div class="note-quote">“${esc(clip(n.quote, 160))}”</div>` : ''}<div class="note-text">${n.positive ? '✓ ' : ''}${esc(n.note || '')}</div>${n.fix ? `<div class="dim small">${n.positive ? '' : 'Try: '}${esc(n.fix)}</div>` : ''}</div>`;
+  if (!fixes.length && !keeps.length) return ds.complete ? `<div class="notes clean" aria-label="Editor's notes"><div class="eyebrow">Editor's notes</div><div class="dim small">${ds.score >= 91 ? 'Nothing flagged. Clean draft.' : 'No single line to fix. What is left is about the draft as a whole — see below.'}</div></div>` : '';
+  const head = fixes.length ? `Editor's notes (${fixes.length}) — fix one, score again, +7 XP for each note you clear` : `Editor's notes — nothing left to fix line by line`;
+  return `<div class="notes" aria-label="Editor's notes"><div class="eyebrow">${head}</div>${fixes.map(row).join('')}${keeps.map(row).join('')}</div>`;
 }
 
 function draftPanel(p, spec) {
@@ -378,6 +380,7 @@ function shipPanel(p) {
   return `<section class="panel stagepanel shipit" aria-label="Ship" data-form="ship">
     <h2>${p.status === 'banked' ? 'In the Vault — ship it when you\'re ready' : 'Ship it'}</h2>
     <div class="scoreline">${gradeBadge(p.craft?.grade, 'xl')}<div><div class="eyebrow">Craft score</div><div class="score">${p.craft?.score ?? '–'}<small>/100</small></div></div></div>
+    ${p.craft?.capped ? `<div class="dim small">Held back by the hook (${p.hookScore?.grade} ${p.hookScore?.score}): the rest of the piece scores ${p.craft.uncapped}, but nobody reads a strong draft behind a weak first line. Reopen the Hook stage to lift the cap.</div>` : ''}
     ${p.todo?.length ? `<div class="note">Still open from pre-flight: ${p.todo.map(esc).join(' · ')}</div>` : ''}
     ${needsMaking ? productionBoard(p) : ''}
     <ol class="shipsteps">
@@ -537,8 +540,9 @@ export function gut() {
       <div class="why" aria-label="Why did the winner win?"><div class="eyebrow">Why do you think the winner won? (logs a theory, +2 XP)</div>${m.whyTags.map((t) => `<button type="button" class="chipbtn ${ui.why === t ? 'on' : ''}" data-act="gutWhy" data-tag="${esc(t)}" ${ui.why ? 'disabled' : ''}>${esc(t)}</button>`).join('')}</div>
       <div class="bar">${btn('Next round →', 'gutNext', '', 'primary big')}${unlocked('teardown') ? btn('Tear down the winner', 'teardownGut', '', 'small') : ''}</div>`;
   } else {
-    const p = ui.pair; const side = (k) => `<button type="button" class="gut-card pick" data-act="gutPick" data-choice="${k}" aria-label="Pick ${k.toUpperCase()}: ${esc(p[k].text)}"><div class="gut-tag">${k.toUpperCase()}</div><div class="gut-text">${esc(p[k].text)}</div>${p[k].author && !p.context ? `<div class="dim small">${esc(p[k].author)}</div>` : ''}</button>`;
-    body = `<div class="gut-q">Two real posts from <b>${esc(p.sourceLabel)}</b>${p.context ? ` — ${esc(p.context)}` : ''}. Which one got more <b>${esc(p.metricLabel)}</b>?</div><div class="gut-pair">${side('a')}${side('b')}</div>
+    const p = ui.pair; const side = (k) => `<button type="button" class="gut-card pick" data-act="gutPick" data-choice="${k}" aria-label="Pick ${k.toUpperCase()}: ${esc(p[k].text)}"><div class="gut-tag">${k.toUpperCase()}</div><div class="gut-text">${esc(p[k].text)}</div>${(p[k].author && !p.context) || agoDays(p[k]) ? `<div class="dim small">${[p[k].author && !p.context ? esc(p[k].author) : '', agoDays(p[k]) ? `posted ${esc(agoDays(p[k]))}` : ''].filter(Boolean).join(' · ')}</div>` : ''}</button>`;
+    const noun = { video: 'videos', article: 'articles', post: 'posts', topic: 'topics' }[p.kind] || 'posts';
+    body = `<div class="gut-q">Two real ${noun} from <b>${esc(p.sourceLabel)}</b>${p.context ? ` — ${esc(p.context)}` : ''}. Which one got more <b>${esc(p.metricLabel)}</b>?</div><div class="gut-pair">${side('a')}${side('b')}</div>
       <div class="bar" data-form="gutbar">${stakes ? `<label class="inline">Stake <select name="stake" data-keep="gut:stake" aria-label="Coins staked on this call">${[0, 10, 25, 50, 100].map((n) => `<option value="${n}" ${String(keep('gut:stake', '0')) === String(n) ? 'selected' : ''}>${n ? n + '¢' : 'nothing'}</option>`).join('')}</select></label>` : ''}${btn(`Skip — not my world ${free > 0 ? `(${free} free today)` : '(10¢)'}`, 'gutSkip', '', 'ghost small')}<span class="dim small">Real data, pulled live. Your pick is locked the moment you click. A skip never breaks a streak.</span></div>`;
   }
   return `<h1>Gut Check</h1>
@@ -634,7 +638,7 @@ export function scout() {
     const zh = S.profile.lang === 'zh'; const tpl = zh ? ZH_ANGLES : m.angles; const at = ui.angleSeed % Math.max(1, tpl.length - 4);
     const angles = open ? tpl.slice(at, at + 5).map((a) => a.replaceAll('{trend}', zh ? clip(t.title, 28) : `“${clip(t.title, 70)}”`).replaceAll('{niche}', zh ? (S.profile.nicheLabel || '我这个领域') : niche)) : [];
     return `<div class="trend ${open ? 'open' : ''}" data-card>
-      <div class="trend-head">${chip(t.sourceLabel, 'src')} <b>${esc(clip(t.title, 120))}</b>${t.metricValue != null ? ` <span class="dim small">${compact(t.metricValue)} ${esc(t.metricLabel || '')}</span>` : ''}</div>
+      <div class="trend-head">${chip(t.sourceLabel, 'src')} <b>${esc(clip(t.title, 120))}</b>${t.metricValue != null ? ` <span class="dim small">${compact(t.metricValue)} ${esc(t.metricLabel || '')}</span>` : ''}${t.author || agoDays(t) ? ` <span class="dim small">${[t.author ? esc(t.author) : '', agoDays(t) ? esc(agoDays(t)) : ''].filter(Boolean).join(' · ')}</span>` : ''}</div>
       ${t.blurb ? `<div class="dim small">${esc(clip(t.blurb, 160))}</div>` : ''}
       <div class="piece-actions">${t.url ? `<a class="btn ghost small" href="${esc(t.url)}" target="_blank" rel="noopener">Open ↗</a>` : ''}${btn(open ? 'Close' : 'Angle it', 'angle', `data-id="${t.id}"`, 'small' + (open ? '' : ' primary'))}</div>
       ${open ? `<div class="angle" data-form="angle"><div class="eyebrow">Pick a starting angle, then make it yours</div>${angles.map((a) => `<button type="button" class="chipbtn" data-act="angleUse" data-text="${esc(a)}">${esc(clip(a, 120))}</button>`).join('')}
@@ -653,7 +657,10 @@ export function scout() {
     <div class="bar">${btn(ui.loading ? 'Scanning…' : '⟳ Rescan', 'scoutLoad', ui.loading ? 'disabled' : '', 'small')}<span class="dim small">${ui.at ? `Scanned ${ago(ui.at)} · live from the real web, your niche first` : ''}</span></div>
     ${ui.error ? `<div class="note bad">${esc(ui.error)}</div>` : ''}
     ${ui.loading && !ui.items ? '<div class="loading">Scanning the live internet…</div>' : ''}
-    ${(ui.items || []).slice(0, ui.more ? 40 : 14).map(item).join('')}
+    ${(() => { const shown = (ui.items || []).slice(0, ui.more ? 40 : 14); const own = shown.filter((t) => !t.general); const wide = shown.filter((t) => t.general);
+      return `${own.length ? `<div class="eyebrow">In ${esc(nicheName)}</div>${own.map(item).join('')}` : (shown.length ? `<div class="dim small">Nothing niche-specific came back this scan — these are the general boards.</div>` : '')}${wide.length ? `<div class="eyebrow wide-head">The wider internet today <span class="dim">— not your niche; use it only if you can find an honest bridge</span></div>${wide.map(item).join('')}` : ''}`; })()}
+    ${ui.partial ? '<div class="dim small">Still pulling more sources — this list fills in by itself.</div>' : ''}
+    ${ui.items && !ui.items.length && !ui.loading && !ui.error ? '<div class="dim">Nothing came back just now. Rescan in a moment.</div>' : ''}
     ${ui.items && ui.items.length > 14 && !ui.more ? `<div class="bar">${btn(`Show ${ui.items.length - 14} more`, 'scoutMore', '', 'small')}</div>` : ''}
   </section>`;
 }
@@ -665,7 +672,7 @@ export function teardown() {
     const t = ui.item;
     return `<div class="crumbs">${btn('← All hits', 'tdClose', '', 'link')}</div><h1>Teardown</h1>
     <section class="panel td" aria-label="The hit" data-form="teardown">
-      <div class="td-hit" data-card>${chip(t.sourceLabel || t.source || 'web', 'src')} ${t.metricValue != null && t.metricValue !== '' ? `<span class="td-metric">${compact(Number(t.metricValue))} ${esc(t.metricLabel || '')}</span>` : ''}<div class="td-title">“${esc(t.title)}”</div>${t.author ? `<div class="dim small">by ${esc(t.author)}</div>` : ''}${t.url ? `<a href="${esc(t.url)}" target="_blank" rel="noopener">Open the original ↗</a>` : ''}</div>
+      <div class="td-hit" data-card>${chip(t.sourceLabel || t.source || 'web', 'src')} ${t.metricValue != null && t.metricValue !== '' ? `<span class="td-metric">${compact(Number(t.metricValue))} ${esc(t.metricLabel || '')}</span>` : ''}<div class="td-title">“${esc(t.title)}”</div>${t.author || agoDays(t) ? `<div class="dim small">${[t.author ? `by ${esc(t.author)}` : '', agoDays(t) ? `posted ${esc(agoDays(t))}` : '', t.evergreen ? 'an all-time hit, so it has had years to collect views' : ''].filter(Boolean).join(' · ')}</div>` : ''}${t.url ? `<a href="${esc(t.url)}" target="_blank" rel="noopener">Open the original ↗</a>` : ''}</div>
       <h3>1 · What kind of hook is this?</h3>
       <div class="types">${Object.entries(m.hookTypes).map(([id, name]) => `<button type="button" class="chipbtn ${ui.hookType === id ? 'on' : ''}" data-act="tdType" data-type="${id}" aria-pressed="${ui.hookType === id}">${esc(name)}</button>`).join('')}</div>
       ${ui.hookType ? `<div class="dim small">The Lab's read: <b>${esc(m.hookTypes[t.labRead] || '—')}</b>. ${t.labRead === ui.hookType ? 'You agree.' : 'You see it differently — hooks often blend types, and your read counts.'}</div>` : ''}
@@ -677,10 +684,10 @@ export function teardown() {
     </section>`;
   }
   const L = ui.last; const rs = L?.remixScore; const fb = L?.feedback;
-  const lastPanel = L ? `<section class="panel td-fb" aria-label="Teardown feedback" data-card><h2>Teardown filed</h2>
+  const lastPanel = L ? `<section class="panel td-fb" aria-label="Teardown feedback" data-card><h2>Teardown filed${fb?.grade ? ` — ${esc(fb.grade)}${fb.score != null ? ` · ${fb.score}/100` : ''}` : ''}</h2>
     <div class="dim small">The hit: “${esc(clip(L.title, 110))}”</div>
     ${fb?.lines?.length ? `<ul class="tips">${fb.lines.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-    <div class="hookline">${gradeBadge(rs?.grade)} <span>Your version: “${esc(L.remix)}”</span> <span class="dim small">${rs?.score ?? ''}</span></div>
+    <div class="hookline">${gradeBadge(rs?.grade)} <span>Your version: “${esc(L.remix)}”</span> <span class="dim small">${rs?.score ?? ''} — the grade the Hook Lab would give this line</span></div>
     ${rs?.tips?.length ? `<ul class="tips">${rs.tips.slice(0, 2).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
     ${L.card ? `<div class="dim small">Card drop: <b>${esc(L.card.name)}</b> (${esc(L.card.rarity)})</div>` : ''}
     <div class="bar"><span class="dim small">Saved to your Idea Bank as a ready-made hook.</span>${btn('Next hit', 'tdDismiss', '', 'small primary')}</div></section>` : '';
@@ -694,8 +701,8 @@ export function teardown() {
   </section>
   <section class="panel" aria-label="Live hits"><h2>Live hits</h2>
     <div class="bar">${btn(ui.loading ? 'Loading…' : '⟳ Refresh', 'tdLoad', ui.loading ? 'disabled' : '', 'small')}</div>
-    ${ui.error ? `<div class="note bad">${esc(ui.error)}</div>` : ''}${ui.loading && !ui.hits ? '<div class="loading">Fetching real hits…</div>' : ''}
-    ${(ui.hits || []).slice(0, ui.more ? 30 : 12).map((t, i) => `<div class="trend" data-card><div class="trend-head">${chip(t.sourceLabel, 'src')} <b>${esc(clip(t.title, 130))}</b> <span class="dim small">${compact(t.metricValue)} ${esc(t.metricLabel || '')}${t.author ? ` · ${esc(t.author)}` : ''}</span></div><div class="piece-actions">${t.url ? `<a class="btn ghost small" href="${esc(t.url)}" target="_blank" rel="noopener">Open ↗</a>` : ''}${btn('Tear down', 'tdOpen', `data-i="${i}"`, 'primary small')}</div></div>`).join('')}
+    ${ui.error ? `<div class="note bad">${esc(ui.error)}</div>` : ''}${ui.loading && !ui.hits ? '<div class="loading">Fetching real hits…</div>' : ''}${ui.partial ? '<div class="dim small">Still pulling more sources — this list fills in by itself.</div>' : ''}${ui.hits && !ui.hits.length && !ui.loading && !ui.error && !ui.partial ? '<div class="dim">No live hits came back just now. Refresh in a moment, or bring your own above.</div>' : ''}
+    ${(ui.hits || []).slice(0, ui.more ? 30 : 12).map((t, i) => `<div class="trend" data-card><div class="trend-head">${chip(t.sourceLabel, 'src')} <b>${esc(clip(t.title, 130))}</b> <span class="dim small">${compact(t.metricValue)} ${esc(t.metricLabel || '')}${t.author ? ` · ${esc(t.author)}` : ''}${agoDays(t) ? ` · ${esc(agoDays(t))}` : ''}${t.evergreen ? ' · all-time hit' : ''}</span></div><div class="piece-actions">${t.url ? `<a class="btn ghost small" href="${esc(t.url)}" target="_blank" rel="noopener">Open ↗</a>` : ''}${btn('Tear down', 'tdOpen', `data-i="${i}"`, 'primary small')}</div></div>`).join('')}
     ${ui.hits && ui.hits.length > 12 && !ui.more ? `<div class="bar">${btn('Show more', 'tdMore', '', 'small')}</div>` : ''}
   </section>
   ${S.teardowns.length ? `<section class="panel" aria-label="Your teardowns"><h2>Your teardowns (${S.teardowns.length})</h2>${S.teardowns.slice(0, 8).map((t) => `<div class="cat" data-card><b>“${esc(clip(t.title, 80))}”</b> ${chip(m.hookTypes[t.hookType] || t.hookType)} <div class="dim small">${esc(clip(t.why, 140))}</div><div class="small">Your version: “${esc(t.remix)}” ${gradeBadge(t.remixGrade)}</div></div>`).join('')}</section>` : ''}`;

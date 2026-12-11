@@ -64,7 +64,13 @@ await check('bilibili fetchProfile UID 2', () => world.fetchProfile('bilibili', 
 const hitsZh = await world.getHits({ lang: 'zh', limit: 5 });
 const biliUrl = hitsZh.ok ? hitsZh.items.find((x) => x.source === 'bilibili')?.url : null;
 await check('bilibili fetchPost (popular video)', () => world.fetchPost(biliUrl || 'https://www.bilibili.com/video/BV1EVC7zzEFw'), post(['views', 'likes']));
-await check('bilibili fetchRecentPosts', () => world.fetchRecentPosts('bilibili', '2'), manual);
+// no public "videos of a user" list: recent uploads come from public search when it returns them, otherwise manual entry
+await check('bilibili fetchRecentPosts (via search, or manual)', () => world.fetchRecentPosts('bilibili', 'https://space.bilibili.com/546195', 8),
+  (r) => (r.ok ? recent('views')(r) : r.manualOnly ? [r.retryable ? 'RETRY' : 'MANUAL', r.error] : ['FAIL', r.error]));
+await check('bilibili fetchProfile (video link → uploader)', () => world.fetchProfile('bilibili', biliUrl || 'https://www.bilibili.com/video/BV1EVC7zzEFw'), profile(true));
+await check('bilibili fetchProfile (UP主 name)', () => world.fetchProfile('bilibili', '老番茄'), profile(true));
+await check('bilibili fetchProfile (unknown name → ask for a link)', () => world.fetchProfile('bilibili', '这个名字肯定不存在zzqq9981'),
+  (r) => (!r.ok && r.needsManual && /space\.bilibili\.com|video link/.test(r.error) ? ['PASS', r.error] : r.retryable ? ['RETRY', r.error] : ['FAIL', JSON.stringify(r).slice(0, 120)]));
 
 // ---- X / TikTok (oEmbed)
 await check('x        fetchPost', () => world.fetchPost('https://x.com/jack/status/20'), post([]));
@@ -110,6 +116,33 @@ await check('getGutPairs general/en', () => world.getGutPairs({ niche: 'general'
 await check('getGutPairs science/en', () => world.getGutPairs({ niche: 'science', lang: 'en', count: 10 }), pairRules(10));
 await check('getGutPairs beauty/en', () => world.getGutPairs({ niche: 'beauty', lang: 'en', count: 10 }), pairRules(10));
 await check('getGutPairs lifestyle/zh', () => world.getGutPairs({ niche: 'lifestyle', lang: 'zh', count: 10 }), pairRules(10));
+
+// ---- Radar rules: niche first, general marked, no trivia pairs, Chinese stays on mainland sources, long-form present
+const OFF_ZH = ['wikipedia', 'google_trends', 'hackernews', 'devto', 'mastodon', 'bluesky', 'youtube', 'substack', 'medium'];
+const TRIVIA = ['wikipedia', 'google_trends'];
+const rule = (fn) => (r) => { if (!r.ok) return ['FAIL', r.error]; const why = fn(r); return why ? ['FAIL', why] : ['PASS', `${(r.items || r.pairs).length} · ${sources(r.items || r.pairs)}`]; };
+const nicheFirst = (r) => { const i = r.items.findIndex((x) => x.general); return i >= 0 && r.items.slice(i).some((x) => !x.general) ? 'a niche item comes after a general one' : r.items.some((x) => typeof x.general !== 'boolean') ? 'general flag missing' : r.items[0].general ? 'starts with a general item' : ''; };
+await check('rule: trends niche-first (writing/en)', () => world.getTrends({ niche: 'writing', lang: 'en', limit: 40 }), rule((r) => nicheFirst(r) || (r.items.some((x) => !x.general && TRIVIA.includes(x.source)) ? 'trivia counted as niche' : '')));
+await check('rule: trends zh = mainland sources only', () => world.getTrends({ niche: 'beauty', lang: 'zh', limit: 40 }), rule((r) => nicheFirst(r) || (r.items.some((x) => OFF_ZH.includes(x.source)) ? 'non-mainland source in zh trends' : '')));
+await check('rule: hits zh = mainland sources only', () => world.getHits({ niche: 'lifestyle', lang: 'zh', limit: 60 }), rule((r) => (r.items.some((x) => OFF_ZH.includes(x.source)) ? 'non-mainland source in zh hits' : r.items.length < 25 ? `only ${r.items.length} hits` : '')));
+const hitRules = (r) => {
+  const per = new Map(); for (const x of r.items) per.set(x.author, (per.get(x.author) || 0) + 1);
+  if ([...per.values()].some((n) => n > 3)) return 'more than 3 hits by one author';
+  if (r.items.some((x) => world.isGrim(x.title) || world.isJunkTitle(x.title))) return 'a grim or junk title got through';
+  if (r.items.some((x) => !(x.metricValue > 0) || x.general)) return 'a hit without a real number / an off-niche hit';
+  return r.items.length < 25 ? `only ${r.items.length} hits` : '';
+};
+await check('rule: hits science/en (long-form share, 3 per author)', () => world.getHits({ niche: 'science', lang: 'en', limit: 60 }), rule((r) => hitRules(r) || (r.items.filter((x) => x.source === 'substack' && x.kind === 'article').length < 8 ? 'too little long-form' : r.items.some((x) => TRIVIA.includes(x.source)) ? 'trivia in hits' : '')));
+await check('rule: hits gaming/en has no Hacker News / DEV', () => world.getHits({ niche: 'gaming', lang: 'en', limit: 60 }), rule((r) => hitRules(r) || (r.items.some((x) => ['hackernews', 'devto', ...TRIVIA].includes(x.source)) ? 'tech-crowd source in a non-tech niche' : '')));
+const pairShape = (r) => {
+  if (r.pairs.some((p) => TRIVIA.includes(p.source))) return 'trivia pair';
+  if (r.pairs.some((p) => typeof p.sameAuthor !== 'boolean' || !p.context || !p.question)) return 'sameAuthor / context / question missing';
+  if (r.pairs.some((p) => p.kind !== 'post' && (!p.a.publishedAt || !p.b.publishedAt || typeof p.a.ageDays !== 'number'))) return 'publishedAt / ageDays missing';
+  if (r.pairs.some((p) => world.isGrim(p.a.text) || world.isGrim(p.b.text))) return 'grim pair';
+  return '';
+};
+await check('rule: pairs writing/en (same author, long-form)', () => world.getGutPairs({ niche: 'writing', lang: 'en', count: 14 }), rule((r) => pairShape(r) || (r.pairs.filter((p) => p.sameAuthor).length < 10 ? 'too few same-author pairs' : r.pairs.filter((p) => p.source === 'substack').length < 4 ? 'too little long-form' : '')));
+await check('rule: pairs beauty/zh (Bilibili only)', () => world.getGutPairs({ niche: 'beauty', lang: 'zh', count: 14 }), rule((r) => pairShape(r) || (r.pairs.some((p) => p.source !== 'bilibili') ? 'non-Bilibili pair for beauty/zh' : '')));
 const sug = (arr) => arr.slice(0, 4).join(' | ');
 await check('suggest youtube', () => world.suggest({ q: 'how to edit', platform: 'youtube' }), list(5, sug));
 await check('suggest google', () => world.suggest({ q: 'meal prep', platform: 'google' }), list(5, sug));

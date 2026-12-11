@@ -414,7 +414,7 @@ function finishPiece(S, E, ctx, p) {
   p.finishedAt = ctx.now;
   bump(S, 'pieces_done'); bump(S, `piece_${p.kind}`);
   addToSet(S, 'kinds_used', p.kind); addToSet(S, 'platforms_used', p.platform);
-  const c = craftScore(p); p.craft = c;
+  const c = craftOf(p); p.craft = c;
   if (c.grade === 'S') bump(S, 'all_s_pieces');
   if (ctx.now - p.createdAt < 6 * 60000 && !p.remixOf) bump(S, 'speedruns');
   touchStreak(S, E, ctx);
@@ -443,7 +443,14 @@ function wordBag(text) { const bag = new Map(); for (const w of String(text || '
 // Words in `body` that were not already in `base` (so a remix only earns credit for new writing).
 function newWords(body, base, total) { if (!base) return total; const a = wordBag(body); const b = wordBag(base); let all = 0; let kept = 0; for (const [w, n] of a) { all += n; kept += Math.min(n, b.get(w) || 0); } return all ? Math.round(total * (1 - kept / all)) : 0; }
 function setHook(p, h) { const old = p.hook; p.hook = h.text; p.hookScore = { score: h.score, grade: h.grade, type: h.type }; return swapHook(p, old, h.text); }
-function recraft(p) { if (p.preflight) p.craft = craftScore(p); }
+// A piece is only as strong as the line people see first: the craft score cannot run more than 14 points
+// ahead of the hook, so a C hook never banks as craft A.
+function craftOf(p) {
+  const c = craftScore(p); const h = p.hookScore?.score;
+  if (typeof h === 'number' && c.score > h + 14) { const score = h + 14; return { score, grade: gradeOf(score), capped: true, uncapped: c.score }; }
+  return c;
+}
+function recraft(p) { if (p.preflight) p.craft = craftOf(p); }
 function logPush(S, key, row, max) { const L = (S.log ||= { hooks: [], drafts: [] }); (L[key] ||= []).push(row); if (L[key].length > max) L[key].shift(); }
 function adaptBody(orig, kind, limit) {
   const hook = orig.hook || orig.topic;
@@ -632,7 +639,7 @@ A['piece.draft'] = (S, E, ctx, a) => {
   // Notes cleared since the last score: each one pays once per piece, and only if the draft did not get worse.
   const before = new Map((prev?.notes || []).map((n) => [n.id, n])); const nowIds = new Set(notes.map((n) => n.id));
   const credited = (p.notesCredited ||= []); const cleared = [];
-  if (prev && r.score >= prev.score - 2) for (const [id, n] of before) if (!nowIds.has(id) && !credited.includes(id)) { credited.push(id); cleared.push(n); }
+  if (prev && r.score >= prev.score - 2) for (const [id, n] of before) if (!n.positive && !nowIds.has(id) && !credited.includes(id)) { credited.push(id); cleared.push(n); }
   if (cleared.length) {
     bump(S, 'notes_fixed', cleared.length);
     grantXp(S, E, ctx, 7 * cleared.length, `${cleared.length} editor's note${cleared.length > 1 ? 's' : ''} cleared`, { skill: 'story', flow: true });
@@ -675,7 +682,7 @@ A['piece.preflight'] = (S, E, ctx, a) => {
   const list = PREFLIGHT[p.kind] || [];
   p.todo = list.filter((_, i) => !(a.checks || [])[i]);
   if (p.preflight) return { craft: p.craft };
-  p.preflight = true; p.craft = craftScore(p); p.updatedAt = ctx.now;
+  p.preflight = true; p.craft = craftOf(p); p.updatedAt = ctx.now;
   touchFlow(S, E, ctx);
   grantXp(S, E, ctx, 10, 'Pre-flight clear', { flow: true });
   return { craft: p.craft };
@@ -808,11 +815,24 @@ A['teardown.submit'] = (S, E, ctx, a) => {
   const why = clip(String(a.why || '').trim(), 1200); if ([...why].length < 40) throw err('Say a bit more about WHY it works (at least a sentence or two).');
   const remix = clip(String(a.remix || '').replace(/\s+/g, ' ').trim(), 300); if (remix.length < 8) throw err('Write your own version of the hook for your niche.');
   const P = PLATFORMS[S.profile.mains[0]] || PLATFORMS.x;
-  const r = scoreHook(remix, { platform: P.id, kind: P.kinds[0], topic: S.profile.nicheLabel || S.profile.niche });
-  S.teardowns.unshift({ id: uid(S, 't'), key, title, url: it.url || null, source: it.sourceLabel || it.source || 'web', metric: it.metricValue != null ? `${Number(it.metricValue).toLocaleString('en-US')} ${it.metricLabel || ''}`.trim() : null, hookType: a.hookType, why, remix, remixGrade: r.grade, ts: ctx.now });
+  // The lab answers all three parts: was the type call right, did the "why" name what the title is doing,
+  // and does the remix keep the move. The remix badge is the same craft grade the Hook Lab would give it.
+  let td = null; try { td = SC.scoreTeardown ? SC.scoreTeardown({ title, guessType: a.hookType, why, remix, platform: P.id, kind: P.kinds[0], niche: S.profile.nicheLabel || S.profile.niche }) : null; } catch { td = null; }
+  const craft = td?.remix?.craft || scoreHook(remix, { platform: P.id, kind: P.kinds[0], topic: S.profile.nicheLabel || S.profile.niche });
+  const r = { score: craft.score, grade: craft.grade || gradeOf(craft.score), dims: craft.dims, tips: (td?.remix?.tips || craft.tips || []).slice(0, 3), type: craft.type };
+  const lines = [];
+  if (td) {
+    if (td.typeNote) lines.push(td.typeNote);
+    const named = (td.why?.found || []).map((f) => f.label).filter(Boolean);
+    if (td.why) lines.push(`Your read${typeof td.why.score === 'number' ? ` (${td.why.score}/100)` : ''}: ${named.length ? `you named ${named.join(', ')}. ` : ''}${td.why.note || ''}`.trim());
+    if (td.remix?.note) lines.push(`Your version: ${td.remix.note}`);
+  }
+  const feedback = td ? { lines, score: td.score ?? null, grade: td.grade || null, typeMatch: td.typeMatch ?? null, labType: td.labType || null } : null;
+  S.teardowns.unshift({ id: uid(S, 't'), key, title, url: it.url || null, source: it.sourceLabel || it.source || 'web', metric: it.metricValue != null ? `${Number(it.metricValue).toLocaleString('en-US')} ${it.metricLabel || ''}`.trim() : null, hookType: a.hookType, why, remix, remixGrade: r.grade, score: feedback?.score ?? null, typeMatch: feedback?.typeMatch ?? null, ts: ctx.now });
   if (S.teardowns.length > 200) S.teardowns.length = 200;
   bump(S, 'teardowns'); touchFlow(S, E, ctx);
-  grantXp(S, E, ctx, 30 + gradeRank(r.grade) * 4, `Teardown (remix ${r.grade})`, { skill: 'analytics', flow: true });
+  if (feedback?.typeMatch) bump(S, 'teardown_type_hits');
+  grantXp(S, E, ctx, 30 + gradeRank(feedback?.grade || r.grade) * 5 + (feedback?.typeMatch ? 6 : 0), `Teardown${feedback?.grade ? ` ${feedback.grade}` : ''}${feedback?.typeMatch ? ' · type call right' : ''}`, { skill: 'analytics', flow: true });
   S.skills.hook += 6;
   if (!S.ideas.some((i) => i.text.toLowerCase() === remix.toLowerCase())) { S.ideas.unshift({ id: uid(S, 'i'), text: remix, source: 'teardown', ref: { title, url: it.url || null, source: it.sourceLabel || it.source }, hook: remix, ts: ctx.now, used: false }); bump(S, 'ideas'); }
   touchStreak(S, E, ctx);
@@ -820,7 +840,7 @@ A['teardown.submit'] = (S, E, ctx, a) => {
   if (ctx.rng() < 0.4) { const pool = HOOK_CARDS.filter((c) => c.type === a.hookType); const fresh = pool.filter((c) => !S.cards[c.id]); const c = pick(fresh.length ? fresh : pool, ctx.rng); if (c) card = addCard(S, E, ctx, { ...c, deck: 'hook' }); }
   feed(S, ctx, '✂', `Teardown: “${clip(title, 60)}”`);
   if (ctx.rng() < 0.5 || (S.counters.teardowns || 0) === 1) mo(S, E, ctx, 'teardownDone');
-  return { remixScore: r, card };
+  return { remixScore: r, feedback, card };
 };
 
 A['scout.suggest'] = (S, E, ctx) => { bump(S, 'suggests'); if (capOk(S, ctx, 'suggest', 10)) grantXp(S, E, ctx, 5, 'Demand radar ping', { skill: 'analytics' }); };

@@ -11,10 +11,17 @@ import { fileURLToPath } from 'node:url';
 
 export const USER_AGENT = process.env.CREATORSIM_UA || 'Mozilla/5.0 (compatible; creator-stats-client/0.1)';
 
-export const TTL = { trend: 10 * 60_000, live: 2 * 60_000, error: 20_000, month: 30 * 24 * 3600_000 };
+export const TTL = {
+  trend: 10 * 60_000, live: 2 * 60_000, error: 20_000, month: 30 * 24 * 3600_000,
+  hot: 15 * 60_000, // hot-search boards
+  feed: 3 * 3600_000, // a creator's latest uploads / a publication's newest posts
+  catalog: 24 * 3600_000, // evergreen "most popular" catalogs
+  backoff: 5 * 60_000, // how long we leave an endpoint alone after it refused us
+  stale: 3 * 24 * 3600_000, // how old a cached copy may be when the live source is refusing
+};
 
 const MAX_CONCURRENT = 6;
-const MAX_CACHE_ENTRIES = 400;
+const MAX_CACHE_ENTRIES = 600;
 const cache = new Map(); // key -> { exp, val }
 const inflight = new Map(); // key -> Promise
 let active = 0;
@@ -27,6 +34,39 @@ function acquire() {
 function release() {
   const next = waiters.shift();
   if (next) next(); else active--;
+}
+
+// Per-site politeness: at most 2 requests in flight per "lane" (a site, not a hostname — every *.substack.com
+// publication shares one lane) and a minimum gap between request starts. Bursts are what get honest clients blocked.
+const LANE_MAX = 2;
+const LANE_GAP = { youtube: 200, bilibili: 300, substack: 250, 'medium.com': 1500, 'dev.to': 1200, 'algolia.com': 250, 'mastodon.social': 300, default: 60 }; // ms between request starts
+const lanes = new Map(); // lane -> { active, nextAt, queue }
+
+export function laneOf(url) {
+  let host = '';
+  try { host = new URL(url).hostname.toLowerCase(); } catch { return 'default'; }
+  if (/(^|\.)(youtube\.com|youtu\.be|googlevideo\.com)$/.test(host)) return 'youtube';
+  if (/(^|\.)(bilibili\.com|b23\.tv|hdslb\.com)$/.test(host)) return 'bilibili';
+  if (/(^|\.)substack\.com$/.test(host)) return 'substack';
+  return host.split('.').slice(-2).join('.');
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function enterLane(name) {
+  let L = lanes.get(name);
+  if (!L) { L = { active: 0, nextAt: 0, queue: [] }; lanes.set(name, L); }
+  if (L.active >= LANE_MAX) await new Promise((resolve) => L.queue.push(resolve)); // slot handed over by leaveLane()
+  else L.active++;
+  const gap = LANE_GAP[name] ?? LANE_GAP.default;
+  const wait = L.nextAt - Date.now();
+  L.nextAt = Math.max(Date.now(), L.nextAt) + gap;
+  if (wait > 0) await sleep(wait);
+  return L;
+}
+function leaveLane(L) {
+  const next = L.queue.shift();
+  if (next) next(); else L.active--;
 }
 
 function cacheGet(key) {
@@ -72,18 +112,20 @@ function describeError(e, timeout) {
  * GET a URL. Never throws.
  * @returns {Promise<{ok:boolean, status:number, url:string, text?:string, data?:any, error?:string}>}
  */
-export async function http(url, { ttl = TTL.live, timeout = 8000, headers = {}, maxBytes = 3_000_000, as = 'text' } = {}) {
+export async function http(url, { ttl = TTL.live, timeout = 8000, headers = {}, maxBytes = 3_000_000, as = 'text', lane } = {}) {
   const key = `${as}:${maxBytes}:${url}`;
   const hit = cacheGet(key);
   if (hit) return hit;
   if (inflight.has(key)) return inflight.get(key);
 
   const run = (async () => {
+    const L = await enterLane(lane || laneOf(url));
     await acquire();
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeout);
+    let timer;
     let out;
     try {
+      timer = setTimeout(() => ctrl.abort(), timeout); // the clock starts when the request does, not while it queues
       const res = await fetch(url, {
         redirect: 'follow',
         signal: ctrl.signal,
@@ -108,6 +150,7 @@ export async function http(url, { ttl = TTL.live, timeout = 8000, headers = {}, 
     } finally {
       clearTimeout(timer);
       release();
+      leaveLane(L);
     }
     cacheSet(key, out, out.ok ? ttl : Math.min(ttl, TTL.error));
     return out;
@@ -159,4 +202,59 @@ export function diskWrite(name, obj) {
     fs.mkdirSync(DISK_DIR, { recursive: true });
     fs.writeFileSync(path.join(DISK_DIR, `${name}.json`), JSON.stringify(obj));
   } catch { /* cache is best-effort */ }
+}
+
+/** Read-modify-write one key of a disk cache file (re-reads the file first so parallel processes do not clobber each other). */
+function diskMerge(name, key, value) {
+  let obj = {};
+  try { obj = JSON.parse(fs.readFileSync(path.join(DISK_DIR, `${name}.json`), 'utf8')) || {}; } catch { obj = { ...(diskMem.get(name) || {}) }; }
+  obj[key] = value;
+  const cut = Date.now() - TTL.month;
+  for (const [k, v] of Object.entries(obj)) if (!v || typeof v.ts !== 'number' || v.ts < cut) delete obj[k];
+  diskMem.set(name, obj);
+  try {
+    fs.mkdirSync(DISK_DIR, { recursive: true });
+    const tmp = path.join(DISK_DIR, `.${name}.${process.pid}.tmp`);
+    fs.writeFileSync(tmp, JSON.stringify(obj));
+    fs.renameSync(tmp, path.join(DISK_DIR, `${name}.json`));
+  } catch { /* cache is best-effort */ }
+}
+
+const cachedInflight = new Map();
+const cachedBackoff = new Map(); // key -> timestamp until which we do not ask again
+
+/**
+ * Persistent cache for radar catalogs (channel feeds, publication archives, category rankings…).
+ * key = "<file>:<rest>" → stored in data/cache/world/radar-<file>.json and survives restarts.
+ *  - a copy younger than `ttl` is returned without touching the network;
+ *  - otherwise `produce()` runs (deduped while in flight). It must return a JSON-serialisable value, or null/undefined
+ *    (or throw) when the source refused / failed;
+ *  - on failure we leave the source alone for TTL.backoff and serve the last good copy if it is younger than `stale`.
+ * Returns the value, or null when there is nothing usable. Never throws.
+ */
+export async function cached(key, ttl, produce, { stale = TTL.stale, backoff = TTL.backoff } = {}) {
+  const file = `radar-${String(key).split(':')[0].replace(/[^a-z0-9_-]/gi, '') || 'misc'}`;
+  const now = Date.now();
+  const hit = diskRead(file)[key];
+  if (hit && now - hit.ts < ttl) return hit.val;
+  const usable = hit && now - hit.ts < stale ? hit.val : null;
+  if ((cachedBackoff.get(key) || 0) > now) return usable;
+  if (cachedInflight.has(key)) return cachedInflight.get(key);
+  const run = (async () => {
+    let val = null;
+    try { val = await produce(); } catch { val = null; }
+    if (val == null) { cachedBackoff.set(key, Date.now() + backoff); return usable; }
+    cachedBackoff.delete(key);
+    diskMerge(file, key, { ts: Date.now(), val });
+    return val;
+  })();
+  cachedInflight.set(key, run);
+  try { return await run; } finally { cachedInflight.delete(key); }
+}
+
+/** Age of a cached() entry in ms (Infinity when absent) — lets callers decide what to refresh first. */
+export function cachedAge(key) {
+  const file = `radar-${String(key).split(':')[0].replace(/[^a-z0-9_-]/gi, '') || 'misc'}`;
+  const hit = diskRead(file)[key];
+  return hit ? Date.now() - hit.ts : Infinity;
 }

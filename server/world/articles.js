@@ -5,6 +5,7 @@ import { normalizeHandle, substackOrigin } from './urls.js';
 import { cleanText, fail, metaContent, pickStats, stripTags, toIso, xmlBlocks, xmlText } from './util.js';
 
 const FEED_HEAD_BYTES = 60_000;
+const SUBSTACK_PAGE = 25; // the archive API answers HTTP 400 to limit > 25
 
 // ---------------- Substack ----------------
 
@@ -61,13 +62,34 @@ export async function substackPost(parsed) {
 export async function substackRecentPosts(input, limit = 15) {
   const handle = normalizeHandle('substack', typeof input === 'object' && input ? input.handle : input);
   if (!handle) return fail('Enter your Substack address (like yourname.substack.com).');
-  const res = await getJson(`${substackOrigin(handle)}/api/v1/archive?sort=new&limit=${Math.min(50, limit)}`, { maxBytes: 1_500_000 });
+  const res = await getJson(`${substackOrigin(handle)}/api/v1/archive?sort=new&limit=${Math.min(SUBSTACK_PAGE, limit)}`, { maxBytes: 1_500_000, lane: 'substack' });
   if (!res.ok || !Array.isArray(res.data?.posts ?? res.data)) return failHttp(res, 'Substack');
   const posts = res.data.posts ?? res.data;
   return {
     ok: true, source: 'api',
     items: posts.slice(0, limit).map((p) => ({
       id: p.slug, url: p.canonical_url, title: cleanText(p.title), publishedAt: toIso(p.post_date), stats: substackStats(p),
+    })),
+  };
+}
+
+/**
+ * A publication's archive with public like / comment / restack counts. sort = 'new' (latest) | 'top' (all-time most liked).
+ * host = subdomain ("simonw") or the custom domain the publication lives on ("www.astralcodexten.com").
+ */
+export async function substackArchive(host, sort = 'new') {
+  const handle = normalizeHandle('substack', host);
+  if (!handle) return fail('Not a Substack address.');
+  const origin = substackOrigin(handle);
+  const res = await getJson(`${origin}/api/v1/archive?sort=${sort === 'top' ? 'top' : 'new'}&limit=${SUBSTACK_PAGE}`, { maxBytes: 2_000_000, lane: 'substack' });
+  const posts = res.ok ? (res.data?.posts ?? res.data) : null;
+  if (!Array.isArray(posts)) return failHttp(res, 'Substack');
+  return {
+    ok: true, source: 'api', handle, sort: sort === 'top' ? 'top' : 'new',
+    items: posts.filter((p) => p && p.title && p.canonical_url).map((p) => ({
+      id: p.slug, url: p.canonical_url, title: cleanText(p.title), subtitle: cleanText(p.subtitle || '', 200) || undefined,
+      publishedAt: toIso(p.post_date), type: p.type || 'newsletter', audience: p.audience || 'everyone',
+      author: cleanText((p.publishedBylines || [])[0]?.name || '', 60) || undefined, stats: substackStats(p),
     })),
   };
 }
@@ -103,6 +125,27 @@ async function mediumFeed(handle, variant) {
     bio: cleanText(stripTags(xmlText(head, 'description')), 300),
     link: xmlText(head, 'link').split('?')[0],
   };
+}
+
+/**
+ * Newest stories under a Medium tag or in a publication — titles, authors and dates only (claps and reads are not
+ * public). Medium rate-limits quickly (HTTP 429 after a couple of dozen feed reads), so callers must cache this.
+ */
+export async function mediumTopicFeed({ tag, pub } = {}) {
+  const slug = String(pub || tag || '').toLowerCase().replace(/[^a-z0-9-]/g, '');
+  if (!slug) return fail('No Medium tag or publication given.');
+  const res = await getText(pub ? `https://medium.com/feed/${slug}` : `https://medium.com/feed/tag/${slug}`, { maxBytes: 1_500_000, timeout: 10_000 });
+  if (!res.ok || !/<rss/i.test(res.text)) return res.ok ? fail('Medium returned no feed for that.') : failHttp(res, 'Medium');
+  const head = res.text.split('<item>')[0];
+  const items = xmlBlocks(res.text, 'item').map((it) => ({
+    url: xmlText(it, 'link').split('?')[0],
+    title: cleanText(xmlText(it, 'title')),
+    author: cleanText(xmlText(it, 'dc:creator')),
+    publishedAt: toIso(xmlText(it, 'pubDate')),
+    tags: xmlBlocks(it, 'category').map((c) => cleanText(c.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/, '$1'))).filter(Boolean),
+  })).filter((p) => p.url && p.title);
+  const name = cleanText(xmlText(head, 'title')).replace(/\s+[-–—]\s+Medium$/i, '').replace(/\s+on Medium$/i, '');
+  return { ok: true, source: 'rss', kind: pub ? 'publication' : 'tag', slug, name, items };
 }
 
 export async function mediumProfile(input) {

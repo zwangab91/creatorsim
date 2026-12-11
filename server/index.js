@@ -23,7 +23,7 @@ let world;
 try { world = await import('./world/index.js'); } catch (e) {
   console.error('[world] real-platform module failed to load:', e.message);
   const off = async () => ({ ok: false, error: 'Real-platform module unavailable.' });
-  world = { CAPS: {}, parseUrl: () => null, normalizeHandle: (p, h) => String(h || '').replace(/^@/, ''), sameHandle: (p, a, b) => String(a).toLowerCase() === String(b).toLowerCase(), fetchPost: off, fetchProfile: off, fetchRecentPosts: off, getTrends: off, getHits: off, getGutPairs: off, suggest: off };
+  world = { CAPS: {}, parseUrl: () => null, normalizeHandle: (p, h) => String(h || '').replace(/^@/, ''), sameHandle: (p, a, b) => String(a).toLowerCase() === String(b).toLowerCase(), fetchPost: off, fetchProfile: off, fetchRecentPosts: off, getTrends: off, getHits: off, getGutPairs: off, suggest: off, isGrim: () => false };
 }
 
 const META = {
@@ -143,7 +143,9 @@ async function gutNext(S) {
   let q = gutQueues.get(S.id);
   const seen = new Set(S.gut.seen || []);
   if (!q || !q.pairs.length) {
-    const res = await world.getGutPairs({ niche: S.profile.niche, lang: langOf(S), count: 14 });
+    let res = await world.getGutPairs({ niche: S.profile.niche, lang: langOf(S), count: 14 });
+    // A cold catalog answers "still loading" with few or no pairs: give it one more window before giving up.
+    if ((!res.ok || (res.pairs?.length || 0) < 3) && stillLoading(res)) { await sleep(2500); res = await world.getGutPairs({ niche: S.profile.niche, lang: langOf(S), count: 14 }); }
     if (!res.ok || !res.pairs?.length) throw uerr(`Couldn't load real data for Gut Check right now${res.error ? ` (${res.error})` : ''}. Try again in a moment.`, 503);
     const clean = res.pairs.filter((p) => !grim(p.a.text) && !grim(p.b.text));
     let pairs = clean.filter((p) => !seen.has(p.id));
@@ -152,7 +154,7 @@ async function gutNext(S) {
   }
   q.current = q.pairs.shift();
   const c = q.current;
-  return { id: c.id, source: c.source, sourceLabel: c.sourceLabel, metricLabel: c.metricLabel, context: c.context || null, a: { text: c.a.text, author: c.a.author || null }, b: { text: c.b.text, author: c.b.author || null }, left: q.pairs.length };
+  return { id: c.id, source: c.source, sourceLabel: c.sourceLabel, metricLabel: c.metricLabel, kind: c.kind || 'post', context: c.context || null, sameAuthor: !!c.sameAuthor, evergreen: !!c.evergreen, a: { text: c.a.text, author: c.a.author || null, ageDays: c.a.ageDays ?? null }, b: { text: c.b.text, author: c.b.author || null, ageDays: c.b.ageDays ?? null }, left: q.pairs.length };
 }
 function gutAnswer(S, body, events) {
   const q = gutQueues.get(S.id); const c = q?.current;
@@ -164,13 +166,27 @@ function gutAnswer(S, body, events) {
   S.gut.seen = [...(S.gut.seen || []), c.id].slice(-400);
   const out = run(S, { type: 'gut.result', correct, source: c.source, pairId: c.id, stake: body.stake });
   events.push(...out.events);
-  return { correct, winner, save: out.result?.save || null, note: c.note || null, a: c.a, b: c.b, metricLabel: c.metricLabel, ratio: Math.round((Math.max(c.a.value, c.b.value) / Math.max(1, Math.min(c.a.value, c.b.value))) * 10) / 10, streak: S.gut.streak, typeA: classifyHook(c.a.text), typeB: classifyHook(c.b.text) };
+  return { correct, winner, save: out.result?.save || null, note: c.note || null, sameAuthor: !!c.sameAuthor, kind: c.kind || 'post', a: c.a, b: c.b, metricLabel: c.metricLabel, ratio: Math.round((Math.max(c.a.value, c.b.value) / Math.max(1, Math.min(c.a.value, c.b.value))) * 10) / 10, streak: S.gut.streak, typeA: classifyHook(c.a.text), typeB: classifyHook(c.b.text) };
 }
 
 // Real feeds are messy: drop emoji-only / shortcode-only junk and stop one author flooding a list.
 // Not a moderation system — just keeps the grimmest corners of live feeds out of a writing game.
 const GRIM = /\b(pedo\w*|pred'?s|predators?|rape[ds]?|rapist|murder\w*|kill(ed|ing|s)?|suicide|shooting|shot dead|massacre|genocide|nazi\w*|porn\w*|nsfw|molest\w*|trafficking|beheaded|terrorist\w*|war criminal|slur)\b|强奸|自杀|杀人|色情/i;
-const grim = (t) => GRIM.test(String(t || ''));
+const grim = (t) => GRIM.test(String(t || '')) || !!world.isGrim?.(String(t || ''));
+// The general boards (search trends, Wikipedia, open social) lead with partisan news most days. This is a writing
+// game with no politics niche, so those headlines stay out of the "wider internet" block.
+const HEATED = /\b(trump|biden|harris|vance|obama|putin|zelensk\w*|netanyahu|hamas|gaza|israel\w*|palestin\w*|ukrain\w*|kremlin|republicans?|democrats?|gop|maga|senate|congress\w*|white house|supreme court|fbi|cia|ice raid\w*|election\w*|impeach\w*|abortion|immigra\w*|deport\w*|tariffs?|shutdown|idf|airstrikes?|missiles?|hostages?|ceasefire|coup|sanctions?)\b/i;
+const calmGeneral = (i) => !i.general || !HEATED.test(`${i.title || ''} ${i.blurb || ''}`);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const stillLoading = (r) => (r?.errors || []).some((e) => /still loading/i.test(e.error || ''));
+// Catalogs are cold on a niche's first read (7-8 s); warm them the moment we know who is playing.
+const warmed = new Map();
+function prewarm(S) {
+  const niche = S.profile?.niche; if (!niche || !S.profile?.onboarded) return;
+  const lang = langOf(S); const k = `${niche}|${lang}`; const now = Date.now();
+  if (now - (warmed.get(k) || 0) < 20 * 60e3) return; warmed.set(k, now);
+  Promise.allSettled([world.getGutPairs({ niche, lang, count: 14 }), world.getHits({ niche, lang, limit: 60 }), world.getTrends({ niche, lang, limit: 40 })]).catch(() => {});
+}
 function curate(items, perAuthor = 3) {
   const seen = new Map(); const out = [];
   for (const i of items) {
@@ -188,8 +204,9 @@ async function sprintStart(S, a, events) {
   const lang = langOf(S);
   const [h, t] = await Promise.all([world.getHits({ niche: S.profile.niche, lang, limit: 60 }), world.getTrends({ niche: S.profile.niche, lang, limit: 40 })]);
   const seen = new Set(S.sprint?.seen || []); const titles = new Set();
-  let pool = curate([...(h.ok ? h.items : []), ...(t.ok ? t.items : [])], 2).filter((i) => { const n = [...String(i.title)].length; if (n < 10 || n > 130 || titles.has(i.title)) return false; titles.add(i.title); return true; });
+  let pool = curate([...(h.ok ? h.items : []), ...(t.ok ? t.items : [])].filter(calmGeneral), 2).filter((i) => { const n = [...String(i.title)].length; if (n < 10 || n > 130 || titles.has(i.title)) return false; titles.add(i.title); return true; });
   const calm = pool.filter((i) => !['bluesky', 'mastodon', 'wikipedia'].includes(i.source)); if (calm.length >= 8) pool = calm;   // open social feeds are too random for prompts
+  const own = pool.filter((i) => !i.general); if (own.length >= 8) pool = own;   // general boards only top up a thin niche
   const fresh = pool.filter((i) => !seen.has(i.title)); if (fresh.length >= 5) pool = fresh;
   const hard = a.mode === 'gauntlet'; const want = hard ? SPRINT.gauntlet.rounds : SPRINT.rounds;
   if (pool.length < want) { const extra = curate([...(h.ok ? h.items : []), ...(t.ok ? t.items : [])], 4).filter((i) => !pool.includes(i) && [...String(i.title)].length >= 10 && [...String(i.title)].length <= 130); pool = [...pool, ...extra]; }
@@ -207,7 +224,7 @@ async function sprintStart(S, a, events) {
 const routes = {
   'GET /api/meta': async () => ({ ok: true, meta: META }),
   'POST /api/new': async () => { const S = newPlayer({ id: store.newId(), now: Date.now() }); store.save(S); live.set(S.id, S); return { ok: true, pid: S.id }; },
-  'GET /api/state': async (q) => { const S = getPlayer(q.pid); return pack(S); },
+  'GET /api/state': async (q) => { const S = getPlayer(q.pid); prewarm(S); return pack(S); },
   'POST /api/act': async (q, body) => {
     const S = getPlayer(body.pid); const a = body.action || {}; const events = [];
     let extra = {};
@@ -218,10 +235,11 @@ const routes = {
     else if (a.type === 'sprint.start') extra = await sprintStart(S, a, events);
     else if (['gut.result', 'rival.update', 'scout.suggest'].includes(a.type)) throw uerr('Not allowed from the client.');
     else { const out = run(S, a); events.push(...out.events); extra = { result: out.result }; }
+    if (a.type === 'onboard' || a.type === 'profile.update') { gutQueues.delete(S.id); prewarm(S); }   // a new niche means new real data
     return pack(S, events, extra);
   },
-  'GET /api/world/trends': async (q) => { const S = getPlayer(q.pid); const r = await world.getTrends({ niche: S.profile.niche, lang: langOf(S), limit: 40 }); return r.ok ? { ok: true, items: r.items.filter((i) => !grim(i.title) && !grim(i.blurb)), errors: r.errors || [] } : { ok: false, error: r.error }; },
-  'GET /api/world/hits': async (q) => { const S = getPlayer(q.pid); const r = await world.getHits({ niche: S.profile.niche, lang: langOf(S), limit: 60 }); const done = new Set(S.teardowns.map((t) => t.key)); return r.ok ? { ok: true, items: curate(r.items.filter((i) => !done.has(i.url)), 3).slice(0, 30).map((i) => ({ ...i, labRead: classifyHook(i.title) })), errors: r.errors || [] } : { ok: false, error: r.error }; },
+  'GET /api/world/trends': async (q) => { const S = getPlayer(q.pid); const r = await world.getTrends({ niche: S.profile.niche, lang: langOf(S), limit: 40 }); return r.ok ? { ok: true, items: r.items.filter((i) => !grim(i.title) && !grim(i.blurb) && calmGeneral(i)), loading: stillLoading(r), errors: r.errors || [] } : { ok: false, error: r.error }; },
+  'GET /api/world/hits': async (q) => { const S = getPlayer(q.pid); const r = await world.getHits({ niche: S.profile.niche, lang: langOf(S), limit: 60 }); const done = new Set(S.teardowns.map((t) => t.key)); return r.ok ? { ok: true, items: curate(r.items.filter((i) => !done.has(i.url) && !i.general), 3).slice(0, 30).map((i) => ({ ...i, labRead: classifyHook(i.title) })), loading: stillLoading(r), errors: r.errors || [] } : { ok: false, error: r.error }; },
   'GET /api/world/suggest': async (q) => {
     const S = getPlayer(q.pid); const term = String(q.q || '').trim().slice(0, 80); if (term.length < 2) throw uerr('Type a topic first.');
     const r = await world.suggest({ q: term, platform: q.platform || 'youtube', lang: langOf(S) });

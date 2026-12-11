@@ -302,7 +302,13 @@ const H = {
   sprintQuit: async () => { if (confirm('Quit this run? It won\'t count.')) await act({ type: 'sprint.quit' }); },
   sprintDismiss: () => { G.ui.sprint.dismissed = G.S.sprint?.run?.id; render(); },
   // scout
-  scoutLoad: async () => { const ui = G.ui.scout; ui.loading = true; ui.error = null; render(); try { const d = await api(`/api/world/trends?pid=${G.pid}`); ui.items = d.items; ui.at = Date.now(); } catch (e) { ui.error = e.message; } ui.loading = false; render(); },
+  scoutLoad: async (el) => {
+    const ui = G.ui.scout; if (el) ui.tries = 0; ui.loading = true; ui.error = null; render();
+    try { const d = await api(`/api/world/trends?pid=${G.pid}`); ui.items = d.items; ui.at = Date.now(); ui.partial = !!d.loading; } catch (e) { ui.error = e.message; ui.partial = false; }
+    ui.loading = false; render();
+    // A cold catalog answers with a partial list; fetch the rest quietly while the player reads.
+    if (ui.partial && (ui.tries = (ui.tries || 0) + 1) <= 3) setTimeout(() => { if (G.route === 'scout' && !ui.loading && ui.angleFor == null) H.scoutLoad(); }, 4500);
+  },
   scoutMore: () => { G.ui.scout.more = true; render(); },
   angle: (el) => { const ui = G.ui.scout; ui.angleFor = ui.angleFor === el.dataset.id ? null : el.dataset.id; ui.angleSeed = Math.floor(Math.random() * 1000); render(); },
   angleUse: (el) => { setKeep(`angle:${G.ui.scout.angleFor}`, el.dataset.text); render(); },
@@ -311,7 +317,12 @@ const H = {
   suggest: async (el) => { const f = form(el, 'suggest'); const ui = G.ui.scout; ui.suggesting = true; render(); try { const d = await api(`/api/world/suggest?pid=${G.pid}&q=${encodeURIComponent(f.q)}&platform=${f.platform}`); ui.suggestions = d.suggestions; setState(d); handleEvents(d.events); } catch (e) { toast(esc(e.message), 'bad'); } ui.suggesting = false; render(); },
   suggSave: (el) => act({ type: 'idea.add', text: el.dataset.text, source: 'search', ref: { title: `Real search: ${el.dataset.text}`, url: '', source: 'search' } }),
   // teardown
-  tdLoad: async () => { const ui = G.ui.teardown; ui.loading = true; ui.error = null; render(); try { const d = await api(`/api/world/hits?pid=${G.pid}`); ui.hits = d.items; } catch (e) { ui.error = e.message; } ui.loading = false; render(); },
+  tdLoad: async (el) => {
+    const ui = G.ui.teardown; if (el) ui.tries = 0; ui.loading = true; ui.error = null; render();
+    try { const d = await api(`/api/world/hits?pid=${G.pid}`); ui.hits = d.items; ui.partial = !!d.loading; } catch (e) { ui.error = e.message; ui.partial = false; }
+    ui.loading = false; render();
+    if (ui.partial && (ui.tries = (ui.tries || 0) + 1) <= 3) setTimeout(() => { if (G.route === 'teardown' && !ui.loading && !ui.item) H.tdLoad(); }, 4500);
+  },
   tdMore: () => { G.ui.teardown.more = true; render(); },
   tdDismiss: () => { G.ui.teardown.last = null; render(); },
   tdOpen: (el) => { const ui = G.ui.teardown; ui.last = null; ui.item = ui.hits[Number(el.dataset.i)]; ui.hookType = null; dropKeep('td:why'); dropKeep('td:remix'); render(); $('#main').scrollTo(0, 0); },

@@ -254,3 +254,48 @@ test('streak ladder: coming back pays on the advertised days', async () => {
   assert.deepEqual(view(g.S, { now: g.clock.now }).streakLadder, STREAK_LADDER);
   assert.equal(streakReward(4), null); assert.deepEqual(streakReward(37), null); assert.deepEqual(streakReward(35), { rare: 1 });
 });
+
+test("editor's notes: clearing a quoted note pays once, praise never counts as a fix", () => {
+  const g = game();
+  const hook = '5 starter smells that mean nothing is wrong (number 3 fooled me for a week)';
+  const id = g.run({ type: 'piece.new', platform: 'x', kind: 'post', topic: 'why your starter smells like acetone' }).result.pieceId;
+  g.run({ type: 'piece.hook', id, text: hook });
+  const weak = `${hook}\n\nNail polish remover. It is hungry. Feed it.\n\nVinegar. Also hungry, just less dramatic.\n\nBeer. This one fooled me. Things are very good actually and it is basically fine.\n\nYogurt. Normal.\n\nWet flour. It is young. Wait.`;
+  const first = g.run({ type: 'piece.draft', id, body: weak }).result.draft;
+  const fixable = first.notes.filter((n) => !n.positive);
+  assert.ok(fixable.length >= 2, `expected notes, got ${JSON.stringify(first.notes.map((n) => n.kind))}`);
+  for (const n of first.notes) { assert.ok(n.id && n.note, 'note has id and text'); }
+  const better = `${hook}\n\n1. Nail polish remover: it's hungry. Feed it.\n2. Vinegar: also hungry.\n3. Beer: I nearly binned mine on day 6. It was fine.\n4. Yogurt: normal.\n5. Wet flour: it's young.\n\nWhich one made you panic?`;
+  const out = g.run({ type: 'piece.draft', id, body: better });
+  assert.ok(out.result.cleared >= 2, `cleared ${out.result.cleared}`);
+  assert.equal(g.S.counters.notes_fixed, out.result.cleared);
+  assert.ok(out.events.some((e) => e.type === 'notesFixed' && e.n === out.result.cleared));
+  assert.ok(out.result.draft.score > first.score);
+  // going back to the weak text and forward again does not pay twice
+  g.run({ type: 'piece.draft', id, body: weak });
+  const again = g.run({ type: 'piece.draft', id, body: better });
+  assert.equal(again.result.cleared, 0); assert.equal(g.S.counters.notes_fixed, out.result.cleared);
+});
+
+test('craft score cannot run far ahead of the hook', () => {
+  const g = game();
+  const id = g.run({ type: 'piece.new', platform: 'x', kind: 'post', topic: 'productivity' }).result.pieceId;
+  g.run({ type: 'piece.hook', id, text: 'Some thoughts on productivity' });
+  g.run({ type: 'piece.draft', id, body: BODY });
+  g.run({ type: 'piece.package', id, pkg: { visual: 'image', when: 'morning' } });
+  g.run({ type: 'piece.preflight', id, checks: [true, true, true] });
+  const p = g.S.pieces.find((x) => x.id === id);
+  assert.ok(p.craft.score <= p.hookScore.score + 14, `${p.craft.score} vs hook ${p.hookScore.score}`);
+  if (p.craft.capped) assert.ok(p.craft.uncapped > p.craft.score);
+});
+
+test('teardown answers all three parts and files the remix as an idea', () => {
+  const g = game({ level: 4 });
+  const out = g.run({ type: 'teardown.submit', item: { title: 'Too Much Butter...', url: 'https://example.com/v', source: 'youtube', metricValue: 37600000, metricLabel: 'views' }, hookType: 'curiosity',
+    why: "Three words and an ellipsis. It withholds what 'too much' means and promises spectacle from a face the audience already trusts.", remix: 'Too much starter... (I fed it 3 days of flour by accident)' });
+  const fb = out.result.feedback;
+  assert.ok(fb && fb.lines.length >= 2, JSON.stringify(fb));
+  assert.ok(['S', 'A', 'B', 'C', 'D'].includes(out.result.remixScore.grade));
+  assert.equal(g.S.ideas[0].source, 'teardown'); assert.equal(g.S.teardowns.length, 1);
+  assert.throws(() => g.run({ type: 'teardown.submit', item: { title: 'Too Much Butter...', url: 'https://example.com/v' }, hookType: 'curiosity', why: 'x'.repeat(60), remix: 'another version of it here' }), /already tore/);
+});

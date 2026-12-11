@@ -12,15 +12,17 @@ import { biliPost, biliProfile, biliRecentPosts } from './bilibili.js';
 import { xPost, tiktokPost, closedPost, closedProfile, closedRecent, timeFromId } from './oembed.js';
 import { substackPost, substackProfile, substackRecentPosts, mediumPost, mediumProfile, mediumRecentPosts } from './articles.js';
 import { getTrends, getHits, getGutPairs, suggest, NICHES, NICHE_CHANNELS } from './trends.js';
+import { isGrim, grimWhy, isJunkTitle, capPerAuthor } from './safety.js';
 
 export { parseUrl, normalizeHandle, sameHandle, profileUrl, parseCount, timeFromId, PLATFORM_IDS };
 export { getTrends, getHits, getGutPairs, suggest, NICHES, NICHE_CHANNELS };
+export { isGrim, grimWhy, isJunkTitle, capPerAuthor };
 
 /** What can really be read without the player's login. Keep this honest — the UI promises only what is true here. */
 export const CAPS = {
   youtube: {
     verifyPost: true, postStats: true, profileStats: true, recentPosts: true,
-    note: 'Views, likes, publish date and channel for any public video; subscriber count is YouTube\'s rounded display value; latest 15 uploads via the channel feed. Comment counts need YOUTUBE_API_KEY.',
+    note: 'Views, likes, publish date and channel for any public video; subscriber count is YouTube\'s rounded display value; latest 15 uploads via the channel feed. Comment counts are not read.',
   },
   bluesky: {
     verifyPost: true, postStats: true, profileStats: true, recentPosts: true,
@@ -28,7 +30,7 @@ export const CAPS = {
   },
   bilibili: {
     verifyPost: true, postStats: true, profileStats: true, recentPosts: false,
-    note: 'Any public video by link (播放/点赞/评论/转发) and follower count by numeric UID. Bilibili sometimes rate-limits automated reads (retry later). A user\'s video list is not public to unsigned clients — add videos by link.',
+    note: 'Any public video by link (播放/点赞/评论/转发). A profile is found from a space link (space.bilibili.com/UID), a numeric UID, any video link / BV id of that UP主, or their exact name via public search. Bilibili sometimes rate-limits automated reads (retry later). There is no public list of a user\'s videos: recent uploads come from public search when it returns them, otherwise add videos by link.',
   },
   substack: {
     verifyPost: true, postStats: true, profileStats: false, recentPosts: true,

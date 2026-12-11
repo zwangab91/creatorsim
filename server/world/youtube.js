@@ -61,7 +61,7 @@ async function channelPage(handle, full = false) {
   const res = await getText(channelPageUrl(handle), { maxBytes: full ? PROFILE_BYTES : PAGE_BYTES, ttl: TTL.live });
   if (!res.ok) return failHttp(res, 'YouTube');
   if (/consent\.(youtube|google)\.com/.test(res.url)) {
-    return fail('YouTube showed a cookie-consent wall instead of the channel (common on EU networks). Set YOUTUBE_API_KEY or enter your numbers manually.');
+    return fail('YouTube showed a cookie-consent wall instead of the channel (common on EU networks). Try again later, or enter your numbers manually.');
   }
   const html = res.text;
   const channelId = (html.match(/feeds\/videos\.xml\?channel_id=(UC[\w-]{22})/)
@@ -134,11 +134,7 @@ export async function ytProfile(input) {
   return out;
 }
 
-/** Latest uploads (max 15) from the public Atom feed: views + likes included. */
-export async function ytChannelFeed(channelId, { ttl = TTL.live } = {}) {
-  const res = await getText(`https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`, { ttl });
-  if (!res.ok) return failHttp(res, 'YouTube feed');
-  const xml = res.text;
+function parseFeed(xml, channelId) {
   const head = xml.slice(0, xml.indexOf('<entry>') >= 0 ? xml.indexOf('<entry>') : xml.length);
   const items = xmlBlocks(xml, 'entry').map((e) => {
     const id = xmlText(e, 'yt:videoId');
@@ -153,7 +149,33 @@ export async function ytChannelFeed(channelId, { ttl = TTL.live } = {}) {
       stats: pickStats({ views: xmlAttr(e, 'media:statistics', 'views'), likes: xmlAttr(e, 'media:starRating', 'count') }),
     };
   }).filter((v) => v.id);
-  return { ok: true, channelId, channelName: cleanText(xmlText(head, 'title')), items };
+  // a channel feed is titled with the channel name; a playlist feed is titled "Videos" and names the channel as <author>
+  const channelName = cleanText(xmlText(xmlBlocks(head, 'author')[0] || '', 'name')) || cleanText(xmlText(head, 'title'));
+  return { ok: true, channelId, channelName, items };
+}
+
+/** Latest uploads (max 15) from the public Atom feed: views + likes included. */
+export async function ytChannelFeed(channelId, { ttl = TTL.live } = {}) {
+  const res = await getText(`https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`, { ttl });
+  if (!res.ok) return failHttp(res, 'YouTube feed');
+  return parseFeed(res.text, channelId);
+}
+
+/**
+ * The auto-generated public playlists every channel has, as keyless Atom feeds (15 entries, views + likes included):
+ *   latest  = newest long-form uploads (no Shorts, no live streams)   popular       = the channel's most viewed long-form videos
+ *   shorts  = newest Shorts                                           popularShorts = most viewed Shorts
+ * A channel with no videos of that kind answers 404 → { ok:false }.
+ */
+const YT_LISTS = { latest: 'UULF', popular: 'UULP', shorts: 'UUSH', popularShorts: 'UUPS' };
+export async function ytPlaylistFeed(channelId, list = 'latest', { ttl = TTL.live } = {}) {
+  if (!YT_CHANNEL.test(channelId || '') || !YT_LISTS[list]) return fail('Not a YouTube channel id.');
+  const res = await getText(`https://www.youtube.com/feeds/videos.xml?playlist_id=${YT_LISTS[list]}${channelId.slice(2)}`, { ttl });
+  if (!res.ok) return failHttp(res, 'YouTube feed', { status: res.status });
+  const feed = parseFeed(res.text, channelId);
+  const short = list === 'shorts' || list === 'popularShorts';
+  for (const v of feed.items) if (short) { v.variant = 'short'; v.url = `https://www.youtube.com/shorts/${v.id}`; }
+  return { ...feed, channelId, list };
 }
 
 export async function ytRecentPosts(input, limit = 15) {

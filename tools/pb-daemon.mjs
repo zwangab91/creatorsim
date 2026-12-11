@@ -818,7 +818,10 @@ async function resolve(arg, want, flags) {
   let cands = pool.filter((it) => hay(it).some((h) => h && qf && h.includes(qf)) || it.label.toLowerCase().includes(ql));
   const exact = cands.filter((it) => hay(it).some((h) => h === qf));
   const noun = want === 'field' ? 'input' : 'clickable element';
-  if (exact.length === 1) cands = exact;
+  // the label typed exactly as shown (arrows, punctuation and all) beats a looser match
+  const literal = cands.filter((it) => it.label.trim().toLowerCase() === ql);
+  if (literal.length === 1) cands = literal;
+  else if (exact.length === 1) cands = exact;
   else if (exact.length > 1) cands = exact;
   if (cands.length === 0) {
     const words = qf.split(' ').filter((w) => w.length > 2);
