@@ -1,0 +1,15 @@
+{
+  "name": "creatorsim",
+  "version": "0.1.0",
+  "description": "CreatorSim — a creator-career RPG played on the real internet. No simulated audience: real platforms, real posts, real numbers.",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test test/",
+    "test:live": "node test/world.live.mjs"
+  },
+  "license": "MIT"
+}
