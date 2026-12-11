@@ -278,7 +278,7 @@ function hookPanel(p, spec) {
   const onF = last && last.formula ? (last.onFormula === false ? chip('formula move not detected — the +20% still applied', '') : last.onFormula ? chip('formula move landed', 'ok') : '') : '';
   return `<section class="panel stagepanel" aria-label="Hook Lab" data-form="hook">
     <h2>Hook Lab</h2>
-    <p class="help"><b>${esc(spec.hookLabel || 'Hook')}</b> — ${esc(spec.hookHelp || '')} Aim for ${spec.hookIdeal?.[0]}–${spec.hookIdeal?.[1]} characters.</p>
+    <p class="help"><b>${esc(spec.hookLabel || 'Hook')}</b> — ${esc(spec.hookHelp || '')} Aim for ${G.S.profile.lang === 'zh' ? `${Math.ceil((spec.hookIdeal?.[0] || 0) / 2)}–${Math.floor((spec.hookIdeal?.[1] || 0) / 2)} 字` : `${spec.hookIdeal?.[0]}–${spec.hookIdeal?.[1]} characters`}.</p>
     ${p.seedHook && !p.hooks.length ? `<p class="dim small">Starting point from your idea — rewrite it for this platform.</p>` : ''}
     ${last?.carried && p.hooks.length === 1 ? `<p class="dim small">Carried over from the original and re-scored for ${esc(plat(p.platform).name)}. Keep it, or write a better one for this room.</p>` : ''}
     <label>Formula card (optional — +20% hook XP)<select name="formulaId" data-keep="formula:${p.id}" data-rerender><option value="">No formula — freestyle</option>${owned.map((c) => `<option value="${c.id}" ${fid === c.id ? 'selected' : ''}>${esc(c.name)} · ${esc(G.meta.hookTypes[c.type] || c.type)}</option>`).join('')}</select></label>
@@ -306,17 +306,25 @@ function notesBlock(ds) {
   return `<div class="notes" aria-label="Editor's notes"><div class="eyebrow">${head}</div>${fixes.map(row).join('')}${keeps.map(row).join('')}</div>`;
 }
 
+// Mirrors the scorer: Chinese text is measured in 字 (a 字 fills two character slots and two 字 read as one word).
+function bodyLim(spec, zh) {
+  const u = spec.bodyUnit; let min = spec.bodyMin, ideal = spec.bodyIdeal || [0, 0], max = spec.bodyMax, unit = 'words';
+  if (u === 'c') { unit = zh ? '字' : 'characters'; if (zh) { min = Math.ceil(min / 2); ideal = [Math.ceil(ideal[0] / 2), Math.floor(ideal[1] / 2)]; max = max ? Math.floor(max / 2) : max; } }
+  else if (u === 'posts') unit = 'posts'; else if (u === 'lines') unit = 'lines';
+  else if (zh) { unit = '字'; min *= 2; ideal = [ideal[0] * 2, ideal[1] * 2]; max = max ? max * 2 : max; }
+  return { min, ideal, max, unit };
+}
 function draftPanel(p, spec) {
   const starters = { post: `${p.hook}\n\n`, thread: `${p.hook}\n\n`, short: `${p.hook}\n`, article: '', video: `[HOOK] ${p.hook}\n\n`, carousel: `${p.hook}\n` };
   const text = keep(`body:${p.id}`, p.body || starters[p.kind] || '');
   const fmt = p.formatId ? card(p.formatId) : null;
-  const zh = /[\u4e00-\u9fff]/.test(p.hook || '');
-  const unit = { c: 'characters', w: zh ? '字 (counted as words)' : 'words', posts: 'posts', lines: 'lines' }[spec.bodyUnit] || 'words';
+  const zh = /[\u4e00-\u9fff]/.test(p.hook || '') || G.S.profile.lang === 'zh';
+  const L = bodyLim(spec, zh); const unit = L.unit;
   return `<section class="panel stagepanel" aria-label="Draft" data-form="draft">
     <h2>Draft</h2>
     <div class="hookline">${gradeBadge(p.hookScore?.grade)} <span>“${esc(p.hook)}”</span> ${btn('change', 'stage', 'data-stage="hook"', 'link')}</div>
     ${p.remixOf && !p.draftScore ? '<p class="dim small">Remix head start: your original, re-cut for this format. Rewrite it for this room — only new writing counts toward word quests.</p>' : ''}
-    <p class="help"><b>${esc(spec.bodyLabel || 'Draft')}</b> — aim for ${spec.bodyIdeal?.[0]}–${spec.bodyIdeal?.[1]} ${unit} (minimum ${spec.bodyMin}${spec.bodyMax ? `, max ${spec.bodyMax}` : ''}).${p.kind === 'thread' ? ' Separate posts with a blank line.' : ''}${p.kind === 'carousel' ? ' One slide per line. The caption comes next, in Package.' : ''}${p.kind === 'video' || p.kind === 'short' ? ' Mark beats like [HOOK], [1], [CTA].' : ''}</p>
+    <p class="help"><b>${esc(spec.bodyLabel || 'Draft')}</b> — aim for ${L.ideal?.[0]}–${L.ideal?.[1]} ${unit} (minimum ${L.min}${L.max ? `, max ${L.max}` : ''}).${p.kind === 'thread' ? ' Separate posts with a blank line.' : ''}${p.kind === 'carousel' ? ' One slide per line. The caption comes next, in Package.' : ''}${p.kind === 'video' || p.kind === 'short' ? ' Mark beats like [HOOK], [1], [CTA].' : ''}</p>
     ${fmt ? `<div class="formula" data-card><span class="eyebrow">${esc(fmt.name)} structure</span><ol>${fmt.structure.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>${btn('Add skeleton below my text', 'insertSkeleton', `data-id="${p.id}"`, 'small')}</div>` : ''}
     ${intelFor(p)}
     <label>${esc(spec.bodyLabel || 'Draft')}<textarea name="body" rows="${p.kind === 'article' || p.kind === 'video' ? 18 : 10}" data-keep="body:${p.id}" data-count="${spec.bodyUnit || 'w'}" placeholder="Ugly first drafts welcome.">${esc(text)}</textarea></label>

@@ -161,11 +161,13 @@ function onEnter() {
 // ---------------- live counters ----------------
 const CJK = /[㐀-鿿豈-﫿぀-ヿ가-힯]/g;
 function measure(text, unit) {
-  const t = text.trim(); const cjk = (t.match(CJK) || []).length;
-  if (unit === 'c') return [[...t].length + cjk, 'chars'];
+  const t = text.trim(); const cjk = (t.match(CJK) || []).length; const chars = [...t].length;
+  const zh = chars > 0 && cjk / chars > 0.3;   // same rule as the scorer: Chinese text is counted in 字
+  if (unit === 'c') return zh ? [chars, '字'] : [chars + cjk, 'chars'];
   if (unit === 'posts') return [t ? t.split(/\n\s*\n/).filter((x) => x.trim()).length : 0, 'posts'];
   if (unit === 'lines') return [t ? t.split('\n').filter((x) => x.trim()).length : 0, 'lines'];
-  return [(t.replace(CJK, ' ').match(/[A-Za-z0-9$%][A-Za-z0-9'’$%.\-]*/g) || []).length + Math.round(cjk / 1.7), 'words'];
+  const latin = (t.replace(CJK, ' ').match(/[A-Za-z0-9$%][A-Za-z0-9'’$%.\-]*/g) || []).length;
+  return zh ? [cjk + latin, '字'] : [latin + Math.round(cjk / 1.7), 'words'];
 }
 function updateCount(el) {
   const out = document.querySelector(`[data-count-for="${CSS.escape(el.dataset.keep)}"]`); if (!out) return;

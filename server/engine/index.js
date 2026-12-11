@@ -445,11 +445,7 @@ function newWords(body, base, total) { if (!base) return total; const a = wordBa
 function setHook(p, h) { const old = p.hook; p.hook = h.text; p.hookScore = { score: h.score, grade: h.grade, type: h.type }; return swapHook(p, old, h.text); }
 // A piece is only as strong as the line people see first: the craft score cannot run more than 14 points
 // ahead of the hook, so a C hook never banks as craft A.
-function craftOf(p) {
-  const c = craftScore(p); const h = p.hookScore?.score;
-  if (typeof h === 'number' && c.score > h + 14) { const score = h + 14; return { score, grade: gradeOf(score), capped: true, uncapped: c.score }; }
-  return c;
-}
+const craftOf = (p) => craftScore(p);   // the scorer holds craft to the hook's level (hook + 12 at most)
 function recraft(p) { if (p.preflight) p.craft = craftOf(p); }
 function logPush(S, key, row, max) { const L = (S.log ||= { hooks: [], drafts: [] }); (L[key] ||= []).push(row); if (L[key].length > max) L[key].shift(); }
 function adaptBody(orig, kind, limit) {
@@ -592,7 +588,7 @@ A['piece.hook'] = (S, E, ctx, a) => {
   bump(S, 'hooks');
   const rank = gradeRank(r.grade);
   if (rank >= 2) {
-    bump(S, 'hooks_b'); bump(S, `hooks_type_${r.type}`); if (r.stats.words <= 9) bump(S, 'hooks_short_b');
+    bump(S, 'hooks_b'); bump(S, `hooks_type_${r.type}`); if (r.stats.short ?? r.stats.words <= 9) bump(S, 'hooks_short_b');
     // a formula card that landed counts for its own move too, whatever the classifier called the line
     const ft = formula && onFormula ? CARD_BY_ID[formula].type : null; if (ft && ft !== r.type) bump(S, `hooks_type_${ft}`);
   }
@@ -655,7 +651,7 @@ A['piece.draft'] = (S, E, ctx, a) => {
     grantXp(S, E, ctx, 8 * (gradeRank(r.grade) - gradeRank(p.draftBest || prev.grade)), 'Draft polished', { skill: 'story' });
     if (gradeRank(r.grade) >= 3 && !p.draftA) { bump(S, 'drafts_a'); p.draftA = true; }
   } else if (!r.complete) {
-    E.push({ type: 'toast', tone: 'info', text: r.measure.n < spec.bodyMin ? `Saved. ${spec.bodyMin - r.measure.n} more ${r.measure.unit} to reach the minimum.` : 'Saved. Not quite complete yet — check the tips.' });
+    E.push({ type: 'toast', tone: 'info', text: r.measure.n < (r.measure.min ?? spec.bodyMin) ? `Saved. ${(r.measure.min ?? spec.bodyMin) - r.measure.n} more ${r.measure.unit} to reach the minimum.` : 'Saved. Not quite complete yet — check the tips.' });
   }
   if (r.complete) p.draftBest = ['D', 'C', 'B', 'A', 'S'][Math.max(gradeRank(p.draftBest || 'D'), gradeRank(r.grade))];
   return { draft: p.draftScore, cleared: cleared.length };
@@ -665,7 +661,7 @@ A['piece.package'] = (S, E, ctx, a) => {
   const p = getPiece(S, a.id); if (p.status === 'shipped') throw err('This piece already shipped.');
   if (!p.draftDone) throw err('Finish the draft first.');
   const pkg = {}; for (const [k, v] of Object.entries(a.pkg || {})) pkg[k] = clip(String(v ?? ''), 5000);
-  const r = scorePackage(pkg, pctx(S, p));
+  const r = scorePackage(pkg, { ...pctx(S, p), body: p.body });
   const wasDone = p.packageDone;
   p.pkg = pkg; p.packageScore = r; p.updatedAt = ctx.now; recraft(p);
   touchFlow(S, E, ctx);
