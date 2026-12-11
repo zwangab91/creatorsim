@@ -115,6 +115,7 @@ function mo(S, E, ctx, key, vars = {}, from = 'mo') {
   if (!pool.length) return;
   const always = MO_ALWAYS.has(key);
   if (!always && (S.settings?.quietMo || S.settings?.focus || ctx.now - (S._moAt || 0) < MO_GAP_MS)) return; // quiet mode: milestones only
+  if (S.settings?.focus && key === 'levelUp') return;   // Focus mode already shows the level as one line
   const recent = S._moRecent || [];
   const fresh = pool.filter((l) => !recent.includes(l));
   if (!fresh.length && !always) return;
