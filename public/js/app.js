@@ -55,8 +55,12 @@ function burst() {
 // One action can complete a story step, two quests and a trophy at once. Rewards are
 // stacked into a single toast so the screen stays readable; modals keep a fixed order.
 function handleEvents(events = []) {
+  // Focus mode: nothing covers the page. One XP line, at most two reward lines, levels and banked pieces as a line each.
+  const focus = !!G.S?.settings?.focus;
   const xp = events.filter((e) => e.type === 'xp');
-  if (xp.length) {
+  if (xp.length && focus) {
+    toast(`<b class="xpn">+${xp.reduce((a, e) => a + e.amount, 0)} XP</b>`, 'xp', 2600);
+  } else if (xp.length) {
     const total = xp.reduce((a, e) => a + e.amount, 0);
     const reasons = xp.slice(0, 5).map((e) => `${esc(e.reason)} +${e.amount}${e.flow > 1 ? ` <span class="mult" title="Flow bonus">Flow ×${e.flow}</span>` : ''}${e.skillPct > 0 ? ` <span class="mult skillmult" title="${esc(e.skill || 'Skill')} skill bonus">+${e.skillPct}% skill</span>` : ''}`).join('<br>') + (xp.length > 5 ? `<br>+${xp.length - 5} more` : '');
     toast(`<b class="xpn">+${total} XP</b><div class="small">${reasons}</div>`, 'xp'); SFX.xp();
@@ -79,7 +83,7 @@ function handleEvents(events = []) {
     else if (e.type === 'dareDone') { line('✎', `Editor's dare beaten${e.third ? ' — all three on this piece' : ''}`, `${esc(e.text)} · +${e.coins}¢`); sfx = 'quest'; }
     else if (e.type === 'notesFixed') line('✎', `${e.n} editor's note${e.n > 1 ? 's' : ''} cleared`, esc((e.notes || []).slice(0, 2).join(' · ')));
     else if (e.type === 'encore') { line('✦', e.n > 1 ? 'Double Encore board is up' : 'Encore board is up', 'Three bigger asks. Rare pack in the chest.'); }
-    else if (e.type === 'headliner') { if (e.won) { line('🎤', `Headliner #${e.n} is yours`, `“${esc(e.line)}” goes on your Marquee · +${e.reward.coins}¢ · rare pack`); confetti = true; sfx = 'quest'; } else line('🎤', 'The locks held', `${esc((e.broke || []).slice(0, 2).join(' · '))}${e.left > 0 ? ` · another take: ${e.retry}¢` : ''}`); }
+    else if (e.type === 'headliner') { if (e.won) { line('🎤', `Headliner #${e.n} is yours`, `“${esc(e.line)}” goes on your Marquee · +${e.reward.coins}¢ · rare pack`); confetti = true; sfx = 'quest'; } else line('🎤', e.near ? 'One lock short' : 'The locks held', `${esc((e.broke || []).slice(0, 2).join(' · '))}${e.left > 0 ? (e.near ? ' · the next take is free' : ` · another take: ${e.retry}¢`) : ''}`); }
     else if (e.type === 'callshot') { line('🎯', e.won ? `Called ${esc(e.call)}, hit ${esc(e.rank)}: +${e.payout - e.stake}¢` : `Called ${esc(e.call)}, landed ${esc(e.rank)}: −${e.stake}¢`, e.won ? `${e.stake}¢ became ${e.payout}¢` : 'The call was the bet. Run it back.'); if (e.won) confetti = true; }
     else if (e.type === 'stake') line(e.won ? '¢' : '¢', e.won ? `High Stakes: +${e.amount}¢` : `High Stakes: −${e.amount}¢`, '');
     else if (e.type === 'chapter') { line('📖', `New chapter: ${esc(e.name)}`, esc(e.intro)); cls = 'unlock'; }
@@ -91,17 +95,20 @@ function handleEvents(events = []) {
     else if (e.type === 'bought') toast(`<b>Bought ${esc(e.name)}</b><div class="small">−${e.price}¢</div>`);
     else if (e.type === 'sprintDone') { toast(`<b>⏱ ${e.total} pts — rank ${esc(e.rank)}</b><div class="small">${e.pb && e.prevBest ? `New personal best (was ${e.prevBest}). ` : ''}+${e.coins}¢</div>`, 'quest', 8000); if (e.pb || ['A', 'S', 'S+', 'SS'].includes(e.rank)) confetti = true; sfx = 'quest'; }
   }
-  if (lines.length) {
+  if (lines.length && focus) {
+    toast(lines.slice(0, 2).join('') + (lines.length > 2 ? `<div class="small">+${lines.length - 2} more in Activity on Home</div>` : ''), `${cls} rewards`, 4200);
+  } else if (lines.length) {
     const shown = lines.slice(0, 4).join('') + (lines.length > 4 ? `<div class="small">+${lines.length - 4} more — all of it is in Activity on Home</div>` : '');
     toast(shown, `${cls} rewards`, 6500 + Math.min(4, lines.length) * 1200);
     if (sfx) SFX[sfx]();
   }
-  if (confetti) burst();
+  if (confetti && !focus) burst();
   // Mo: one line per action, letters first
   const mos = events.filter((e) => e.type === 'mo'); const say = mos.find((e) => e.letter) || mos[0];
   if (say) toast(`<span class="mo-av">${say.from === 'algo' ? '◌' : 'Mo'}</span><div>${esc(say.text)}</div>`, `mo ${say.from}`, 9000);
   // modals, always in the same order: what you made → what you earned → what you pulled
   for (const e of events.filter((x) => x.type === 'finished')) {
+    if (focus && e.mode !== 'shipped') { toast(`<b>Banked: ${esc(e.craft.grade)} ${e.craft.score}</b><div class="small">“${esc(clip(e.topic, 60))}” is in the Vault.</div>`, 'quest', 5000); continue; }
     SFX.grade(); if (e.mode === 'shipped') burst();
     modal(`<div class="lvlup"><div class="eyebrow">${e.mode === 'shipped' ? 'Shipped — it is live on the real internet' : 'Banked in the Vault'}</div>${gradeBadge(e.craft.grade, 'xxl')}<div class="lvlup-t">Craft score ${e.craft.score}/100</div><div class="small">“${esc(clip(e.topic, 80))}”</div>
       ${e.mode === 'shipped' ? `<div class="small">${e.verified ? 'Verified live ✓ — real numbers will show up when you sync.' : 'Saved on your honor — log its numbers when you check in.'} Come back in 24h for the stats check-in.</div>` : '<div class="small">It counts as finished. Polish it, work the production board, or ship it from the Vault any time for the big loot.</div>'}
@@ -113,17 +120,22 @@ function handleEvents(events = []) {
   if (racing && lvls.length) { heldLevelups.push(...lvls); toast(`<b>⬆ Level ${lvls[lvls.length - 1].level}</b><div class="small">Details when the run is over.</div>`, 'unlock', 4000); }
   const due = racing ? [] : [...heldLevelups.splice(0), ...lvls];
   // Two or three levels from one action arrive as one dialog, not a stack of them.
-  if (due.length) {
+  if (due.length && focus) {
+    const e = due[due.length - 1]; const unlocks = due.flatMap((x) => x.unlocks || []);
+    toast(`<b>⬆ Level ${e.level} — ${esc(e.title)}</b><div class="small">${unlocks.length ? `Unlocked: ${esc(unlocks.map((u) => u.name).join(', '))}. ` : ''}${esc(due.map((x) => rewardText(x.reward)).filter(Boolean).join(' · '))}</div>`, 'unlock', 7000);
+  } else if (due.length) {
     const e = due[due.length - 1]; const unlocks = due.flatMap((x) => x.unlocks || []); const rewards = due.map((x) => rewardText(x.reward)).filter(Boolean);
     SFX.level(); burst();
     modal(`<div class="lvlup"><div class="eyebrow">Level up${due.length > 1 ? ` — ${due.length} levels at once` : ''}</div><div class="lvlup-n">Level ${e.level}</div><div class="lvlup-t">${esc(e.title)}</div>
       ${unlocks.length ? `<div class="lvlup-unlocks">${unlocks.map((u) => `<div class="lvlup-unlock" data-card><b>🔓 ${esc(u.name)}</b><div class="small">${esc(u.blurb || '')}${u.where ? ` <i>${esc(u.where)}.</i>` : ''}</div></div>`).join('')}</div>` : ''}
       <div class="small">Reward: ${esc(rewards.join(' · ')) || '—'}</div>
-      <button type="button" class="btn primary big" data-act="closeModal">Let's go</button></div>`, `Level ${e.level}`);
+      <button type="button" class="btn primary big" data-act="closeModal">Let's go</button>
+      ${e.level <= 4 && !(G.S.counters?.focus_toggles > 0) ? '<div class="small dim focus-offer">Rather not be interrupted? <button type="button" class="linkbtn" data-act="focusOn">Switch to Focus mode</button>: levels, loot and banked pieces become one quiet line each. Change it any time in You → Settings.</div>' : ''}</div>`, `Level ${e.level}`);
   }
   for (const e of events.filter((x) => x.type === 'pack')) {
     SFX.pack();
-    modal(`<div class="packopen"><div class="eyebrow">${e.rare ? 'Rare pack' : 'Card pack'} opened — ${e.cards.length} cards</div><div class="pack-cards">${e.cards.map((c, i) => `<div class="flip" style="animation-delay:${i * 0.12}s">${cardFace(card(c.id), c.isNew, 1)}<div class="small center">${c.isNew ? '<b>NEW</b>' : `duplicate → +${c.dust}¢`}</div></div>`).join('')}</div>
+    modal(`<div class="packopen"><div class="eyebrow">${e.rare ? 'Rare pack' : 'Card pack'} opened — ${e.cards.length} cards</div><div class="pack-cards">${e.cards.map((c, i) => `<div class="flip" style="animation-delay:${i * 0.12}s">${cardFace(card(c.id), true, 1)}<div class="small center">${c.isNew ? '<b>NEW</b>' : `duplicate → +${c.dust}¢`}</div></div>`).join('')}</div>
+      ${G.V.loot?.odds ? `<div class="dim small">Per card: common ${G.V.loot.odds.common}% · rare ${G.V.loot.odds.rare}% · epic ${G.V.loot.odds.epic}% · legendary ${G.V.loot.odds.legendary}%. An epic is certain within ${G.V.loot.epicIn} more pack${G.V.loot.epicIn > 1 ? 's' : ''}, a legendary within ${G.V.loot.legendaryIn}.</div>` : ''}
       <button type="button" class="btn primary big" data-act="closeModal">Add to binder</button></div>`, 'Pack opened');
   }
 }
@@ -335,6 +347,10 @@ const H = {
   sprintNext: async () => { const d = await act({ type: 'sprint.next' }, { noRender: true }); if (d) { const run = G.S.sprint.run; G.ui.sprint.t0 = Date.now(); G.ui.sprint.key = `${run.id}:${run.idx}`; } render(); document.querySelector('[data-form="sprint"] textarea')?.focus(); },
   sprintKeep: (el) => act({ type: 'sprint.keep', i: Number(el.dataset.i) }),
   quietMo: async (el) => { await act({ type: 'profile.update', quietMo: el.dataset.on === '1' }); },
+  focusOn: async () => { closeModal(); await act({ type: 'profile.update', focus: true }); toast('<b>Focus mode is on.</b><div class="small">No more dialogs for levels or banked pieces. Turn it off in You → Settings.</div>', 'quest', 6000); },
+  planDay: async (el) => { const d = await act({ type: 'piece.plan', id: el.dataset.id, day: el.dataset.day || null }); if (d) toast(el.dataset.day ? `<b>Posting day set: ${esc(el.dataset.day)}</b><div class="small">It is on your Home calendar.</div>` : 'Posting day cleared.', 'quest'); },
+  planPick: async (el) => { if (!el.value) return; const d = await act({ type: 'piece.plan', id: el.dataset.id, day: el.value }); if (d) toast(`<b>Posting day set: ${esc(el.value)}</b><div class="small">It is on your Home calendar.</div>`, 'quest'); },
+  focusToggle: async (el) => { await act({ type: 'profile.update', focus: el.dataset.on === '1' }); },
   dareTake: async (el) => { await act({ type: 'piece.dare', id: el.dataset.id }); },
   claimEnvelope: async (el) => { await act({ type: 'inbox.claim', id: el.dataset.id }); },
   redpenAsk: async (el) => { await act({ type: 'piece.redpen', id: el.dataset.id }); },
@@ -386,17 +402,17 @@ const H = {
     render();
   },
   // profile & session
-  saveProfile: async (el) => { const f = form(el, 'profile'); await act({ type: 'profile.update', name: f.name, niche: f.niche, nicheLabel: f.nicheLabel, title: f.title || null, lang: f.lang, sound: f.sound, quietMo: f.quietMo }); toast('Saved.', 'info'); },
+  saveProfile: async (el) => { const f = form(el, 'profile'); await act({ type: 'profile.update', name: f.name, niche: f.niche, nicheLabel: f.nicheLabel, title: f.title || null, lang: f.lang, sound: f.sound, quietMo: f.quietMo, focus: f.focus }); toast('Saved.', 'info'); },
   exportSave: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(G.S, null, 1)], { type: 'application/json' })); a.download = `creatorsim-${G.S.profile.name || 'save'}.json`; a.click(); },
   newGame: async () => { if (!confirm('Start a brand-new game? Your current save stays on disk but this browser will forget it.')) return; localStorage.removeItem('creatorsim.pid'); location.hash = ''; location.reload(); },
   logoffAsk: () => {
-    const s = G.V.session || {}; const mins = Math.floor((Date.now() - (s.start || Date.now())) / 60000);
+    const s = G.V.session || {}; const mins = Math.floor((Date.now() - (s.start || Date.now())) / 60000); G.ui.logoffAt = Date.now();
     modal(`<div class="logoff" data-form="logoff"><div class="eyebrow">Log off</div><h2>${mins} minutes · +${num(s.xp || 0)} XP this session</h2>
       <div class="small">Still on the table: ${G.V.daily.quests.filter((q) => !q.done).length} daily quest(s), ${G.V.bounties.length} bounties${G.S.packs + G.S.rarePacks ? `, ${G.S.packs + G.S.rarePacks} unopened pack(s)` : ''}${G.V.nextUnlock ? `, ${esc(G.V.nextUnlock.name)} in ${num(G.V.nextUnlock.xpLeft)} XP` : ''}.</div>
       <label>Before you go — what made you stop? (optional, helps the game get better)<textarea name="reason" rows="3" maxlength="600" placeholder="e.g. out of time / ran out of things I wanted to do / something annoyed me…"></textarea></label>
       <div class="bar"><button type="button" class="btn primary" data-act="logoff">Log off</button><button type="button" class="btn" data-act="closeModal">Keep playing</button></div></div>`, 'Log off');
   },
-  logoff: async (el) => { const f = form(el, 'logoff'); closeModal(); const d = await act({ type: 'session.end', reason: f.reason }, { noRender: true, force: true }); if (d) G.ui.loggedOff = true; render(); },
+  logoff: async (el) => { const f = form(el, 'logoff'); closeModal(); const d = await act({ type: 'session.end', reason: f.reason, waitedMs: G.ui.logoffAt ? Date.now() - G.ui.logoffAt : 0 }, { noRender: true, force: true }); if (d) G.ui.loggedOff = true; render(); },
   resume: async () => { G.ui.loggedOff = false; await act({ type: 'session.start', tz: new Date().getTimezoneOffset() }, { force: true }); nav('home'); },
 };
 
@@ -407,7 +423,7 @@ function prompterOpen(p) {
   if (!p || !String(p.body || '').trim()) return toast('There is no script to read yet.', 'bad');
   prompterClose();
   const lines = String(p.body).split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const m = /^[\[【]([^\]】]{1,40})[\]】]\s*(.*)$/.exec(l); return m ? { beat: m[1], text: m[2] } : { text: l }; });
-  TP.words = lines.reduce((a, l) => a + tpWords(l.text), 0); TP.wpm = Number(keep('tp:wpm', 150)); TP.size = Number(keep('tp:size', 44)); TP.mirror = false; TP.y = 0; TP.open = true;
+  TP.words = lines.reduce((a, l) => a + tpWords(l.text), 0); TP.wpm = Number(keep('tp:wpm', 150)); TP.size = Number(keep('tp:size', 44)); TP.mirror = false; TP.y = 0; TP.open = true; TP.pid = p.id; TP.played = 0; TP.credited = !p.preflight;
   const root = document.createElement('div'); root.id = 'prompter'; root.className = 'prompter'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Teleprompter');
   root.innerHTML = `<div class="tp-bar"><button type="button" class="btn primary small" data-act="tpToggle" id="tp-play">▶ Start (Space)</button>
     <span class="tp-group">Pace <button type="button" class="btn small" data-act="tpSpeed" data-d="-10" aria-label="Slower">−</button> <b id="tp-wpm"></b> <button type="button" class="btn small" data-act="tpSpeed" data-d="10" aria-label="Faster">+</button></span>
@@ -432,8 +448,12 @@ function tpPlay(on) {
   const step = (now) => {
     if (!TP.playing) return;
     const text = document.getElementById('tp-text'); const dur = Math.max(1, (TP.words / TP.wpm) * 60);
+    TP.played += (now - TP.last) / 1000;
     TP.y += ((now - TP.last) / 1000) * (text.scrollHeight / dur); TP.last = now; sc.scrollTop = TP.y;
-    if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2) return tpPlay(false);
+    const atEnd = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2;
+    // Thirty seconds on the prompter, or the whole script if it is shorter, is a rehearsal.
+    if (!TP.credited && (TP.played >= 30 || (atEnd && TP.played >= 5))) { TP.credited = true; act({ type: 'piece.rehearse', id: TP.pid }, { noRender: true, force: true }).then((d) => { if (d && !d.result?.again) toast('<b>Read-through counted.</b><div class="small">That is production work: it keeps today\'s streak alive.</div>', 'quest', 4500); }); }
+    if (atEnd) return tpPlay(false);
     TP.raf = requestAnimationFrame(step);
   };
   TP.raf = requestAnimationFrame(step);
@@ -479,7 +499,7 @@ setInterval(() => {
   const bar = document.getElementById('flowbar');
   if (bar && Number(bar.dataset.left) > 0) { const left = Math.max(0, Number(bar.dataset.left) - 1000); bar.dataset.left = left; bar.style.width = `${(left / Number(bar.dataset.window)) * 100}%`; if (left === 0) bar.closest('.flow')?.classList.remove('on'); }
 }, 1000);
-setInterval(() => { const el = document.getElementById('sessclock'); if (el) el.textContent = `${Math.max(0, Math.floor((Date.now() - Number(el.dataset.start)) / 60000))}m`; }, 15000);
+setInterval(() => { const el = document.getElementById('sessclock'); if (el) { const m = Math.max(0, Math.floor((Date.now() - Number(el.dataset.start)) / 60000)); el.textContent = `${m}m`; el.parentElement?.setAttribute('aria-label', `Session time ${m} minutes`); } }, 15000);
 // Sprint clock: counts down from when this client saw the round start; fires the buzzer once.
 setInterval(() => {
   const run = G.S?.sprint?.run; if (!run || run.done || !run.timed || G.route !== 'sprint') return;

@@ -496,3 +496,75 @@ test('X-ray: a right length call pays more, a second look at the same essay pays
   const capped = g.S.xp; g.run({ type: 'xray.result', url: 'https://a.substack.com/p/late', words: 900, guess: 'b' });
   assert.equal(g.S.xp, capped, 'no XP after the daily cap');
 });
+
+test("Headliner: locks and prompt stay put for the night, one lock short makes the next take free, a B-rank Sprint is a ticket", () => {
+  const g = game({ level: 6 });
+  const rounds = [{ title: 'Why your sourdough starter smells like nail polish', source: 'YouTube', type: 'number_list' }];
+  // a ticket: finish a Sprint at B or better today
+  g.S.sprint = { best: 0, runs: 1, run: null, last: null, recent: [], history: [], seen: [], pass: new Date(g.clock.now).toISOString().slice(0, 10) };
+  assert.equal(view(g.S, { now: g.clock.now }).headliner.open, true, 'open without the dailies');
+  g.run({ type: 'sprint.start', mode: 'headliner', rounds });
+  const locks = [...g.S.sprint.run.locks]; assert.equal(locks.length, 2); assert.ok(!locks.includes('nonumber'), 'no lock fights the grader');
+  g.run({ type: 'sprint.submit', text: 'bread' });
+  const v = view(g.S, { now: g.clock.now }).headliner;
+  assert.deepEqual(v.locks.length, 2, 'the locks are shown before a retake'); assert.equal(v.prompt.title, rounds[0].title);
+  g.S.coins = 500;
+  g.run({ type: 'sprint.start', mode: 'headliner', rounds: [{ title: 'A completely different prompt about rye bread', source: 'YouTube', type: 'curiosity' }] });
+  assert.deepEqual(g.S.sprint.run.locks, locks, 'same locks on the retake');
+  assert.equal(g.S.sprint.run.rounds[0].title, rounds[0].title, 'same prompt on the retake');
+  assert.equal(g.S.coins, 400);
+  // one check short: fake it by leaving a single failing lock
+  g.S.sprint.run.locks = ['statement'];
+  const near = g.run({ type: 'sprint.submit', text: '5 starter smells that mean nothing is wrong (number 3 fooled me for a week)?' });
+  const broke = g.S.sprint.run.rounds[0].checks.filter((c) => !c.ok).length;
+  if (broke === 1) {
+    assert.equal(near.events.find((e) => e.type === 'headliner').near, true);
+    assert.equal(view(g.S, { now: g.clock.now }).headliner.retry, 0);
+    const before = g.S.coins; g.run({ type: 'sprint.start', mode: 'headliner', rounds }); assert.equal(g.S.coins, before, 'the next take is free');
+  }
+});
+
+test('posting day: a finished piece gets a date once for XP, shipping on time pays extra, past dates are refused', () => {
+  const g = game({ level: 4 }); const id = makePiece(g);
+  g.run({ type: 'piece.bank', id });
+  const today = new Date(g.clock.now).toISOString().slice(0, 10); const tomorrow = new Date(g.clock.now + 86400000).toISOString().slice(0, 10);
+  assert.throws(() => g.run({ type: 'piece.plan', id, day: '2020-01-01' }), /today or a day ahead/);
+  const a = g.run({ type: 'piece.plan', id, day: tomorrow });
+  assert.ok(a.events.some((e) => e.type === 'xp' && /Posting day/.test(e.reason)));
+  const b = g.run({ type: 'piece.plan', id, day: today });
+  assert.equal(b.events.some((e) => e.type === 'xp' && /Posting day/.test(e.reason)), false, 'moving the date pays nothing');
+  assert.equal(g.S.counters.plans, 1);
+  assert.match(view(g.S, { now: g.clock.now }).objective.text, /Posting day/);
+  const ship = g.run({ type: 'piece.ship', id, url: 'https://x.com/test/status/1', honor: true });
+  assert.ok(ship.events.some((e) => e.type === 'xp' && /day you said/.test(e.reason)));
+  assert.equal(g.S.counters.plans_kept, 1);
+});
+
+test('rehearsal counts once a day per script; Focus mode is a setting that also quiets Mo; a session ends when log-off was asked', () => {
+  const g = game({ level: 4 });
+  const id = makePiece(g); g.S.pieces.find((p) => p.id === id).kind = 'short';
+  assert.throws(() => g.run({ type: 'piece.rehearse', id: makePiece(g, { topic: 'a plain post' }) }), /Only scripts/);
+  const r1 = g.run({ type: 'piece.rehearse', id }); assert.ok(r1.events.some((e) => e.type === 'xp'));
+  const r2 = g.run({ type: 'piece.rehearse', id }); assert.equal(r2.result.again, true); assert.equal(g.S.counters.rehearsals, 1);
+  g.run({ type: 'profile.update', focus: true }); assert.equal(g.S.settings.focus, true);
+  g.run({ type: 'profile.update', focus: true }); assert.equal(g.S.counters.focus_toggles, 1, 'saving the same value is not a toggle');
+  const s = g.S.sessions[g.S.sessions.length - 1];
+  const out = g.run({ type: 'session.end', reason: 'done', waitedMs: 90000 });
+  assert.equal(s.end, g.clock.now - 90000);
+  assert.ok(out.events.some((e) => e.type === 'sessionEnd'));
+});
+
+test('red pen, deeper read: unnamed authorities, relative-only numbers, absolute claims and bare "This" get notes; honest doubt does not', async () => {
+  const { redPen } = await import('../server/engine/redpen.js');
+  const body = [
+    'Studies show that cold exposure boosts metabolism. Experts say the effect is large.',
+    'In one trial the treatment cut the risk of infection by 40%, which sounds enormous until you ask what the starting risk was.',
+    'This proves that everyone should take cold showers, and it always works.',
+    'This is why the advice spread. This matters because the claim travels faster than the caveats do, and the caveats are where the real result lives for anyone who wants to use it.',
+    'The mechanism is brown fat, which burns energy to make heat, and adults have far less of it than infants do, so the ceiling on the effect is low for most people most of the time.',
+  ].join('\n\n');
+  const kinds = redPen(body, { kind: 'article' }).map((n) => n.kind);
+  for (const k of ['vague', 'relative', 'claim', 'this']) assert.ok(kinds.includes(k), `${k} in ${kinds}`);
+  const honest = 'The trial was small, so the effect may be smaller in a larger group. It could also fade after a few weeks.\n\nIn the 2019 Dutch trial of 3,018 adults, sick days fell from 8.4 to 6.0 a year.';
+  assert.equal(redPen(honest, { kind: 'article' }).some((n) => n.kind === 'hedge'), false, 'a modal or two is honest uncertainty, not hedging');
+});

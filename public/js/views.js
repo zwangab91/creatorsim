@@ -117,6 +117,8 @@ function madeThisSession(s) {
   const ideas = S.ideas.filter((i) => i.ts >= t0).length; if (ideas) rows.push(`<li>${ideas} new idea${ideas > 1 ? 's' : ''} in the bank.</li>`);
   return rows.length ? `<div class="tomorrow made"><div class="eyebrow">What you made</div><ul>${rows.join('')}</ul></div>` : '';
 }
+// Chinese creators count 字, not words: two 字 are one word of credit.
+const wordsLabel = (n) => (G.S?.profile?.lang === 'zh' ? `${num(n * 2)} 字` : `${num(n)} words`);
 export function loggedOff() {
   const { S, V } = G; const s = S.sessions[S.sessions.length - 1] || {};
   const mins = Math.floor(((s.end || s.last || Date.now()) - (s.start || Date.now())) / 60000);
@@ -126,7 +128,7 @@ export function loggedOff() {
     <p class="lede">${mins} min · +${num((s.xpEnd ?? S.xp) - (s.xpStart || 0))} XP · Level ${V.level.level} ${esc(V.level.rank)} · 🔥 ${S.streak.current}-day streak</p>
     ${madeThisSession(s)}
     <div class="tomorrow"><div class="eyebrow">Waiting for you next time</div>
-      <ul><li>3 fresh daily quests + a chest</li><li>Your streak: come back tomorrow to make it ${S.streak.current + 1}${(() => { const r = (V.streakLadder || []).find((x) => x.day === S.streak.current + 1); return r ? ` — day-${r.day} reward: ${esc(rewardText(r.reward))}` : ''; })()}</li>${Object.keys(S.platforms).length ? '<li>Real numbers to collect from your linked accounts</li>' : '<li>Link a real account and your next post counts for real</li>'}${V.nextUnlock ? `<li>${esc(V.nextUnlock.name)} unlocks in ${num(V.nextUnlock.xpLeft)} XP</li>` : ''}</ul></div>
+      <ul><li>3 fresh daily quests + a chest</li><li>Your streak: come back tomorrow to make it ${S.streak.current + 1}${(() => { const r = (V.streakLadder || []).find((x) => x.day === S.streak.current + 1); return r ? ` — day-${r.day} reward: ${esc(rewardText(r.reward))}` : ''; })()}</li>${Object.keys(S.platforms).length ? '<li>Real numbers to collect from your linked accounts</li>' : '<li>Link a real account and your next post counts for real</li>'}${V.nextUnlock ? `<li>${esc(V.nextUnlock.name)} unlocks in ${num(V.nextUnlock.xpLeft)} XP</li>` : ''}${(() => { const pl = S.pieces.filter((p) => p.status !== 'shipped' && p.plan?.day).sort((a, b) => (a.plan.day < b.plan.day ? -1 : 1)); const shelf = S.pieces.filter((p) => p.status === 'banked' && !p.plan?.day).length; return pl.length ? `<li>Posting day: “${esc(clip(pl[0].topic, 40))}” — ${esc(dayLabel(pl[0].plan.day, V.today))}${pl.length > 1 ? ` (+${pl.length - 1} more on the calendar)` : ''}</li>` : shelf ? `<li>${shelf} finished piece${shelf > 1 ? 's' : ''} in the Vault without a posting day</li>` : ''; })()}${V.headliner && !V.headliner.won ? '<li>A new Headliner: one prompt, one take, a rare pack</li>' : ''}</ul></div>
     ${btn('Start a new session →', 'resume', '', 'primary big')}
   </div></main>`;
 }
@@ -141,15 +143,16 @@ export function home() {
     <h1>${esc(o.text)}</h1>
     <p>${esc([o.sub, o.hint].filter(Boolean).join(' · '))}</p>
     ${btn(esc(o.cta || 'Go') + ' →', 'go', `data-to="${o.go}" ${o.pieceId ? `data-piece="${o.pieceId}"` : ''}`, 'primary big')}
-    ${S.profile.goal ? `<div class="dim small goal-line">Your goal: “${esc(S.profile.goal)}” · ${num(S.counters.pieces_done || 0)} piece${(S.counters.pieces_done || 0) === 1 ? '' : 's'} finished, ${num(S.counters.shipped || 0)} shipped for real, ${num(S.counters.words || 0)} words drafted so far.</div>` : ''}
+    ${S.profile.goal ? `<div class="dim small goal-line">Your goal: “${esc(S.profile.goal)}” · ${num(S.counters.pieces_done || 0)} piece${(S.counters.pieces_done || 0) === 1 ? '' : 's'} finished, ${num(S.counters.shipped || 0)} shipped for real, ${wordsLabel(S.counters.words || 0)} drafted so far.</div>` : ''}
   </section>
   ${lootBar(true)}
   <div class="grid4">
     <section class="tile" aria-label="Level"><div class="eyebrow">Level ${V.level.level}</div><div class="big">${esc(V.level.rank)}</div>${meter('XP to next level', V.level.into, V.level.need, 'xp')}${V.nextUnlock ? `<div class="dim small">Next unlock: <b>${esc(V.nextUnlock.name)}</b> at Lv ${V.nextUnlock.level}</div>` : ''}</section>
     <section class="tile" aria-label="Streak"><div class="eyebrow">Creation streak</div><div class="big">🔥 ${S.streak.current} <small>day${S.streak.current === 1 ? '' : 's'}</small></div><div class="dim small">Best ${S.streak.best} · ${S.streak.lastDay === V.today ? 'today is safe ✓' : 'write one hook today to keep it'}${S.streak.freezes ? ` · ❄ ${S.streak.freezes}` : ''}</div>${streakStrip()}</section>
     <section class="tile" aria-label="Real fame"><div class="eyebrow">Real followers</div>${linked.length ? `<div class="big">${compact(V.fame.total)}</div><div class="dim small">${esc(V.fame.tier)} · +${num(V.fame.gain)} since you joined</div>` : `<div class="big">—</div><div class="dim small">Not linked yet. ${btn('Link a real account', 'nav', 'data-to="channels"', 'link')}</div>`}</section>
-    <section class="tile" aria-label="Session"><div class="eyebrow">This session</div><div class="big">+${num(V.session?.xp || 0)} <small>XP</small></div><div class="dim small">${V.session?.minutes ?? 0} min in · ${num(S.counters.words || 0)} words written all-time · ${num(S.counters.pieces_done || 0)} piece${(S.counters.pieces_done || 0) === 1 ? '' : 's'} finished</div></section>
+    <section class="tile" aria-label="Session"><div class="eyebrow">This session</div><div class="big">+${num(V.session?.xp || 0)} <small>XP</small></div><div class="dim small">${V.session?.minutes ?? 0} min in · ${wordsLabel(S.counters.words || 0)} written all-time · ${num(S.counters.pieces_done || 0)} piece${(S.counters.pieces_done || 0) === 1 ? '' : 's'} finished</div></section>
   </div>
+  ${calendarBlock()}
   <div class="grid2">
     <section class="panel" aria-label="Story"><h2>Story</h2>${storyBlock(true)}</section>
     <section class="panel" aria-label="Activity"><h2>Activity</h2><ul class="feed">${S.feed.slice(0, 12).map((f) => `<li><span class="feed-icon">${esc(f.icon)}</span>${esc(f.text)} <span class="dim">${ago(f.ts)}</span></li>`).join('') || '<li class="dim">Nothing yet. Go make something.</li>'}</ul></section>
@@ -339,7 +342,7 @@ function draftPanel(p, spec) {
 // Once a draft grades A or S the notes run dry; the dare is the harder ask that keeps a good writer working.
 const DARE_NAMES = { meter: 'Lift the low meter', cut: 'Cut 15%', tight: 'No long sentences', number: 'One more figure', question: 'End on a question' };
 // Red pen: the second pass. Notes quote the writer's own lines; each is fixed by an edit or kept as written.
-const RED_PEN_NAMES = { source: 'Source the figure', jargon: 'Explain the term', cut: 'Cut the longest paragraph', runon: 'Split the run-on', hedge: 'Commit', filler: 'Cut the filler', pet: 'Vary the pet word', link: 'Link the source', weak: 'Lead with the actor' };
+const RED_PEN_NAMES = { source: 'Source the figure', vague: 'Name the authority', relative: 'Show the real numbers', claim: 'Defend it or scale it back', jargon: 'Explain the term', cut: 'Cut the longest paragraph', runon: 'Split the run-on', hedge: 'Say the doubt once', this: 'Name the “this”', filler: 'Cut the filler', pet: 'Vary the pet word', link: 'Link the source', weak: 'Lead with the actor' };
 function redPenBlock(p) {
   if (!p.draftDone || p.status === 'shipped' || !p.draftScore || !['B', 'A', 'S'].includes(p.draftScore.grade)) return '';
   const rp = p.redpen || { passes: 0, notes: [] }; const open = rp.notes.filter((n) => n.state === 'open'); const fixed = rp.notes.filter((n) => n.state === 'fixed'); const stet = rp.notes.filter((n) => n.state === 'stet');
@@ -357,7 +360,7 @@ function dareBlock(p) {
   if (done.length >= 3) return `<div class="dare" data-card aria-label="Editor's dare"><span class="eyebrow">Editor's dares</span> All three beaten on this piece. It is as tight as the editor can measure.${doneLine}</div>`;
   if (!top) return `<div class="dare" data-card aria-label="Editor's dare"><span class="eyebrow">Editor's dares</span> Dares come back when this draft is graded A or S again.${doneLine}</div>`;
   if (p.dare) return `<div class="dare on" data-card aria-label="Editor's dare"><span class="eyebrow">Editor's dare · +30 XP · +12¢</span><div><b>${esc(p.dare.text)}</b></div><div class="dim small">Edit the draft above, then Save &amp; score to check it.</div><div class="bar">${btn('Different dare', 'dareTake', `data-id="${p.id}"`, 'small')}${btn('Drop it', 'dareDrop', `data-id="${p.id}"`, 'ghost small')}</div>${doneLine}</div>`;
-  return `<div class="dare" data-card aria-label="Editor's dare"><span class="eyebrow">Editor's dare · optional</span><div>This draft already grades <b>${esc(p.draftScore.grade)}</b>${p.draftScore.grade === 'S' ? ', so the notes have nothing left to say' : ''}. Want a harder ask? One checkable challenge on this same draft — +30 XP and +12¢ if you beat it, ${3 - done.length} left on this piece.</div><div class="bar">${btn('Take a dare', 'dareTake', `data-id="${p.id}"`, 'small primary')}</div>${doneLine}</div>`;
+  return `<div class="dare" data-card aria-label="Editor's dare"><span class="eyebrow">Editor's dare · optional</span><div>This draft already grades <b>${esc(p.draftScore.grade)}</b>${p.draftScore.grade === 'S' && !(p.draftScore.notes || []).some((n) => !n.positive) ? ', so the notes have nothing left to say' : p.draftScore.grade === 'S' ? '. The notes above are polish' : ''}. Want a harder ask? One checkable challenge on this same draft — +30 XP and +12¢ if you beat it, ${3 - done.length} left on this piece.</div><div class="bar">${btn('Take a dare', 'dareTake', `data-id="${p.id}"`, 'small primary')}</div>${doneLine}</div>`;
 }
 
 // Chinese platforms name the parts of a post differently; show their own words next to ours.
@@ -425,6 +428,26 @@ function shotList(p) {
   const total = beats.reduce((a, b) => a + secs(b.text), 0);
   return `<details class="shots"><summary>Shot list — ${beats.length} beats, about ${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')} spoken</summary><table class="board"><thead><tr><th>Shot</th><th>Beat</th><th>What is said</th><th>Runs</th><th>Got it</th></tr></thead><tbody>${beats.map((b, i) => `<tr><td>${i + 1}</td><td><b>${esc(b.name)}</b></td><td class="dim small">${esc(clip(b.text, 110))}</td><td>${secs(b.text)}s</td><td><input type="checkbox" data-keep="shot:${p.id}:${i}" aria-label="Shot ${i + 1} filmed" ${keep(`shot:${p.id}:${i}`, false) ? 'checked' : ''}></td></tr>`).join('')}</tbody></table><div class="dim small">Timings assume a speaking pace of 150 words a minute. Tick shots as you film them; the ticks stay on this device.</div></details>`;
 }
+// Posting day: a banked piece gets a date instead of a shelf.
+const dayLabel = (day, today) => { const d = Math.round((Date.parse(day) - Date.parse(today)) / 86400000); const wd = new Date(`${day}T12:00:00Z`).toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }); return d === 0 ? `today (${wd})` : d === 1 ? `tomorrow (${wd})` : d < 0 ? `${wd} — ${-d} day${d === -1 ? '' : 's'} ago` : `${wd} — in ${d} days`; };
+const plusDays = (today, n) => new Date(Date.parse(today) + n * 86400000).toISOString().slice(0, 10);
+function planBar(p) {
+  if (p.status === 'shipped') return '';
+  const today = G.V.today; const pl = p.plan;
+  const quick = [['Today', 0], ['Tomorrow', 1], ['In 3 days', 3], ['Next week', 7]].map(([t, n]) => btn(t, 'planDay', `data-id="${p.id}" data-day="${plusDays(today, n)}"`, 'small')).join('');
+  if (pl?.day) return `<div class="plan set" aria-label="Posting day" data-card><div><span class="eyebrow">🗓 Posting day</span> <b>${esc(dayLabel(pl.day, today))}</b>${pl.day < today ? ' ' + chip('overdue', 'warn') : ''}</div><div class="dim small">Ship it on or before that day for +30 XP and +20¢ on top of the ship loot. Home shows it on the calendar.</div><div class="bar">${quick}${btn('Clear', 'planDay', `data-id="${p.id}" data-day=""`, 'ghost small')}</div></div>`;
+  return `<div class="plan" aria-label="Posting day" data-card><div><span class="eyebrow">🗓 Not posting tonight?</span> <b>Give it a posting day.</b></div><div class="dim small">A piece with a date gets made. It goes on your Home calendar, and shipping on or before the day pays extra.</div><div class="bar">${quick}<input type="date" min="${today}" aria-label="Pick another date" data-act-change="planPick" data-id="${p.id}"></div></div>`;
+}
+function calendarBlock() {
+  const { S, V } = G; const today = V.today;
+  const planned = S.pieces.filter((p) => p.status !== 'shipped' && p.plan?.day).sort((a, b) => (a.plan.day < b.plan.day ? -1 : 1));
+  const shelf = S.pieces.filter((p) => p.status === 'banked' && !p.plan?.day);
+  if (!planned.length && !shelf.length) return '';
+  return `<section class="panel" aria-label="Posting calendar"><h2>Posting calendar</h2>
+    ${planned.map((p) => `<div class="cal-row ${p.plan.day < today ? 'late' : p.plan.day === today ? 'today' : ''}" data-card><span class="cal-day">${esc(dayLabel(p.plan.day, today))}</span><span>${platChip(p.platform, p.kind)} <b>${esc(clip(p.topic, 60))}</b>${p.craft ? ` <span class="dim small">craft ${esc(p.craft.grade)}</span>` : ''}${(G.V.production?.[p.kind] || []).length ? ` <span class="dim small">· production ${(p.prod || []).length}/${G.V.production[p.kind].length}</span>` : ''}</span>${btn('Open', 'go', `data-to="studio" data-piece="${p.id}"`, 'small')}</div>`).join('')}
+    ${shelf.length ? `<div class="dim small">${planned.length ? 'Also in' : 'In'} the Vault with no date: ${shelf.slice(0, 3).map((p) => `<button type="button" class="linkbtn" data-act="go" data-to="studio" data-piece="${p.id}">${esc(clip(p.topic, 40))}</button>`).join(' · ')}${shelf.length > 3 ? ` and ${shelf.length - 3} more` : ''}. Open one and pick a posting day.</div>` : ''}
+  </section>`;
+}
 function shipPanel(p) {
   const P = plat(p.platform); const caps = G.meta.caps[p.platform] || {};
   const text = shipText(p);
@@ -436,6 +459,7 @@ function shipPanel(p) {
     <div class="scoreline">${gradeBadge(p.craft?.grade, 'xl')}<div><div class="eyebrow">Craft score</div><div class="score">${p.craft?.score ?? '–'}<small>/100</small></div></div></div>
     ${p.craft?.capped ? `<div class="dim small">Held back by the hook (${p.hookScore?.grade} ${p.hookScore?.score}): the rest of the piece scores ${p.craft.uncapped}, but nobody reads a strong draft behind a weak first line. Reopen the Hook stage to lift the cap.</div>` : ''}
     ${p.todo?.length ? `<div class="note">Still open from pre-flight: ${p.todo.map(esc).join(' · ')}</div>` : ''}
+    ${planBar(p)}
     ${needsMaking ? productionBoard(p) : ''}
     ${shotList(p)}
     <ol class="shipsteps">
@@ -485,10 +509,16 @@ function shippedPanel(p) {
 export function quests() {
   const { S, V } = G;
   const groups = {}; for (const a of V.achievements) (groups[a.group] ||= []).push(a);
-  const trophies = Object.values(groups).map((list) => {
+  // Trophies you are close to come first; the long tail folds away so the page is a to-do list, not a catalogue.
+  const closeness = (list) => { const next = list.find((a) => !a.done); if (!next) return -1; return (next.progress || 0) / Math.max(1, next.goal) + (list.some((a) => a.done) ? 0.25 : 0); };
+  const ordered = Object.values(groups).sort((a, b) => closeness(b) - closeness(a));
+  const tiles = ordered.map((list) => {
     const next = list.find((a) => !a.done) || list[list.length - 1]; const doneN = list.filter((a) => a.done).length;
     return `<div class="trophy ${doneN ? 'has' : ''} ${doneN === list.length ? 'max' : ''}" data-card><div class="trophy-name">${doneN ? '🏆' : '○'} ${esc(next.name)}</div><div class="dim small">${esc(next.blurb)}</div>${next.done ? '<div class="dim small">Complete</div>' : meter('progress', next.progress, next.goal, 'slim')}<div class="dim small">${doneN}/${list.length} tiers · +${next.coins}¢</div></div>`;
-  }).join('');
+  });
+  const near = ordered.filter((l) => closeness(l) > 0).length; const showN = Math.max(6, Math.min(12, near));
+  const trophies = tiles.slice(0, showN).join('');
+  const moreTrophies = tiles.length > showN ? `<details class="more-trophies"><summary>${tiles.length - showN} more trophy lines</summary><div class="trophy-grid">${tiles.slice(showN).join('')}</div></details>` : '';
   return `
   <h1>Quests</h1>
   ${S.chests.length ? `<section class="panel chests" aria-label="Chests"><h2>Loot waiting</h2>${S.chests.map((c) => `<div class="chest" data-card><b>🎁 ${esc(c.name)}</b> <span class="dim">${esc(rewardText(c.reward))}</span> ${btn('Open', 'openChest', `data-id="${c.id}"`, 'primary small')}</div>`).join('')}</section>` : ''}
@@ -501,7 +531,7 @@ export function quests() {
       <section class="panel" aria-label="Weekly quests"><h2>This week</h2>${V.weekly.map((q) => quest(q)).join('')}</section>
     </div>
   </div>
-  <section class="panel" aria-label="Trophies"><h2>Trophies ${V.trophies.done}/${V.trophies.total}</h2><div class="trophy-grid">${trophies}</div></section>`;
+  <section class="panel" aria-label="Trophies"><h2>Trophies ${V.trophies.done}/${V.trophies.total}</h2><div class="dim small">Closest first.</div><div class="trophy-grid">${trophies}</div>${moreTrophies}</section>`;
 }
 
 // ---------------- channels ----------------
@@ -630,20 +660,20 @@ export function sprint() {
     body = `<div class="result" aria-label="Headliner result" data-card><div class="result-head">${gradeBadge(r.grade, 'xl')}<div><div class="eyebrow">🎤 Tonight's Headliner — ${run.won ? 'every lock open' : 'the locks held'}</div><div class="score">${r.craft}<small> craft</small></div></div></div>
       <div class="dim small">${esc(r.source)} · “${esc(clip(r.title, 90))}”</div><div class="dim">“${esc(r.text || '(blank)')}”</div>
       <ul class="locks">${(r.checks || []).map((c) => `<li class="${c.ok ? 'ok' : 'bad'}">${c.ok ? '✓' : '✗'} ${esc(c.text)}</li>`).join('')}</ul>
-      ${run.won ? `<div class="chase"><b>On the Marquee.</b> +${h.reward?.xp} XP, +${h.reward?.coins}¢ and a rare pack. A new Headliner opens tomorrow.</div>` : `<div class="chase"><b>${(r.checks || []).filter((c) => !c.ok).length} lock${(r.checks || []).filter((c) => !c.ok).length > 1 ? 's' : ''} short.</b> ${h.left > 0 ? `New prompt, new locks: another take costs ${h.retry}¢ (${h.left} left tonight).` : 'No takes left tonight.'}</div>`}
-      <ul class="tips">${(r.tips || []).map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>
-      <div class="bar">${!run.won && h.left > 0 ? btn(`Another take — ${h.retry}¢`, 'sprintStart', `data-mode="headliner"${S.coins < h.retry ? ' disabled' : ''}`, 'rare big') : ''}${r.text && r.text.length >= 6 ? (r.kept ? chip('in Idea Bank', 'ok') : btn('Keep in Idea Bank', 'sprintKeep', 'data-i="0"', 'small')) : ''}${btn('Done', 'sprintDismiss', '', '')}</div>`;
+      ${run.won ? `<div class="chase"><b>On the Marquee.</b> +${h.reward?.xp} XP, +${h.reward?.coins}¢ and a rare pack. A new Headliner opens tomorrow.</div>` : `<div class="chase"><b>${(r.checks || []).filter((c) => !c.ok).length} lock${(r.checks || []).filter((c) => !c.ok).length > 1 ? 's' : ''} short.</b> ${h.left > 0 ? (h.free ? `One short is the take that stings, so the next one is on the house. Same prompt, same locks (${h.left} left tonight).` : `Same prompt, same locks, and now you know them: another take costs ${h.retry}¢ (${h.left} left tonight).`) : 'No takes left tonight.'}</div>`}
+      ${r.drill ? `<div class="dim small drillnote">Drill rule: a figure you invent against the clock counts half. With ${r.drill.figures.map((f) => `“${esc(f)}”`).join(', ')} this line reads ${r.drill.full}; without, ${r.drill.bare}. Your score is the middle.</div>` : ''}<ul class="tips">${(r.tips || []).map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>
+      <div class="bar">${!run.won && h.left > 0 ? btn(h.free ? 'Another take — free' : `Another take — ${h.retry}¢`, 'sprintStart', `data-mode="headliner"${!h.free && S.coins < h.retry ? ' disabled' : ''}`, 'rare big') : ''}${r.text && r.text.length >= 6 ? (r.kept ? chip('in Idea Bank', 'ok') : btn('Keep in Idea Bank', 'sprintKeep', 'data-i="0"', 'small')) : ''}${btn('Done', 'sprintDismiss', '', '')}</div>`;
   } else if (run.done) {
     const rank = sp.last?.rank || 'D'; const best = hard ? sp.gbest : sp.best; const pb = run.total >= (best || 0) && (sp.runs || 0) > 1;
     body = `<div class="result" aria-label="Sprint result" data-card><div class="result-head">${gradeBadge(rank, 'xl')}<div><div class="eyebrow">${hard ? 'Gauntlet' : 'Run'} complete${pb ? ' · personal best' : ''}</div><div class="score">${run.total}<small>/${max}</small></div></div></div>
       <div class="dim small">Best ${num(best || 0)} · ${ranksFor(n)}</div>
-      ${(() => { const up = [...cfg.ranks].reverse().map(([g, v]) => [g, Math.round((v * n) / cfg.rounds)]).find(([, v]) => v > run.total); const weak = [...run.rounds].sort((a, b) => (a.pts || 0) - (b.pts || 0))[0]; return up ? `<div class="chase"><b>${up[1] - run.total} points to rank ${esc(up[0])}.</b> Your weakest round gave ${weak?.pts ?? 0} of 120${weak && !weak.typeHit ? ' and missed its move (+10)' : ''}.</div>` : `<div class="chase"><b>Top rank.</b> ${max - run.total} points were still on the table.</div>`; })()}
+      ${(() => { const up = [...cfg.ranks].reverse().map(([g, v]) => [g, Math.round((v * n) / cfg.rounds)]).find(([, v]) => v > run.total); const weak = [...run.rounds].sort((a, b) => (a.pts || 0) - (b.pts || 0))[0]; return up ? `<div class="chase"><b>${up[1] - run.total} points to rank ${esc(up[0])}.</b> Round ${run.rounds.indexOf(weak) + 1} was your weakest: ${weak?.pts ?? 0} of 120 points (craft ${weak?.craft ?? 0}${weak?.typeHit ? ' + 10 move' : ''}${weak?.speed ? ` + ${weak.speed} speed` : ''})${weak && !weak.typeHit ? '. It missed its move, which is +10' : ''}.</div>` : `<div class="chase"><b>Top rank.</b> ${max - run.total} points were still on the table.</div>`; })()}
       ${!hard && unlocked('gauntlet') && (S.counters.gauntlets || 0) === 0 ? `<div class="chase">The Gauntlet is open: ${cfg.gauntlet.rounds} prompts, ${cfg.gauntlet.limitMs / 1000} seconds each, double loot. ${btn('Enter the Gauntlet', 'sprintStart', 'data-mode="gauntlet"', 'rare small')}</div>` : ''}</div>
       <div class="variants" aria-label="Your sprint hooks"><div class="eyebrow">Your hooks — keep the ones worth making</div>${run.rounds.map((r, i) => roundRow(r, i, true)).join('')}</div>
       <div class="bar">${btn(hard ? 'Run the Gauntlet again →' : 'Run it back →', 'sprintStart', hard ? 'data-mode="gauntlet"' : `data-timed="${run.timed ? 1 : 0}"`, 'primary big')}${hard ? btn('Back to the 5-round Sprint', 'sprintDismiss', '', '') : ''}${btn('Done', 'sprintDismiss', '', '')}</div>${hist}`;
   } else {
     const r = run.rounds[run.idx]; const k = `sprint:${run.id}:${run.idx}`;
-    const LOCK_TEXT = { short: '9 words or fewer (16 字)', number: 'has a number in it', nonumber: 'no digits anywhere', noI: 'no “I”, “my” or “me” (不用“我”)', you: 'speaks to “you” (对“你”说)' };
+    const LOCK_TEXT = { short: '9 words or fewer (16 字)', number: 'has a number in it', nohype: 'no exclamation marks, no ALL-CAPS words', statement: 'a statement, not a question', noI: 'no “I”, “my” or “me” (不用“我”)', you: 'speaks to “you” (对“你”说)' };
     const head = run.mode === 'headliner'
       ? `<div class="sprint-head"><span class="eyebrow">🎤 Tonight's Headliner · one take</span></div><ul class="locks"><li>🔒 grade A or better (${G.V.headliner?.need || 80}+)</li><li>🔒 land the move below</li><li>🔒 beat the clock</li>${(run.locks || []).map((k) => `<li>🔒 ${esc(LOCK_TEXT[k] || k)}</li>`).join('')}</ul>`
       : `<div class="sprint-head"><span class="eyebrow">${hard ? 'Gauntlet · ' : ''}Round ${run.idx + 1} of ${n}</span><span class="pts">${run.total} pts so far</span></div>`;
@@ -658,7 +688,7 @@ export function sprint() {
       body = `${head}${prompt}<div class="result" aria-label="Round result" data-card><div class="result-head">${gradeBadge(r.grade, 'xl')}<div><div class="eyebrow">+${r.pts} points</div><div class="score">${r.craft}<small> craft</small></div></div></div>
         <div class="dim">“${esc(r.text || '(blank)')}”</div>
         <div class="sprint-break">${chip(`craft ${r.craft}`)} ${chip(r.typeHit ? `${m.hookTypes[r.type]} landed +10${r.got && r.got !== r.type && m.hookTypes[r.got] ? ` (also reads as ${m.hookTypes[r.got]})` : ''}` : `${m.hookTypes[r.type]} missed${r.got ? ` — read as ${m.hookTypes[r.got] || r.got}` : ''}`, r.typeHit ? 'ok' : '')} ${run.timed ? chip(r.late ? 'over time — craft halved' : `speed +${r.speed}`, r.late ? '' : 'ok') : ''}</div>
-        <ul class="tips">${(r.tips || []).map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>
+        ${r.drill ? `<div class="dim small drillnote">Drill rule: a figure you invent against the clock counts half. With ${r.drill.figures.map((f) => `“${esc(f)}”`).join(', ')} this line reads ${r.drill.full}; without, ${r.drill.bare}. Your score is the middle.</div>` : ''}<ul class="tips">${(r.tips || []).map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>
         <div class="bar">${last ? '' : btn('Next round →', 'sprintNext', '', 'primary big')}${r.text && r.text.length >= 6 ? (r.kept ? chip('in Idea Bank', 'ok') : btn('Keep in Idea Bank', 'sprintKeep', `data-i="${run.idx}"`, 'small')) : ''}</div>`;
     }
   }
@@ -670,8 +700,10 @@ function subjectOf(title, zh) {
   let t = String(title || '').replace(/\s+/g, ' ').replace(/https?:\/\/\S+/g, '').replace(/^[^\p{L}\p{N}“"'(]+/u, '').trim();
   if (zh) { const head = t.split(/[！!？?。，,：:｜|—~…]/).find((x) => [...x.trim()].length >= 5) || t; return [...head.trim()].slice(0, 18).join(''); }
   const lead = t.match(/^[^:—–|]{3,40}[:—–|]\s+(.{12,})$/); if (lead && lead[1].split(' ').length >= 3) t = lead[1];
-  const clause = t.split(/[.!?;]| [—–|] /)[0].trim(); const words = (clause.split(' ').length >= 3 ? clause : t).split(' ');
-  const out = words.slice(0, 9).join(' ').replace(/[,:;'"“”‘’(]+$/, '');
+  // a full stop only ends the clause when a space follows it: "PJ.2.1", "GPT-4.5" and "$1.2M" stay whole
+  t = t.replace(/[“”"]/g, '’').replace(/^’|’(?=\s|$)/g, (q, i) => (i === 0 ? '‘' : '’')).replace(/(\s)’(?=\S)/g, '$1‘');
+  const clause = t.split(/[.!?;](?=\s|$)| [—–|] /)[0].trim(); const words = (clause.split(' ').length >= 3 ? clause : t).split(' ');
+  const out = words.slice(0, 9).join(' ').replace(/[,:;'"“”(]+$/, '');
   return `“${out}${words.length > 9 ? '…' : ''}”`;
 }
 
@@ -680,10 +712,10 @@ function headlinerPanel() {
   const { S, V } = G; const h = V.headliner; if (!h) return '';
   const wall = (S.marquee || []).length ? `<details class="marquee"><summary>Your Marquee — ${S.marquee.length} winning line${S.marquee.length > 1 ? 's' : ''}</summary>${S.marquee.slice(0, 20).map((w) => `<div class="marquee-row"><b>#${w.n}</b> “${esc(w.line)}” <span class="dim small">${esc(w.grade)} ${w.craft} · on “${esc(clip(w.title, 50))}” · ${ago(w.ts)}</span></div>`).join('')}</details>` : '';
   const prize = `+${h.reward.xp} XP · +${h.reward.coins}¢ · a rare pack · your line on the Marquee`;
-  if (!h.open) return `<div class="headliner locked" data-card aria-label="Tonight's Headliner"><span class="eyebrow">🎤 Tonight's Headliner · locked</span><div>One real prompt, one take, ${Math.round(h.limitMs / 1000)} seconds, five locks. It opens when today's daily quests are done. <span class="dim small">Prize: ${prize}.</span></div>${wall}</div>`;
+  if (!h.open) return `<div class="headliner locked" data-card aria-label="Tonight's Headliner"><span class="eyebrow">🎤 Tonight's Headliner · locked</span><div>One real prompt, one take, ${Math.round(h.limitMs / 1000)} seconds, five locks. It opens when today's daily quests are done, or the moment you finish a Sprint at rank B or better today. <span class="dim small">Prize: ${prize}.</span></div>${wall}</div>`;
   if (h.won) return `<div class="headliner won" data-card aria-label="Tonight's Headliner"><span class="eyebrow">🎤 Tonight's Headliner · won</span><div>It is yours tonight. A new one opens tomorrow.</div>${wall}</div>`;
   if (h.left <= 0) return `<div class="headliner" data-card aria-label="Tonight's Headliner"><span class="eyebrow">🎤 Tonight's Headliner · closed</span><div>That was the last take for tonight. A new one opens tomorrow.</div>${wall}</div>`;
-  return `<div class="headliner open" data-card aria-label="Tonight's Headliner"><span class="eyebrow">🎤 Tonight's Headliner · open</span><div><b>One real prompt. One take. ${Math.round(h.limitMs / 1000)} seconds.</b> Your hook has to grade A, land the move it is asked for, beat the clock and get through two more locks you only see when the curtain goes up.</div><div class="dim small">Prize: ${prize}. ${h.tries ? `Take ${h.tries + 1} of 4 costs ${h.retry}¢.` : 'The first take is free; each one after costs coins.'}</div><div class="bar">${btn(h.tries ? `Another take — ${h.retry}¢` : 'Step on stage', 'sprintStart', `data-mode="headliner"${h.tries && S.coins < h.retry ? ' disabled' : ''}`, 'rare big')}</div>${wall}</div>`;
+  return `<div class="headliner open" data-card aria-label="Tonight's Headliner"><span class="eyebrow">🎤 Tonight's Headliner · open</span><div><b>One real prompt. One take. ${Math.round(h.limitMs / 1000)} seconds.</b> Your hook has to grade A, land the move it is asked for, beat the clock and get through two more locks${h.locks ? '' : ' you only see when the curtain goes up'}.</div>${h.locks ? `<ul class="locks">${h.locks.map((t) => `<li>🔒 ${esc(t)}</li>`).join('')}</ul>${h.prompt ? `<div class="dim small">Tonight's prompt: “${esc(clip(h.prompt.title, 90))}”</div>` : ''}` : ''}<div class="dim small">Prize: ${prize}. ${h.tries ? (h.free ? `Take ${h.tries + 1} of 4 is free: the last one was a single lock short.` : `Take ${h.tries + 1} of 4 costs ${h.retry}¢. Same prompt, same locks. Miss by one and the next take is free.`) : 'The first take is free. A retake is the same prompt and the same locks, and costs coins unless you missed by one.'}</div><div class="bar">${btn(h.tries ? (h.free ? 'Another take — free' : `Another take — ${h.retry}¢`) : 'Step on stage', 'sprintStart', `data-mode="headliner"${h.tries && !h.free && S.coins < h.retry ? ' disabled' : ''}`, 'rare big')}</div>${wall}</div>`;
 }
 
 // ---------------- series ----------------
@@ -730,7 +762,7 @@ export function scout() {
     const open = ui.angleFor === t.id;
     const zh = S.profile.lang === 'zh'; const videoish = ['video', 'short', 'carousel'].includes(plat(S.profile.mains[0]).kinds?.[0]);
     const tpl = (zh ? ZH_ANGLES : m.angles).filter((a) => videoish || !/60 seconds|Reacting to|60秒|reaction/i.test(a)); const at = ui.angleSeed % Math.max(1, tpl.length - 4);
-    const angles = open ? tpl.slice(at, at + 5).map((a) => a.replaceAll('{trend}', t.kind === 'post' && t.author ? (zh ? `${t.author}这条动态` : `${t.author}’s post`) : subjectOf(t.title, zh)).replaceAll('{niche}', zh ? (S.profile.nicheLabel || '我这个领域') : (S.profile.nicheLabel || `people into ${niche}`))) : [];
+    const angles = open ? tpl.slice(at, at + 5).map((a) => a.replaceAll('{trend}', t.kind === 'post' && t.author ? (zh ? `${t.author}这条动态` : `${t.author}’s post`) : subjectOf(t.title, zh)).replaceAll('{niche}', zh ? (S.profile.nicheLabel && [...S.profile.nicheLabel].length <= 12 ? S.profile.nicheLabel : '我这个领域') : (S.profile.nicheLabel && S.profile.nicheLabel.split(/\s+/).length <= 4 && !/[,;:]/.test(S.profile.nicheLabel) ? S.profile.nicheLabel : `people into ${niche}`))) : [];
     return `<div class="trend ${open ? 'open' : ''}" data-card>
       <div class="trend-head">${chip(t.sourceLabel, 'src')} <b>${esc(clip(t.title, 120))}</b>${t.metricValue != null ? ` <span class="dim small">${compact(t.metricValue)} ${esc(t.metricLabel || '')}</span>` : ''}${t.author || agoDays(t) ? ` <span class="dim small">${[t.author ? esc(t.author) : '', agoDays(t) ? esc(agoDays(t)) : ''].filter(Boolean).join(' · ')}</span>` : ''}</div>
       ${t.blurb ? `<div class="dim small">${esc(clip(t.blurb, 160))}</div>` : ''}
@@ -950,7 +982,8 @@ export function profile() {
     <div class="row3"><label>Title shown next to your name<select name="title"><option value="">${esc(V.level.rank)} (your level rank)</option>${S.titles.map((t) => `<option ${S.title === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
     <label>Content language<select name="lang"><option value="en" ${S.profile.lang !== 'zh' ? 'selected' : ''}>English</option><option value="zh" ${S.profile.lang === 'zh' ? 'selected' : ''}>中文</option></select></label>
     <label class="check"><input type="checkbox" name="sound" ${S.settings.sound ? 'checked' : ''}> Sound effects</label>
-    <label class="check"><input type="checkbox" name="quietMo" ${S.settings.quietMo ? 'checked' : ''}> Quiet Mo — milestones only, no running commentary</label></div>
+    <label class="check"><input type="checkbox" name="quietMo" ${S.settings.quietMo ? 'checked' : ''}> Quiet Mo — milestones only, no running commentary</label>
+    <label class="check"><input type="checkbox" name="focus" ${S.settings.focus ? 'checked' : ''}> Focus mode — no dialogs for levels or banked pieces, one quiet line per reward</label></div>
     <div class="bar">${btn('Save settings', 'saveProfile', '', 'primary small')}${btn('Export my save', 'exportSave', '', 'small')}${btn('Start over (new game)', 'newGame', '', 'ghost small')}</div>
   </section>`;
 }

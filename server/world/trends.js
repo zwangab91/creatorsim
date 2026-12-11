@@ -837,6 +837,10 @@ export function fairPair(a, b) {
     const [old, young] = a.ageDays >= b.ageDays ? [a, b] : [b, a];
     if (young.ageDays < 3) return false;
     if (old.ageDays / Math.max(1, young.ageDays) > 3 && young.ageDays < 90 && old.metricValue > young.metricValue) return false;
+    // Inside the first year a head start still shows: when the older one is ahead and has had twice the time, the clock won, not the title.
+    if (old.ageDays / Math.max(1, young.ageDays) > 2 && young.ageDays < 365 && old.metricValue > young.metricValue) return false;
+    // Titles from another era of the platform are trivia, not a read of what works now.
+    if (old.ageDays > 2920) return false;
   }
   return true;
 }

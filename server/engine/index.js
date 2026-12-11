@@ -113,7 +113,7 @@ function mo(S, E, ctx, key, vars = {}, from = 'mo') {
   const pool = (MO_LINES[key] && MO_LINES[key].length ? MO_LINES[key] : FALLBACK_MO[key]) || [];
   if (!pool.length) return;
   const always = MO_ALWAYS.has(key);
-  if (!always && (S.settings?.quietMo || ctx.now - (S._moAt || 0) < MO_GAP_MS)) return; // quiet mode: milestones only
+  if (!always && (S.settings?.quietMo || S.settings?.focus || ctx.now - (S._moAt || 0) < MO_GAP_MS)) return; // quiet mode: milestones only
   const recent = S._moRecent || [];
   const fresh = pool.filter((l) => !recent.includes(l));
   if (!fresh.length && !always) return;
@@ -223,6 +223,8 @@ function questAvailable(S, q) {
   if (q.real && !Object.keys(S.platforms).length) return false;
   return true;
 }
+// Chinese drafts are counted in 字 on the page, so word quests read in 字 too: two 字 are one word of credit.
+function questText(S, def) { return S.profile.lang === 'zh' && def.metric === 'words' ? def.text.replace(/([\d,]+)( more)? words/i, (m, n) => `${(Number(n.replace(/,/g, '')) * 2).toLocaleString('en-US')} 字`) : def.text; }
 function mkQuest(S, def) { return { id: def.id, base: S.counters[def.metric] || 0, done: false }; }
 function questProgress(S, def, q) { return Math.max(0, Math.min(def.goal, (S.counters[def.metric] || 0) - (def.abs ? 0 : q.base))); }
 
@@ -319,7 +321,7 @@ function settle(S, E, ctx) {
       const def = DAILY_POOL.find((d) => d.id === q.id); if (!def || q.done) continue;
       if (questProgress(S, def, q) >= def.goal) {
         q.done = true; changed = true; bump(S, 'quests_daily');
-        E.push({ type: 'quest', kind: 'daily', text: def.text, reward: def.reward });
+        E.push({ type: 'quest', kind: 'daily', text: questText(S, def), reward: def.reward });
         feed(S, ctx, '☀', `Daily: ${def.text}`);
         giveLoot(S, E, ctx, def.reward, 'Daily quest');
         if (S.daily.quests.every((x) => x.done) && S.daily.chest === 'locked') {
@@ -332,7 +334,7 @@ function settle(S, E, ctx) {
       const def = ENCORE_POOL.find((d) => d.id === q.id); if (!def || q.done) continue;
       if (questProgress(S, def, q) >= def.goal) {
         q.done = true; changed = true;
-        E.push({ type: 'quest', kind: 'encore', text: def.text, reward: def.reward });
+        E.push({ type: 'quest', kind: 'encore', text: questText(S, def), reward: def.reward });
         feed(S, ctx, '✦', `Encore: ${def.text}`);
         giveLoot(S, E, ctx, def.reward, 'Encore quest');
         if (S.daily.encore.quests.every((x) => x.done) && S.daily.encore.chest === 'locked') {
@@ -345,7 +347,7 @@ function settle(S, E, ctx) {
       const def = WEEKLY_POOL.find((d) => d.id === q.id); if (!def || q.done) continue;
       if (questProgress(S, def, q) >= def.goal) {
         q.done = true; changed = true;
-        E.push({ type: 'quest', kind: 'weekly', text: def.text, reward: def.reward });
+        E.push({ type: 'quest', kind: 'weekly', text: questText(S, def), reward: def.reward });
         feed(S, ctx, '📅', `Weekly: ${def.text}`);
         giveLoot(S, E, ctx, def.reward, 'Weekly quest');
       }
@@ -359,7 +361,7 @@ function settle(S, E, ctx) {
         const heat = 1 + Math.min(10, S.bountyHeat.n - 1) * 0.1;
         const rw = { xp: Math.round(def.reward.xp * heat), coins: Math.round(def.reward.coins * heat) };
         if (S.bountyHeat.n % 5 === 0) rw.packs = 1;
-        E.push({ type: 'quest', kind: 'bounty', text: def.text, reward: rw, heat: Math.round(heat * 10) / 10 });
+        E.push({ type: 'quest', kind: 'bounty', text: questText(S, def), reward: rw, heat: Math.round(heat * 10) / 10 });
         feed(S, ctx, '◆', `Bounty: ${def.text}`);
         giveLoot(S, E, ctx, rw, 'Bounty');
       }
@@ -503,7 +505,9 @@ A['session.start'] = (S, E, ctx, a) => {
 };
 A['session.end'] = (S, E, ctx, a) => {
   const s = S.sessions[S.sessions.length - 1]; if (!s || s.end) return;
-  s.end = ctx.now; s.reason = clip(a.reason || '', 600) || null; s.xpEnd = S.xp;
+  // The session ends when the player asked to log off, not when they finished typing why.
+  const waited = Number(a.waitedMs); s.end = Math.max(s.start, ctx.now - (Number.isFinite(waited) && waited > 0 ? Math.min(Math.floor(waited), 20 * 60000) : 0));
+  s.reason = clip(a.reason || '', 600) || null; s.xpEnd = S.xp;
   setMax(S, 'longest_session_min', Math.floor((s.end - s.start) / 60000));
   mo(S, E, ctx, 'logoff');
   E.push({ type: 'sessionEnd', minutes: Math.floor((s.end - s.start) / 60000), xp: S.xp - s.xpStart, actions: s.actions });
@@ -544,6 +548,8 @@ A['profile.update'] = (S, E, ctx, a) => {
   if (a.title !== undefined && (a.title === null || S.titles.includes(a.title))) S.title = a.title;
   if (a.sound !== undefined) S.settings.sound = !!a.sound;
   if (a.quietMo !== undefined) S.settings.quietMo = !!a.quietMo;
+  // Focus mode: the same game with the volume down. Levels, banked pieces and trophies arrive as one line, Mo keeps to milestones.
+  if (a.focus !== undefined && !!a.focus !== !!S.settings.focus) { S.settings.focus = !!a.focus; bump(S, 'focus_toggles'); }
 };
 
 A['idea.add'] = (S, E, ctx, a) => {
@@ -696,8 +702,9 @@ A['piece.draft'] = (S, E, ctx, a) => {
   const prev = p.draftScore; const wasDone = p.draftDone;
   const notes = (r.notes || []).slice(0, 12);
   p.body = body; p.draftScore = { score: r.score, grade: r.grade, dims: r.dims, why: r.why || null, tips: r.tips, notes, measure: r.measure, complete: r.complete, calibration: r.calibration || null }; p.updatedAt = ctx.now;
-  const credit = newWords(body, p.prefill, r.words);
-  if (credit > p.wordsCounted && !/(.)\1{9,}/.test(body)) { bump(S, 'words', credit - p.wordsCounted); p.wordsCounted = credit; }
+  const zst = textStats(body); const zhDraft = zst.isCJK;
+  const credit = newWords(body, p.prefill, zhDraft ? Math.round(zst.zi / 2) : r.words);
+  if (credit > p.wordsCounted && !/([\p{L}\p{N}])\1{9,}/u.test(body)) { bump(S, 'words', credit - p.wordsCounted); p.wordsCounted = credit; }
   // A remix is a re-cut. The carried-over script, saved untouched, is not a finished draft for the new room.
   if (p.source === 'remix' && p.prefill && !wasDone && r.complete && credit < Math.max(10, Math.round((r.words || 0) * 0.2))) {
     p.draftScore.complete = false;
@@ -730,7 +737,7 @@ A['piece.draft'] = (S, E, ctx, a) => {
   if (r.complete && !wasDone) {
     p.draftDone = true; bump(S, 'drafts'); if (gradeRank(r.grade) >= 3) { bump(S, 'drafts_a'); p.draftA = true; }
     // The grade pays for quality, the word count pays for the work: a 500-word article earns more than a 60-word post at the same grade.
-    grantXp(S, E, ctx, DRAFT_XP[r.grade] + Math.min(120, Math.round(credit / 8)), `Draft complete (${r.grade}${credit >= 80 ? ` · ${credit} ${r.measure?.unit === '字' ? '字' : 'words'} written` : ''})`, { skill: 'story', flow: true });
+    grantXp(S, E, ctx, DRAFT_XP[r.grade] + Math.min(120, Math.round(credit / 8)), `Draft complete (${r.grade}${credit >= 80 ? ` · ${zhDraft ? `${credit * 2} 字` : `${credit} words`} written` : ''})`, { skill: 'story', flow: true });
     touchStreak(S, E, ctx);
     S.flags ||= {};
     if (gradeRank(r.grade) >= 2 && !S.flags.redpenTold && (S.counters.drafts || 0) >= 1) { S.flags.redpenTold = ctx.now; say(S, E, ctx, `Draft graded ${r.grade}. The meters only check that the parts are there. When you want an editor's read (the figure with no source, the paragraph to cut, the hedge to drop), ask for the red pen under the draft. It pays per note you fix.`, 'mo'); }
@@ -794,7 +801,7 @@ A['piece.redpen'] = (S, E, ctx, a) => {
   }
   for (const n of fresh) { rp.notes.push({ ...n, state: 'open', pass: rp.passes }); rp.seen.push(n.id); }
   E.push({ type: 'redpenPass', n: fresh.length, pass: rp.passes });
-  if (rp.passes === 1 && !(S.counters.redpen_fixed > 0)) say(S, E, ctx, `Second pass: ${fresh.length} notes in red. Each one quotes your own line and asks for one change. Fix it and save, or mark it "keep as written".`, 'mo');
+  if (rp.passes === 1 && !(S.counters.redpen_fixed > 0)) say(S, E, ctx, `Second pass: ${fresh.length} note${fresh.length === 1 ? '' : 's'} in red. Each one quotes your own line and asks for one change. Fix it and save, or mark it "keep as written".`, 'mo');
   return { notes: fresh.length };
 };
 
@@ -852,6 +859,32 @@ A['piece.prod'] = (S, E, ctx, a) => {
   return {};
 };
 
+// Posting day: a finished piece gets a date. Saying when is half of shipping, and it gives a banked piece somewhere to go.
+A['piece.plan'] = (S, E, ctx, a) => {
+  const p = getPiece(S, a.id); if (!p.preflight) throw err('Finish the piece first.');
+  if (p.status === 'shipped') throw err('That one is already live.');
+  if (a.day === null || a.day === '') { p.plan = null; p.updatedAt = ctx.now; return {}; }
+  const day = String(a.day || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day))) throw err('Pick a date.');
+  const today = dayKey(ctx.now, S.profile.tz);
+  if (day < today) throw err('Pick today or a day ahead.');
+  if (Date.parse(day) - Date.parse(today) > 60 * 86400000) throw err('Pick a day within the next two months. A date you can see is a date you keep.');
+  const first = !p.plan && !p.planPaid;
+  p.plan = { day, setAt: ctx.now }; p.updatedAt = ctx.now;
+  if (first) { p.planPaid = true; bump(S, 'plans'); if (capOk(S, ctx, 'plan', 4)) grantXp(S, E, ctx, 12, 'Posting day set', { skill: 'consistency' }); touchStreak(S, E, ctx); }
+  feed(S, ctx, '🗓', `Posting day for “${clip(p.topic, 44)}”: ${day}`);
+  return {};
+};
+// Rehearsal: a read-through on the teleprompter counts as production work, once a day per piece.
+A['piece.rehearse'] = (S, E, ctx, a) => {
+  const p = getPiece(S, a.id); if (!p.preflight) throw err('Finish the piece first.');
+  if (!['video', 'short'].includes(p.kind)) throw err('Only scripts get rehearsed.');
+  const today = dayKey(ctx.now, S.profile.tz); if (p.rehearsedDay === today) return { again: true };
+  p.rehearsedDay = today; p.rehearsals = (p.rehearsals || 0) + 1; p.updatedAt = ctx.now; bump(S, 'rehearsals');
+  if (capOk(S, ctx, 'rehearse', 4)) grantXp(S, E, ctx, 10, 'Read-through on the teleprompter', { skill: 'consistency' });
+  touchStreak(S, E, ctx);
+  return { rehearsals: p.rehearsals };
+};
+
 // a.post = verified real post from server (or null when platform can't be read); a.honor = accepted on honor
 A['piece.ship'] = (S, E, ctx, a) => {
   const p = getPiece(S, a.id); if (!p.preflight) throw err('Run pre-flight first.');
@@ -870,6 +903,7 @@ A['piece.ship'] = (S, E, ctx, a) => {
   grantXp(S, E, ctx, 100 + (wasFinished ? 0 : Math.round(p.craft.score / 5)), 'Shipped on the real internet', { skill: 'consistency', flow: true });
   const loot = { coins: 50 }; if (capOk(S, ctx, 'shipPack', 1)) loot.packs = 1;
   if (firstEver) { loot.rare = 1; grantXp(S, E, ctx, 200, 'First real ship'); }
+  if (p.plan?.day && dayKey(ctx.now, S.profile.tz) <= p.plan.day) { bump(S, 'plans_kept'); grantXp(S, E, ctx, 30, 'Shipped on the day you said', { skill: 'consistency' }); loot.coins += 20; }
   giveLoot(S, E, ctx, loot, 'Ship loot');
   E.push({ type: 'finished', pieceId: p.id, mode: 'shipped', craft: p.craft, topic: p.topic, verified: p.verified, url });
   feed(S, ctx, '🚀', `SHIPPED “${clip(p.topic, 50)}” on ${PLATFORMS[p.platform].name}`);
@@ -1195,16 +1229,23 @@ export const HEADLINER = { limitMs: 75000, retry: 100, maxTries: 4, need: 80, re
 const HL_LOCKS = {
   short: { text: '9 words or fewer (16 字)', ok: (t, st) => (st.isCJK ? st.zi <= 16 : st.words <= 9) },
   number: { text: 'has a number in it', ok: (t) => /\d/.test(t) },
-  nonumber: { text: 'no digits anywhere', ok: (t) => !/\d/.test(t) },
+  nohype: { text: 'no exclamation marks, no ALL-CAPS words', ok: (t) => !/[!！]/.test(t) && !/\b[A-Z]{4,}\b/.test(t) },
+  statement: { text: 'a statement, not a question', ok: (t) => !/[?？]/.test(t) },
   noI: { text: 'no “I”, “my” or “me” (不用“我”)', ok: (t) => !/\b(i|i'm|i've|i'd|my|me|mine)\b/i.test(t) && !/我/.test(t) },
   you: { text: 'speaks to “you” (对“你”说)', ok: (t) => /\byou(r|'re|'ll)?\b/i.test(t) || /你/.test(t) },
 };
 function headlinerState(S, ctx) {
   const day = dayKey(ctx.now, S.profile.tz); const h = (S.headliner ||= { day, tries: 0, won: false });
-  if (h.day !== day) { h.day = day; h.tries = 0; h.won = false; }
+  if (h.day !== day) { h.day = day; h.tries = 0; h.won = false; h.locks = null; h.prompt = null; h.free = false; }
   return h;
 }
-const headlinerOpen = (S) => !!S.daily && S.daily.quests.length > 0 && S.daily.quests.every((q) => q.done);
+// Two ways onto the stage: clear today's dailies, or finish a Sprint or Gauntlet today at rank B or better.
+function headlinerOpen(S, ctx) {
+  if (S.daily && S.daily.quests.length > 0 && S.daily.quests.every((q) => q.done)) return true;
+  const l = S.sprint?.pass; return !!l && !!ctx && l === dayKey(ctx.now, S.profile.tz);
+}
+// A lock and a tip must never pull in opposite directions.
+const HL_TIP_CLASH = { noI: /\b(first person|say “?I”?|your own (story|result)|you did)\b/i, short: /\b(add|longer|spell out|name the|put a number)\b/i, nohype: /!/, statement: /\b(question|ask)\b/i };
 // Call Your Shot: what a stake returns when the run lands on or above the called rank.
 export const CALLS = { A: 1.6, S: 2.5, 'S+': 4, SS: 8 };
 export const CALL_MAX = 300;
@@ -1222,10 +1263,10 @@ A['sprint.start'] = (S, E, ctx, a) => {
   const boss = a.mode === 'headliner';
   if (boss) {
     const h = headlinerState(S, ctx);
-    if (!headlinerOpen(S)) throw err('Tonight\'s Headliner opens when today\'s daily quests are done.');
+    if (!headlinerOpen(S, ctx)) throw err('Tonight\'s Headliner opens when today\'s daily quests are done, or after a Sprint ranked B or better today.');
     if (h.won) throw err('Tonight\'s Headliner is already yours. A new one opens tomorrow.');
     if (h.tries >= HEADLINER.maxTries) throw err('That was the last take for tonight. A new Headliner opens tomorrow.');
-    if (h.tries >= 1 && S.coins < HEADLINER.retry) throw err(`Another take costs ${HEADLINER.retry} coins.`);
+    if (h.tries >= 1 && !h.free && S.coins < HEADLINER.retry) throw err(`Another take costs ${HEADLINER.retry} coins.`);
   }
   const want = boss ? 1 : hard ? SPRINT.gauntlet.rounds : SPRINT.rounds;
   const rounds = (Array.isArray(a.rounds) ? a.rounds : []).filter((r) => r && r.title && HOOK_TYPES[r.type]).slice(0, want)
@@ -1242,10 +1283,17 @@ A['sprint.start'] = (S, E, ctx, a) => {
   }
   let locks = null;
   if (boss) {
-    const h = headlinerState(S, ctx); if (h.tries >= 1) { S.coins -= HEADLINER.retry; bump(S, 'headliner_retakes'); }
+    const h = headlinerState(S, ctx);
+    if (h.tries >= 1) { if (h.free) h.free = false; else S.coins -= HEADLINER.retry; bump(S, 'headliner_retakes'); }
     h.tries++; bump(S, 'headliner_takes');
-    const pool = ['short', 'noI', 'you', ctx.rng() < 0.5 ? 'number' : 'nonumber']; locks = [];
-    while (locks.length < 2) { const k = pool.splice(Math.floor(ctx.rng() * pool.length), 1)[0]; locks.push(k); }
+    // One night, one prompt, one set of locks: a retake is the same stage, and you know what you are paying for.
+    if (!Array.isArray(h.locks) || h.locks.length !== 2 || h.locks.some((k) => !HL_LOCKS[k])) {
+      const pool = ['short', 'noI', 'you', 'number', 'nohype', 'statement']; h.locks = [];
+      while (h.locks.length < 2) h.locks.push(pool.splice(Math.floor(ctx.rng() * pool.length), 1)[0]);
+    }
+    locks = [...h.locks];
+    if (h.prompt && h.prompt.title && HOOK_TYPES[h.prompt.type]) rounds[0] = { ...h.prompt, text: null, pts: null };
+    else h.prompt = { title: rounds[0].title, source: rounds[0].source, url: rounds[0].url, metric: rounds[0].metric, type: rounds[0].type };
   }
   sp.run = { id: uid(S, 'sr'), mode: boss ? 'headliner' : hard ? 'gauntlet' : 'sprint', locks, limitMs: boss ? HEADLINER.limitMs : hard ? SPRINT.gauntlet.limitMs : SPRINT.limitMs, timed: boss || hard ? true : a.timed !== false, idx: 0, total: 0, startedAt: ctx.now, roundAt: ctx.now, rounds, done: false, call };
   sp.seen = [...(sp.seen || []), ...rounds.map((r) => r.title)].slice(-80);
@@ -1260,7 +1308,8 @@ A['sprint.submit'] = (S, E, ctx, a) => {
   const main = PLATFORMS[S.profile.mains[0]] ? S.profile.mains[0] : 'x';
   const blank = text.length < 4;
   const sc = blank ? { score: 0, dims: {}, tips: ['Blank at the buzzer. A bad hook always outscores no hook — write anything.'], type: null }
-    : scoreHook(text, { platform: main, kind: PLATFORMS[main].kinds[0], worn: S.stock || {} });
+    // a timed riff on somebody else's title: any figure typed here is invented, so the grader counts it at half
+    : scoreHook(text, { platform: main, kind: PLATFORMS[main].kinds[0], worn: S.stock || {}, drill: { source: r.title } });
   for (const k of sc.stock || []) (S.stock ||= {})[k] = (S.stock[k] || 0) + 1;
   const norm = text.toLowerCase().replace(/\s+/g, ' ');
   const dup = !blank && (sp.recent || []).includes(norm);
@@ -1272,7 +1321,9 @@ A['sprint.submit'] = (S, E, ctx, a) => {
   const pts = craft + (typeHit ? 10 : 0) + speed;
   const g = gradeOf(craft);
   const tips = dup ? ['You already used that line. A sprint only pays for fresh hooks.'] : late ? ['Over time — craft halved. Ship the imperfect line before the buzzer.', ...(sc.tips || [])] : (sc.tips || []);
-  Object.assign(r, { text, craft, grade: g, got: sc.type, typeHit, speed, pts, late, ms: elapsed, dims: sc.dims || {}, tips: tips.slice(0, 2) });
+  const clash = (run.locks || []).map((k) => HL_TIP_CLASH[k]).filter(Boolean);
+  const shown = clash.length ? tips.filter((t) => !clash.some((rx) => rx.test(t))) : tips;
+  Object.assign(r, { text, craft, grade: g, got: sc.type, typeHit, speed, pts, late, ms: elapsed, dims: sc.dims || {}, tips: shown.slice(0, 2), drill: sc.drill && sc.drill.figures?.length ? { full: sc.drill.full, bare: sc.drill.bare, figures: sc.drill.figures.slice(0, 4) } : null });
   run.total += pts;
   bump(S, 'sprint_rounds'); if (typeHit) bump(S, 'sprint_type_hits');
   if (!blank && !dup) {
@@ -1298,6 +1349,24 @@ A['sprint.submit'] = (S, E, ctx, a) => {
       ...(run.locks || []).map((id) => ({ id, text: HL_LOCKS[id].text, ok: !blank && HL_LOCKS[id].ok(text, st) })),
     ];
     const won = checks.every((c) => c.ok); r.checks = checks; run.done = true; run.won = won;
+    if (!won) {
+      // On stage the feedback is the locks themselves: one line per lock that held, nothing that argues with another lock.
+      const zh = st.isCJK; const out = []; const bad = (id) => checks.some((c) => c.id === id && !c.ok);
+      const tight = (run.locks || []).includes('short');
+      if (bad('time')) out.push('Over the clock, so the craft score was halved. Ship the rough line before the buzzer.');
+      if (bad('short')) out.push(zh ? `这句 ${st.zi} 字，锁是 16 字以内：砍掉 ${st.zi - 16} 字。` : `Yours ran ${st.words} words and the lock is 9: cut ${st.words - 9}.`);
+      if (bad('number')) out.push('This lock wants a figure in the line: a count, a price, a length of time.');
+      if (bad('noI')) out.push(zh ? '这把锁不许出现“我”：把主语换成读者或者事情本身。' : 'This lock bans “I”, “my” and “me”: make the reader or the thing itself the subject.');
+      if (bad('you')) out.push(zh ? '这把锁要求对“你”说话：直接点到读者。' : 'This lock wants the line spoken to “you”: point it at the reader.');
+      if (bad('nohype')) out.push('This lock bans exclamation marks and ALL-CAPS words: let the claim carry the volume.');
+      if (bad('statement')) out.push('This lock wants a statement: turn the question into the answer you would give.');
+      if (bad('type') && SC.HOOK_TYPE_GUIDE?.[r.type]) out.push(`The move was ${HOOK_TYPES[r.type]}. ${SC.HOOK_TYPE_GUIDE[r.type].how}`);
+      if (bad('grade') && !blank && !late) {
+        const t = shown.find((x) => !(tight && /\b(now|add|then)\b.*\b(hold|point|say|name|put)\b/i.test(x))) || shown[0];
+        if (t) out.push(`For the grade (${craft}, needs ${HEADLINER.need}): ${t}${tight ? ' Swap words, do not add them: the 9-word lock still stands.' : ''}`);
+      }
+      if (out.length) r.tips = out.slice(0, 4);
+    }
     if (won) {
       h.won = true; bump(S, 'headliners'); const n = S.counters.headliners;
       (S.marquee ||= []).unshift({ n, line: text, title: r.title, source: r.source, grade: g, craft, ts: ctx.now }); if (S.marquee.length > 60) S.marquee.length = 60;
@@ -1307,8 +1376,11 @@ A['sprint.submit'] = (S, E, ctx, a) => {
       feed(S, ctx, '🎤', `Headliner #${n}: “${clip(text, 60)}”`);
       say(S, E, ctx, `That one goes on the Marquee. Number ${n}. One prompt, one take, every lock. People pay for exactly this.`);
     } else {
-      const left = HEADLINER.maxTries - h.tries;
-      E.push({ type: 'headliner', won: false, broke: checks.filter((c) => !c.ok).map((c) => c.text), left, retry: HEADLINER.retry });
+      const left = HEADLINER.maxTries - h.tries; const broke = checks.filter((c) => !c.ok);
+      // One check short is the take that stings: the next one is on the house.
+      h.free = left > 0 && broke.length === 1;
+      if (h.free) bump(S, 'headliner_near');
+      E.push({ type: 'headliner', won: false, broke: broke.map((c) => c.text), left, retry: h.free ? 0 : HEADLINER.retry, near: h.free });
     }
     return { round: r, done: true, won };
   }
@@ -1317,6 +1389,7 @@ A['sprint.submit'] = (S, E, ctx, a) => {
     const bestKey = hard ? 'gbest' : 'best'; const prevBest = sp[bestKey] || 0; const pb = run.total > prevBest;
     sp.runs = (sp.runs || 0) + 1; sp[bestKey] = Math.max(prevBest, run.total);
     sp.last = { total: run.total, rank, ts: ctx.now, timed: run.timed, mode: run.mode || 'sprint' };
+    if (sprintIdx(rank) >= 2) sp.pass = dayKey(ctx.now, S.profile.tz);   // a B-or-better run is a ticket to tonight's Headliner
     if (!hard) sp.history = [...(sp.history || []), run.total].slice(-12);
     bump(S, 'sprints'); if (hard) bump(S, 'gauntlets'); else setMax(S, 'sprint_best', run.total);
     if (sprintIdx(rank) >= 2) bump(S, 'sprint_b_runs');
@@ -1411,9 +1484,12 @@ export function view(S, ctx) {
   // Chinese drafts are counted in 字 on the page, so word quests are shown in 字 too (the game counts two 字 as one word).
   const zhWords = (def) => S.profile.lang === 'zh' && def.metric === 'words';
   const q = (pool) => (x) => { const def = pool.find((d) => d.id === x.id); if (!def) return null; const k = zhWords(def) ? 2 : 1; const prog = x.done ? def.goal : questProgress(S, def, x);
-    return { id: x.id, text: k === 2 ? def.text.replace(/([\d,]+)( more)? words/i, (m, n) => `${(Number(n.replace(/,/g, '')) * 2).toLocaleString('en-US')} 字`) : def.text, goal: def.goal * k, progress: prog * k, done: x.done, reward: def.reward, go: def.go }; };
+    return { id: x.id, text: questText(S, def), goal: def.goal * k, progress: prog * k, done: x.done, reward: def.reward, go: def.go }; };
   const daily = S.daily ? { day: S.daily.day, chest: S.daily.chest, quests: S.daily.quests.map(q(DAILY_POOL)).filter(Boolean), encore: S.daily.encore ? { n: S.daily.encore.n, chest: S.daily.encore.chest, reward: ENCORE_CHEST, quests: S.daily.encore.quests.map(q(ENCORE_POOL)).filter(Boolean) } : null } : null;
-  const loot = { chests: S.chests.map((c) => ({ id: c.id, name: c.name })), packs: isUnlocked(S, 'cards') ? S.packs : 0, rarePacks: isUnlocked(S, 'cards') ? S.rarePacks : 0 };
+  const loot = { chests: S.chests.map((c) => ({ id: c.id, name: c.name })), packs: isUnlocked(S, 'cards') ? S.packs : 0, rarePacks: isUnlocked(S, 'cards') ? S.rarePacks : 0,
+    // the pity counters were always there; now the player can see them
+    odds: (() => { const t = Object.values(RARITY).reduce((a, r) => a + r.w, 0); return Object.fromEntries(Object.entries(RARITY).map(([k, r]) => [k, Math.round((r.w / t) * 1000) / 10])); })(),
+    epicIn: Math.max(1, 6 - (S.pity?.epic || 0)), legendaryIn: Math.max(1, 18 - (S.pity?.legendary || 0)) };
   const weekly = S.weekly ? S.weekly.quests.map(q(WEEKLY_POOL)).filter(Boolean) : [];
   const heat = 1 + Math.min(10, Math.max(0, (S.bountyHeat?.n || 0))) * 0.1;
   const bounties = S.bounties.map(q(BOUNTY_POOL)).filter(Boolean).map((b) => ({ ...b, reward: { xp: Math.round(b.reward.xp * heat), coins: Math.round(b.reward.coins * heat) } }));
@@ -1437,12 +1513,14 @@ export function view(S, ctx) {
   for (const [pid, L] of Object.entries(S.platforms || {})) for (const c of (L.catalog || []).slice(0, 15)) auditOne(c, L.platform || pid);
   for (const r of S.rivals || []) for (const c of (r.recent || []).slice(0, 8)) auditOne(c, r.platform);
   const hlDay = dayKey(ctx.now, S.profile.tz); const hl = S.headliner && S.headliner.day === hlDay ? S.headliner : { tries: 0, won: false };
-  const headliner = { open: isUnlocked(S, 'sprint') && headlinerOpen(S), won: !!hl.won, tries: hl.tries || 0, left: HEADLINER.maxTries - (hl.tries || 0), retry: HEADLINER.retry, reward: HEADLINER.reward, limitMs: HEADLINER.limitMs, need: HEADLINER.need, wins: (S.marquee || []).length };
+  const headliner = { open: isUnlocked(S, 'sprint') && headlinerOpen(S, ctx), won: !!hl.won, tries: hl.tries || 0, left: HEADLINER.maxTries - (hl.tries || 0), retry: hl.free ? 0 : HEADLINER.retry, free: !!hl.free, reward: HEADLINER.reward, limitMs: HEADLINER.limitMs, need: HEADLINER.need, wins: (S.marquee || []).length,
+    // after the first take the locks and the prompt are known, so a retake is never a blind purchase
+    locks: (hl.tries || 0) >= 1 && Array.isArray(hl.locks) ? hl.locks.filter((k) => HL_LOCKS[k]).map((k) => HL_LOCKS[k].text) : null, prompt: (hl.tries || 0) >= 1 && hl.prompt ? { title: hl.prompt.title, type: hl.prompt.type } : null };
   const badges = { quests: S.chests.length, cards: (isUnlocked(S, 'cards') ? S.packs + S.rarePacks : 0), inbox: unread, studio: S.pieces.filter((p) => p.status === 'wip').length };
   return {
     level: { level: S.level, into: lv.into, need: lv.need, title: S.title || titleFor(S.level), rank: titleFor(S.level) },
     apps, features, nextUnlock, story, daily, weekly, bounties, headliner, bountyHeat: Math.round(heat * 10) / 10, achievements, skills, flow,
-    fame: { ...fame, tier: fameTier(fame.total) }, badges, loot, audit, production: PRODUCTION, streakLadder: STREAK_LADDER, objective: objective(S, { story, daily, bounties, headliner }),
+    fame: { ...fame, tier: fameTier(fame.total) }, badges, loot, audit, production: PRODUCTION, streakLadder: STREAK_LADDER, objective: objective(S, { story, daily, bounties, headliner, today: dayKey(ctx.now, S.profile.tz) }),
     session: sess ? { start: sess.start, xp: S.xp - sess.xpStart, actions: sess.actions, open: !sess.end, minutes: Math.floor((ctx.now - sess.start) / 60000) } : null,
     trophies: { done: achievements.filter((a) => a.done).length, total: achievements.length },
     cardsTotal: ALL_CARDS.length, today: dayKey(ctx.now, S.profile.tz),
@@ -1452,6 +1530,9 @@ export function view(S, ctx) {
 function objective(S, V) {
   if (!S.profile.onboarded) return { text: 'Create your creator', go: 'onboard', cta: 'Start' };
   const wip = S.pieces.find((p) => p.status === 'wip');
+  // A date the player picked themselves outranks everything else on the day itself.
+  const dueToday = S.pieces.find((p) => p.status !== 'shipped' && p.plan?.day && p.plan.day === V.today);
+  if (dueToday) return { text: `Posting day: “${clip(dueToday.topic, 44)}”`, sub: 'You picked today. Make it, post it, paste the link.', go: 'studio', pieceId: dueToday.id, cta: 'Open it' };
   const stageOf = (p) => (!p.hooks.length ? 'write the hook' : !p.draftDone ? 'draft it' : !p.packageDone ? 'package it' : !p.preflight ? 'run pre-flight' : 'ship or bank it');
   for (const ch of V.story) {
     if (!ch.active) continue;
@@ -1461,6 +1542,8 @@ function objective(S, V) {
     if (st.go === 'studio' && wip) { o.pieceId = wip.id; o.hint = `Next: ${stageOf(wip)}`; }
     return o;
   }
+  const late = S.pieces.filter((p) => p.status !== 'shipped' && p.plan?.day && p.plan.day < V.today).sort((x, y) => (x.plan.day < y.plan.day ? -1 : 1))[0];
+  if (late) return { text: `Posting day passed: “${clip(late.topic, 40)}”`, sub: `You said ${late.plan.day}. Ship it or move the date.`, go: 'studio', pieceId: late.id, cta: 'Open it' };
   if (wip) return { text: `Continue “${clip(wip.topic, 48)}”`, sub: `Next: ${stageOf(wip)}`, go: 'studio', pieceId: wip.id, cta: 'Continue' };
   const d = V.daily?.quests.find((x) => !x.done); if (d) return { text: d.text, sub: `Daily quest · +${d.reward.xp} XP · ${d.progress}/${d.goal}`, go: d.go, cta: 'Go' };
   if (V.headliner?.open && !V.headliner.won && V.headliner.tries === 0) return { text: 'Tonight\'s Headliner: one prompt, one take, five locks', sub: `Boss round · +${V.headliner.reward.xp} XP · +${V.headliner.reward.coins}¢ · rare pack · your line on the Marquee`, go: 'sprint', cta: 'Step on stage' };
