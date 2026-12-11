@@ -152,3 +152,21 @@ Nobody reached 30 minutes on the game clock. What changed because of it: a secon
 the first chest, Gut Check and Teardown fed from the player's own niche (same-channel pairs, with post ages),
 editor's notes that quote the weak lines of a draft and pay for each one fixed, a scorer that explains every
 meter and reads Chinese, long-form goals for long-form writers, a streak ladder, and a channel audit.
+
+### Round 2 (paced typing)
+
+| Tester | Game clock | Active minutes | Typing minutes | Actions | Level | How it ended |
+| --- | --- | --- | --- | --- | --- | --- |
+| Devon, developer threads | 23.8 min | 24 | 17.5 | 57 | 5 | Logged off: every number he could push had topped out |
+| Lin, 小红书 beauty (Chinese) | 36.6 min | 37 | 27.5 | 87 | 7 | Logged off satisfied |
+| Priya, long-form science | 41.1 min | 41 | 35.4 | 29 | 5 | Logged off satisfied, with nothing left she wanted to do |
+| Jake, gaming shorts | 41.9 min | 42 | 26.7 | 208 | 9 | Logged off; by his own estimate the real person might have quit near minute 27 |
+| Maya, finance video essays | still open | 44 | 33.5 | 90 | 7 | The tester was cut off by a usage limit while still playing; no log-off, no report |
+
+Three of five logged off after more than 30 minutes, one was still playing at 44 active minutes when the tester
+itself was stopped, and one quit at 23.8. What changed because of it: a second-pass "red pen" that reads a
+finished draft like an editor (unsourced figures, the paragraph to cut, hedges, jargon) and pays per note
+fixed; Tonight's Headliner, a one-take boss round that opens when the dailies are done; Call Your Shot, a wager
+on your own Sprint rank; stock phrases that wear out when reused; rivals described by the move their titles
+make instead of a letter grade; Bluesky posts as the playground for short-text creators; quieter rewards; and
+fixes for several ways the scorer could be gamed.

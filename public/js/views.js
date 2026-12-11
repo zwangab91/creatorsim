@@ -360,8 +360,13 @@ function dareBlock(p) {
   return `<div class="dare" data-card aria-label="Editor's dare"><span class="eyebrow">Editor's dare · optional</span><div>This draft already grades <b>${esc(p.draftScore.grade)}</b>${p.draftScore.grade === 'S' ? ', so the notes have nothing left to say' : ''}. Want a harder ask? One checkable challenge on this same draft — +30 XP and +12¢ if you beat it, ${3 - done.length} left on this piece.</div><div class="bar">${btn('Take a dare', 'dareTake', `data-id="${p.id}"`, 'small primary')}</div>${doneLine}</div>`;
 }
 
+// Chinese platforms name the parts of a post differently; show their own words next to ours.
+const PKG_LABELS = {
+  bilibili: { title: '标题 · final title', thumbText: '封面文字 · cover text (≤ 10 字, NOT the title again)', thumbVisual: '封面画面 · cover image (what is in the frame?)', description: '简介 · description, first two lines', tags: '标签 · tags (your 分区 counts as one)', onScreen: '首帧文字 · on-screen text in the first frame', caption: '简介 · caption', sound: 'BGM · sound note (optional)' },
+  rednote: { title: '封面标题 · cover text / note title', coverVisual: '封面图 · cover image (what is the photo?)', caption: '正文 · note text', tags: '话题 · topics', onScreen: '首帧文字 · on-screen text in the first frame', sound: '音乐 · sound note (optional)' },
+};
 function packagePanel(p) {
-  const fields = G.meta.packageFields[p.kind] || [];
+  const fields = (G.meta.packageFields[p.kind] || []).map((f) => (PKG_LABELS[p.platform]?.[f.id] ? { ...f, label: PKG_LABELS[p.platform][f.id] } : f));
   const capLine = (String(p.body || '').split('\n').find((x) => /^\s*caption\s*[:：]/i.test(x)) || '').replace(/^\s*caption\s*[:：]\s*/i, '');
   const val = (f) => keep(`pkg:${p.id}:${f.id}`, p.pkg?.[f.id] ?? (f.from === 'hook' ? p.hook : (f.id === 'caption' ? capLine : '')));
   return `<section class="panel stagepanel" aria-label="Package" data-form="package">
