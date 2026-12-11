@@ -64,6 +64,7 @@ export const APPS = [
 ];
 export const FEATURES = [
   { id: 'remix', name: 'Remix', level: 5, where: 'Open any finished piece in the Vault — the Remix picker is at the bottom of its Ship screen', blurb: 'Re-cut a finished piece for a second platform. Your script and hook come across; you rewrite it for the new room.' },
+  { id: 'fight', name: 'Title Fight', level: 4, where: 'It is on the Sprint screen, under the Start buttons', blurb: 'Five rounds against one real creator. Their five strongest recent titles, your wording on the same subject, one grader for both.' },
   { id: 'rivals', name: 'Rivals', level: 6, where: 'It lives in Channels, under your accounts', blurb: 'Pick real creators to chase. Their real numbers, on your leaderboard (in Channels).' },
   { id: 'analytics', name: 'Analytics', level: 9, where: 'It lives on the You page', blurb: 'Your own patterns: which hook moves you land, where your drafts lose points, how your gut is trending (in You).' },
   { id: 'bounty3', name: 'Third bounty slot', level: 7, where: 'It is already on the bounty board', blurb: 'One more contract on the board at all times.' },
@@ -250,6 +251,7 @@ export const BOUNTY_POOL = [
   { id: 'b_remix', text: 'Remix a finished piece for another platform', metric: 'remixes', goal: 1, reward: { xp: 40, coins: 25 }, go: 'vault', needs: 'remix' },
   { id: 'b_sprint', text: 'Finish a Hook Sprint', metric: 'sprints', goal: 1, reward: { xp: 40, coins: 25 }, go: 'sprint', needs: 'sprint' },
   { id: 'b_sprinta', text: 'Finish a Hook Sprint at rank A or better', metric: 'sprint_a_runs', goal: 1, reward: { xp: 60, coins: 40 }, go: 'sprint', needs: 'sprint' },
+  { id: 'b_fight', text: 'Win a Title Fight', metric: 'fights_won', goal: 1, reward: { xp: 50, coins: 30 }, go: 'sprint', needs: 'fight' },
   { id: 'b_ontype', text: 'Hit the requested hook type 3 times in Sprints', metric: 'sprint_type_hits', goal: 3, reward: { xp: 35, coins: 20 }, go: 'sprint', needs: 'sprint' },
   { id: 'b_notes', text: 'Clear an editor\'s note on a draft', metric: 'notes_fixed', goal: 1, reward: { xp: 25, coins: 15 }, go: 'studio' },
   { id: 'b_plan', text: 'Plan an episode for a series', metric: 'series_plans', goal: 1, reward: { xp: 20, coins: 10 }, go: 'series', needs: 'series' },
@@ -294,6 +296,8 @@ export const ACHIEVEMENTS = [
   ...tier('replier', 'Good Company', 'replies_b', [1, 10, 40, 150], 'Draft {n} reply(ies) graded B or better under real posts'),
   ...tier('bench', 'Field Notes', 'benches', [1, 10, 40], 'Set {n} hook(s) next to real posts on the same topic'),
   ...tier('receipts', 'Receipts', 'claims_checked', [3, 15, 60], 'Settle {n} claim(s) at the Source Desk: sourced, your own data, or flagged to read before posting'),
+  ...tier('contender', 'Contender', 'fight_names', [1, 5, 15, 40], 'Out-title {n} different real creator(s) in a Title Fight'),
+  ...tier('sweep', 'Clean Sweep', 'fight_sweeps', [1, 5, 20], 'Win every round of a Title Fight {n} time(s)'),
   ...tier('circuit', 'Lap Record', 'circuits', [1, 5, 20], 'Clear all three heats of a nightly Sprint circuit {n} time(s)'),
   ...tier('rungs', 'Ladder Climber', 'gut_rungs', [3, 15, 60], 'Reach {n} rung(s) on the nightly Gut Check ladder'),
   ...tier('surfer', 'Trend Surfer', 'trend_ideas', [1, 10, 50], 'Save {n} trend angle(s)'),

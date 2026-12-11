@@ -98,6 +98,7 @@ function handleEvents(events = []) {
     else if (e.type === 'bought') toast(`<b>Bought ${esc(e.name)}</b><div class="small">−${e.price}¢</div>`);
     else if (e.type === 'photo') { toast(`<b>📸 Photo finish</b><div class="small">${e.need} point${e.need === 1 ? '' : 's'} short of rank ${esc(e.rank || e.next)}. One free retake of round ${e.round}.</div>`, 'quest', 7000); sfx = 'quest'; }
     else if (e.type === 'photoDone') toast(e.gain > 0 ? `<b>📸 Retake +${e.gain}</b><div class="small">${e.up ? `That took rank ${esc(e.up)}.` : 'Closer, and nothing lost.'}</div>` : '<b>📸 The first take stood</b><div class="small">Nothing lost.</div>', e.up ? 'quest' : 'info', 5000);
+    else if (e.type === 'fightDone') { G.ui.sprint.card = null; toast(`<b>🥊 ${e.won ? 'Won' : 'Lost'} ${e.w}–${e.l} against ${esc(e.name)}</b><div class="small">+${e.coins}¢${e.sweep && e.first ? ' and a card pack for the sweep' : ''}${e.won && e.first ? ' · their name is on your record' : ''}</div>`, 'quest', 8000); if (e.won) confetti = true; sfx = 'quest'; }
     else if (e.type === 'sprintDone') { toast(`<b>⏱ ${e.total} pts — rank ${esc(e.rank)}</b><div class="small">${e.pb && e.prevBest ? `New personal best (was ${e.prevBest}). ` : ''}+${e.coins}¢</div>`, 'quest', 8000); if (e.pb || ['A', 'S', 'S+', 'SS'].includes(e.rank)) confetti = true; sfx = 'quest'; }
   }
   if (focus) {
@@ -195,6 +196,7 @@ function onEnter() {
   if (G.route === 'gut' && !G.ui.gut.loading && (!G.ui.gut.pair || G.ui.gut.reveal)) H.gutNext();
   if (G.route === 'scout' && !G.ui.scout.items && !G.ui.scout.loading) H.scoutLoad();
   if (G.route === 'teardown' && !G.ui.teardown.hits && !G.ui.teardown.loading) H.tdLoad();
+  if (G.route === 'sprint' && unlocked('fight') && !G.ui.sprint.card && !G.ui.sprint.cardLoading && !G.ui.sprint.cardError && !(G.S.sprint?.run && !G.S.sprint.run.done)) H.fightCard();
   if (G.route === 'inbox' && G.V.badges.inbox) act({ type: 'inbox.read' });
   if (G.route === 'cards' && G.S.newCards.length) setTimeout(() => { if (G.route !== 'cards') act({ type: 'cards.seen' }); }, 60000);
 }
@@ -365,7 +367,7 @@ const H = {
   sprintStart: async (el) => {
     const ui = G.ui.sprint; if (ui.loading) return; ui.loading = true; ui.error = null; render();
     const stake = unlocked('callshot') && el.dataset.timed !== '0' ? Number(keep('call:stake', 0)) || 0 : 0;
-    const d = await act({ type: 'sprint.start', timed: el.dataset.timed !== '0', mode: el.dataset.mode || 'sprint', call: stake ? { rank: keep('call:rank', 'A'), stake } : null }, { force: true, noRender: true });
+    const d = await act({ type: 'sprint.start', timed: el.dataset.timed !== '0', mode: el.dataset.mode || 'sprint', opp: el.dataset.opp || undefined, call: stake && el.dataset.mode !== 'fight' ? { rank: keep('call:rank', 'A'), stake } : null }, { force: true, noRender: true });
     ui.loading = false; if (d) { ui.t0 = Date.now(); ui.key = `${G.S.sprint.run.id}:0`; ui.fired = null; ui.dismissed = null; } else ui.error = 'Could not start a run. Try again.';
     render(); document.querySelector('[data-form="sprint"] textarea')?.focus();
   },
@@ -374,8 +376,14 @@ const H = {
     const k = `sprint:${run.id}:${run.idx}`; const text = document.querySelector('[data-form="sprint"] textarea')?.value ?? keep(k, '');
     G.ui.sprint.fired = `${run.id}:${run.idx}${run.photo?.live ? ':photo' : ''}`;
     const d = await act({ type: 'sprint.submit', text }, { force: true, noRender: true });
-    if (d) { dropKeep(k); SFX.grade(); } render();
+    if (d) { dropKeep(k); SFX.grade(); } else G.ui.sprint.fired = null;   // a line sent back (off the subject in a fight) leaves the buzzer armed
+    render();
     if (d && G.S.sprint?.run?.photo?.live) document.querySelector('[data-form="sprint"] textarea')?.focus();
+  },
+  fightCard: async (el) => {
+    const ui = G.ui.sprint; if (ui.cardLoading) return; ui.cardLoading = true; ui.cardError = null; render();
+    try { const d = await api(`/api/fight/card?pid=${G.pid}${el?.dataset?.fresh ? '&fresh=1' : ''}`); ui.card = d.card; } catch (e) { ui.cardError = e.message; }
+    ui.cardLoading = false; render();
   },
   sprintPhotoSkip: async () => { await act({ type: 'sprint.photoSkip' }, { force: true }); },
   sprintNext: async () => { const d = await act({ type: 'sprint.next' }, { noRender: true }); if (d) { const run = G.S.sprint.run; G.ui.sprint.t0 = Date.now(); G.ui.sprint.key = `${run.id}:${run.idx}`; } render(); document.querySelector('[data-form="sprint"] textarea')?.focus(); },
@@ -391,7 +399,7 @@ const H = {
   redpenStet: async (el) => { await act({ type: 'piece.redpen', id: el.dataset.id, stet: el.dataset.note }); },
   dareDrop: async (el) => { await act({ type: 'piece.dare', id: el.dataset.id, drop: true }); },
   sprintQuit: async () => { if (confirm('Quit this run? It won\'t count.')) await act({ type: 'sprint.quit' }); },
-  sprintDismiss: () => { G.ui.sprint.dismissed = G.S.sprint?.run?.id; render(); },
+  sprintDismiss: () => { G.ui.sprint.dismissed = G.S.sprint?.run?.id; render(); if (unlocked('fight') && !G.ui.sprint.card && !G.ui.sprint.cardLoading) H.fightCard(); },
   // scout
   scoutLoad: async (el) => {
     const ui = G.ui.scout; if (el) ui.tries = 0; ui.loading = true; ui.error = null; render();

@@ -57,7 +57,9 @@ Closed platforms pay a smaller "on your honor" reward until you log real numbers
    **teleprompter** and its beat markers become a shot list with spoken run times; any piece downloads as text.
 4. **Between pieces**: Gut Check (which of two real posts did better? dealt so the wording can be read, with
    marked wildcards and a nightly ladder), Hook Sprint (five real trends, one hook each, against the clock, with
-   a photo-finish retake when a rank is missed by a few points), Teardown (take a real hit apart and rebuild it for your niche), Scout (what people
+   a photo-finish retake when a rank is missed by a few points), **Title Fight** (five rounds against one real creator
+   in your niche: their strongest recent titles, your wording on the same subject, one grader for both; it
+   compares wording only and says nothing about who would win on the platform), Teardown (take a real hit apart and rebuild it for your niche), Scout (what people
    are searching for right now, plus a **Reply drill**: draft the reply you would leave under a real post), Series (plan a show, keep an episode run alive), Remix (re-cut a finished piece
    for another platform).
 5. **Quests**: a tutorial chapter, craft chapters, real-world chapters (first ship, 100 true fans), three daily

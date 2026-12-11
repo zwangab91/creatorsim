@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Store } from './store.js';
-import { newPlayer, act, view, SPRINT, CALLS, XRAY_BUCKETS, GUT_LADDER, GUT_HINT_COST, CLAIM_XP, WAIVE_MAX, SET_REWARDS } from './engine/index.js';
+import { newPlayer, act, view, SPRINT, FIGHT, CALLS, XRAY_BUCKETS, GUT_LADDER, GUT_HINT_COST, CLAIM_XP, WAIVE_MAX, SET_REWARDS } from './engine/index.js';
 import { publicPlatforms, PLATFORMS, KINDS } from './content/platforms.js';
 import { NICHES, ARCHETYPES, THEMES, SHOP, WHY_TAGS, PREFLIGHT, RARITY, SKILLS, PRODUCTION, DAILY_CHEST, ENCORE_CHEST } from './content/game.js';
 import { ALL_CARDS, ANGLE_TEMPLATES } from './content/index.js';
@@ -29,7 +29,7 @@ try { world = await import('./world/index.js'); } catch (e) {
 const META = {
   platforms: publicPlatforms(), kinds: KINDS, niches: NICHES, archetypes: ARCHETYPES, themes: THEMES, shop: SHOP, whyTags: WHY_TAGS,
   preflight: PREFLIGHT, rarity: RARITY, skills: SKILLS, cards: ALL_CARDS, hookTypes: HOOK_TYPES, hookGuide: HOOK_TYPE_GUIDE, packageFields: PACKAGE_FIELDS,
-  angles: ANGLE_TEMPLATES, sprint: SPRINT, calls: CALLS, gutLadder: GUT_LADDER, gutHintCost: GUT_HINT_COST, claimXp: CLAIM_XP, waiveMax: WAIVE_MAX, setRewards: SET_REWARDS, xrayBuckets: XRAY_BUCKETS.map(({ id, label }) => ({ id, label })), production: PRODUCTION, dailyChest: DAILY_CHEST, encoreChest: ENCORE_CHEST, grades: [['S', 91], ['A', 80], ['B', 68], ['C', 55]], caps: world.CAPS, composeText: Object.fromEntries(Object.values(PLATFORMS).map((p) => [p.id, p.compose('__TEXT__')])),
+  angles: ANGLE_TEMPLATES, sprint: SPRINT, fight: FIGHT, calls: CALLS, gutLadder: GUT_LADDER, gutHintCost: GUT_HINT_COST, claimXp: CLAIM_XP, waiveMax: WAIVE_MAX, setRewards: SET_REWARDS, xrayBuckets: XRAY_BUCKETS.map(({ id, label }) => ({ id, label })), production: PRODUCTION, dailyChest: DAILY_CHEST, encoreChest: ENCORE_CHEST, grades: [['S', 91], ['A', 80], ['B', 68], ['C', 55]], caps: world.CAPS, composeText: Object.fromEntries(Object.values(PLATFORMS).map((p) => [p.id, p.compose('__TEXT__')])),
 };
 
 const uerr = (message, status = 400) => Object.assign(new Error(message), { user: true, status });
@@ -301,9 +301,78 @@ function curate(items, perAuthor = 3, lang = 'en') {
   return out;
 }
 
+// Title Fight. The card is real creators from the player's niche, one per weight class, plus anyone the player still
+// owes a rematch. A weight class is only the average grade of that creator's strongest recent titles by this game's grader.
+const fightCards = new Map();   // pid → { at, opps:[…] }
+const FIGHT_CLASSES = ['light', 'middle', 'heavy'];
+function gradeFighter(S, f) {
+  const lang = langOf(S); const main = PLATFORMS[S.profile.mains[0]] ? S.profile.mains[0] : 'x'; const kind = PLATFORMS[main].kinds[0];
+  const seen = new Set();
+  const titles = f.titles.filter((t) => { const k = String(t.title).toLowerCase(); if (seen.has(k) || grim(t.title) || !fitsPlayer(t.title, lang)) return false; seen.add(k); return true; })
+    .map((t) => ({ ...t, score: SC.scoreHook(t.title, { platform: main, kind, niche: S.profile.niche, drill: { source: t.title } }).score }));
+  const top = [...titles].sort((a, b) => b.score - a.score).slice(0, FIGHT.rounds);
+  return { ...f, titles, top, avg: top.length ? Math.round(top.reduce((n, t) => n + t.score, 0) / top.length) : 0 };
+}
+// A creator who came back with a short card but whose page can be read: read it once and grade the fuller card.
+async function fillFighter(S, f) {
+  if (f.top.length >= FIGHT.rounds || !f.handle || f.filled) return f;
+  const rp = await world.fetchRecentPosts(f.source, f.handle, 15);
+  if (!rp.ok) return { ...f, filled: true };
+  const more = rp.items.filter((x) => x.title && x.url).map((x) => ({ title: x.title, url: x.url, metricLabel: 'views', metricValue: x.stats?.views ?? null, ts: x.publishedAt }));
+  const g = gradeFighter(S, { ...f, titles: [...f.titles, ...more].filter((t) => { const n = [...String(t.title)].length; return n >= 6 && n <= 130; }) });
+  return { ...g, filled: true, thin: g.top.length < FIGHT.rounds };
+}
+async function fightCard(S, fresh = false) {
+  const hit = fightCards.get(S.id); const book0 = S.sprint?.fights || {};
+  // a name beaten since the card was drawn is replaced by a new one; the other names stay
+  const beaten = !!hit && hit.opps.some((o) => book0[o.key]?.lastWon && (book0[o.key].last || 0) > hit.at);
+  if (!fresh && !beaten && hit && Date.now() - hit.at < 15 * 60000 && hit.niche === S.profile.niche) return hit;
+  const r = await world.getFighters({ niche: S.profile.niche, lang: langOf(S), mains: S.profile.mains });
+  if (!r.ok) throw uerr(r.error || 'Could not load opponents right now. Try again in a moment.', 503);
+  let all = r.fighters.map((f) => gradeFighter(S, f)).filter((f) => f.top.length >= (f.handle ? 1 : FIGHT.rounds));
+  // a writer fights newsletters and a video maker fights channels, while the niche has enough of them
+  const mainKind = PLATFORMS[S.profile.mains[0]]?.kinds?.[0]; const writer = ['article', 'post', 'thread'].includes(mainKind);
+  const own = all.filter((f) => (writer ? !['youtube', 'bilibili'].includes(f.source) : ['youtube', 'bilibili'].includes(f.source))); if (own.length >= 3) all = own;
+  if (!all.length) throw uerr('No creator in your niche has enough recent titles on file right now. Try again later.', 503);
+  const book = S.sprint?.fights || {}; const prev = new Set((hit?.opps || []).map((o) => o.key));
+  all.sort((a, b) => a.avg - b.avg);
+  const third = Math.max(1, Math.ceil(all.length / 3)); const picks = [];
+  for (let i = 0; i < FIGHT_CLASSES.length; i++) {
+    const cls = FIGHT_CLASSES[i];
+    const band = all.slice(i * third, i === 2 ? all.length : (i + 1) * third).filter((f) => !picks.some((p) => p.key === f.key)); if (!band.length) continue;
+    // a name not beaten yet comes first, and a redraw brings new names
+    const ranked = band.map((f) => [(book[f.key]?.w ? 2 : 0) + (prev.has(f.key) ? (fresh ? 1 : -1) : 0) + Math.random() * 0.9, f]).sort((a, b) => a[0] - b[0]);
+    for (const [, cand] of ranked.slice(0, 4)) {   // only a name with enough titles for a fight goes on the card
+      const f = await fillFighter(S, cand);
+      if (f.top.length >= FIGHT.short) { picks.push({ ...f, cls }); break; }
+    }
+  }
+  if (!picks.length) throw uerr('No creator in your niche has enough recent titles on file right now. Try again later.', 503);
+  for (const [key, rec] of Object.entries(book)) {   // unfinished business stays on the card
+    if (rec.lastWon !== false || picks.some((p) => p.key === key) || picks.length >= 5) continue;
+    const c = all.find((x) => x.key === key); const f = c ? await fillFighter(S, c) : null; if (f && f.top.length >= FIGHT.short) picks.push({ ...f, cls: FIGHT.purse[rec.cls] ? rec.cls : 'middle', rematch: true });
+  }
+  const card = { at: Date.now(), niche: S.profile.niche, pool: all.length, opps: picks };
+  fightCards.set(S.id, card); return card;
+}
+const fightCardView = (S, card) => ({ pool: card.pool, opps: card.opps.map((o) => { const rec = S.sprint?.fights?.[o.key]; return { key: o.key, name: o.name, source: o.sourceLabel || o.source, cls: o.cls, avg: o.avg, n: Math.min(o.top.length, FIGHT.rounds) >= FIGHT.rounds ? FIGHT.rounds : FIGHT.short, rematch: !!o.rematch, rec: rec ? { w: rec.w, l: rec.l, score: rec.score, lastWon: rec.lastWon } : null, purse: FIGHT.purse[o.cls] }; }) });
+async function fightStart(S, a, events) {
+  const card = await fightCard(S); const f = card.opps.find((o) => o.key === a.opp);
+  if (!f) throw uerr('That name is not on the card any more. Draw the card again.');
+  if (f.top.length < FIGHT.short) throw uerr(`${f.name} does not have enough recent titles on file for a fight. Pick another name.`);
+  const n = f.top.length >= FIGHT.rounds ? FIGHT.rounds : FIGHT.short;
+  const fmt = (t) => (t.metricValue != null ? `${Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(t.metricValue)} ${t.metricLabel || ''}`.trim() : '');
+  // weakest title first, their best one last: the card builds
+  const rounds = f.top.slice(0, n).sort((x, y) => x.score - y.score).map((t) => ({ title: t.title, source: f.sourceLabel || f.source, url: t.url, metric: fmt(t), type: classifyHook(t.title) }));
+  const out = run(S, { type: 'sprint.start', mode: 'fight', rounds, timed: true, opp: { key: f.key, name: f.name, source: f.sourceLabel || f.source, cls: f.cls } });
+  events.push(...out.events);
+  return { result: out.result };
+}
+
 const shuffled = (xs) => { const o = [...xs]; for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; } return o; };
 // Hook Sprint: five real prompts (live hits + trends), each with a hook type to hit.
 async function sprintStart(S, a, events) {
+  if (a.mode === 'fight') return fightStart(S, a, events);
   const lang = langOf(S);
   const [h, t] = await Promise.all([world.getHits({ niche: S.profile.niche, lang, limit: 60, mains: S.profile.mains }), world.getTrends({ niche: S.profile.niche, lang, limit: 40, mains: S.profile.mains })]);
   const seen = new Set(S.sprint?.seen || []); const titles = new Set();
@@ -417,6 +486,7 @@ const routes = {
     S.gut.seen = [...(S.gut.seen || []), c.id].slice(-400); gq.current = null;
     return pack(S, out.events, { pair: await gutNext(S), free: out.result.free });
   },
+  'GET /api/fight/card': async (q) => { const S = getPlayer(q.pid); if (S.level < FIGHT.level && !S.unlocked?.fight) throw uerr(`Title Fight unlocks at level ${FIGHT.level}.`); return { ok: true, card: fightCardView(S, await fightCard(S, q.fresh === '1')) }; },
   'POST /api/gut/hint': async (q, body) => { const S = getPlayer(body.pid); const gq = gutQueues.get(S.id); if (!gq?.current) throw uerr('Deal a round first.'); const paid = !!gq.current.hint; const out = paid ? { events: [] } : run(S, { type: 'gut.hint' }); return pack(S, out.events, { hint: gutHint(S) }); },
   'POST /api/gut/answer': async (q, body) => { const S = getPlayer(body.pid); const events = []; const reveal = gutAnswer(S, body, events); return pack(S, events, { reveal }); },
   // Developer aid (off unless CREATORSIM_DEV=1): jump a test save forward to exercise late-game screens.

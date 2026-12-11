@@ -816,6 +816,49 @@ export async function getHits({ niche = 'general', lang = 'en', limit = 30, main
   }
 }
 
+// ---------------- Title Fight opponents ----------------
+
+/**
+ * Real creators in the niche with enough recent titles to fill a fight card: each one's newest titles, in the order they
+ * were published. A writer's card is drawn from newsletters first, a video maker's from channels.
+ * ok:true → { fighters:[{ key, name, source, sourceLabel, handle?, thin?, titles:[{ title, url, metricLabel, metricValue, ts }] }], errors }
+ */
+export async function getFighters({ niche = 'general', lang = 'en', mains, min = 5, budgetMs = 8000 } = {}) {
+  try {
+    const n = nicheOf(niche);
+    const l = langOf(lang);
+    const run = new Run(clamp(budgetMs, 500, 60_000, 8000));
+    let items;
+    if (l === 'zh') items = (await biliPool(run, n, { ups: false })).videos;
+    else {
+      const [yt, ss] = await Promise.all([ytPool(run, n), substackPool(run, n)]);
+      const vids = yt.filter((v) => v.group.endsWith('|latest'));
+      const essays = ss.filter((a) => !a.evergreen);
+      items = wantsLongform(mains) ? [...essays, ...vids] : [...vids, ...essays];
+    }
+    const by = new Map();
+    for (const it of items) {
+      if (!it.author || hookLen(it.title) < 12 || hookLen(it.title) > 120) continue;
+      const key = `${it.source}|${it.author.toLowerCase()}`;
+      if (!by.has(key)) by.set(key, { key, name: it.author, source: it.source, sourceLabel: it.sourceLabel, ...(it.mid ? { handle: String(it.mid) } : {}), titles: [], seen: new Set() });
+      const f = by.get(key);
+      const norm = it.title.toLowerCase();
+      if (f.seen.has(norm)) continue;
+      f.seen.add(norm);
+      f.titles.push({ title: it.title, url: it.url, metricLabel: it.metricLabel, metricValue: it.metricValue, ts: it.ts });
+    }
+    const need = clamp(min, 3, 10, 5);
+    // a creator whose page can be read directly (handle on file) may come back with a short card: the caller tops it up
+    const fighters = [...by.values()].filter((f) => f.titles.length >= need || f.handle)
+      .sort((a, b) => b.titles.length - a.titles.length || (b.titles[0]?.metricValue || 0) - (a.titles[0]?.metricValue || 0)).slice(0, 24)
+      .map(({ seen, ...f }) => ({ ...f, ...(f.titles.length < need ? { thin: true } : {}), titles: f.titles.sort((a, b) => String(b.ts).localeCompare(String(a.ts))).slice(0, 12) }));
+    const errors = run.report();
+    return fighters.length ? { ok: true, fighters, errors } : { ok: false, error: 'No creator in this niche has enough recent titles on file right now.', errors };
+  } catch (e) {
+    return fail(`Opponents are unavailable right now (${e?.message || e}).`);
+  }
+}
+
 // ---------------- Gut Check pairs ----------------
 
 const RATIO_MIN = 1.4; // a real gap…

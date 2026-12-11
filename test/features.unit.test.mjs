@@ -3,7 +3,7 @@
 // Pure reducer tests: no network, deterministic rng.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newPlayer, act, view, cardFit, SPRINT } from '../server/engine/index.js';
+import { newPlayer, act, view, cardFit, SPRINT, FIGHT } from '../server/engine/index.js';
 import { ENCORE_POOL, ENCORE_CHEST, DAILY_POOL, PRODUCTION, PREFLIGHT, levelReward, APPS, FEATURES } from '../server/content/game.js';
 import { ALL_CARDS as CARDS } from '../server/content/index.js';
 
@@ -792,4 +792,81 @@ test('overrule a draft note: judgement notes can be struck three times per draft
   assert.ok(!again.events.some((e) => e.type === 'notesFixed'), 'an overruled note is not a fixed note');
   let n = 1; for (const x of p.draftScore.notes.filter((m) => !m.positive && p.draftScore.waivable.includes(m.key))) { if (n >= 3) break; g.run({ type: 'piece.waive', id, key: x.key }); n++; }
   if (p.waived.length === 3) { const more = p.draftScore.notes.find((m) => !m.positive && p.draftScore.waivable.includes(m.key)); if (more) assert.throws(() => g.run({ type: 'piece.waive', id, key: more.key }), /3 notes/); }
+});
+
+// ---------- Title Fight ----------
+const FIGHT_ROUNDS = [
+  { title: 'Why your phone battery dies so fast', source: 'YouTube', url: 'https://example.com/1', metric: '1.2M views', type: 'curiosity' },
+  { title: 'I tested 5 budget laptops for a month', source: 'YouTube', url: 'https://example.com/2', metric: '900K views', type: 'story' },
+  { title: 'The laptop nobody should buy', source: 'YouTube', url: 'https://example.com/3', metric: '2M views', type: 'bold_claim' },
+  { title: 'Stop charging your phone overnight', source: 'YouTube', url: 'https://example.com/4', metric: '3M views', type: 'warning' },
+  { title: 'How to pick a monitor in 2026', source: 'YouTube', url: 'https://example.com/5', metric: '700K views', type: 'how_to' },
+];
+const FIGHT_OPP = { key: 'youtube|test channel', name: 'Test Channel', source: 'YouTube', cls: 'heavy' };
+
+
+test('Title Fight is locked before its level and needs an opponent', () => {
+  const g = game({ level: 3 }); const S = g.S; const go = (a, dt = 5000) => g.run(a, dt);
+  assert.throws(() => go({ type: 'sprint.start', mode: 'fight', rounds: FIGHT_ROUNDS, opp: FIGHT_OPP }), /unlocks at level/);
+  S.level = 6;
+  assert.throws(() => go({ type: 'sprint.start', mode: 'fight', rounds: FIGHT_ROUNDS }), /Pick an opponent/);
+});
+
+test('Title Fight: same subject is required, rounds go to the higher grade, the record and purse are kept', () => {
+  const g = game({ level: 6 }); const S = g.S; const go = (a, dt = 5000) => g.run(a, dt);
+  const coins0 = S.coins;
+  const out = go({ type: 'sprint.start', mode: 'fight', rounds: FIGHT_ROUNDS, opp: FIGHT_OPP });
+  const run = S.sprint.run; assert.equal(run.mode, 'fight'); assert.equal(run.rounds.length, 5); assert.equal(run.opp.name, 'Test Channel');
+  assert.ok(run.rounds[0].keys.includes('battery'), 'their subject words are listed');
+  assert.ok(out.result.run);
+  // off the subject: sent back, nothing scored, the round is still open
+  assert.throws(() => go({ type: 'sprint.submit', text: 'Three sourdough mistakes that ruined my weekend loaf' }), /Same subject/);
+  assert.equal(S.sprint.run.rounds[0].pts, null);
+  const lines = [
+    'Your phone battery dies by 3pm because of one setting you never touched',
+    'I tested 5 budget laptops for a month and only one survived my bag',
+    'laptop',
+    'Charging your phone overnight costs you a battery every two years',
+    'Pick a monitor in 10 minutes: the 3 numbers that matter and the 5 that do not',
+  ];
+  let w = 0;
+  lines.forEach((text, i) => {
+    const r = go({ type: 'sprint.submit', text }).result.round;
+    assert.ok(r.their && typeof r.their.score === 'number', 'their title is graded by the same grader');
+    assert.equal(r.won, r.craft > r.their.score); if (r.won) w++;
+    assert.equal(r.typeHit, false); assert.equal(r.speed, 0);
+    if (i < 4) go({ type: 'sprint.next' });
+  });
+  assert.ok(run.done); assert.equal(run.w, w); assert.equal(run.w + run.l, 5); assert.equal(run.won, w >= 3);
+  const rec = S.sprint.fights[FIGHT_OPP.key]; assert.equal(rec.w + rec.l, 1); assert.equal(rec.score, `${run.w}–${run.l}`);
+  assert.equal(S.counters.fights, 1); assert.ok(S.coins > coins0, 'a fight pays win or lose');
+  assert.equal(run.paid.coins, run.won ? FIGHT.purse.heavy.coins : FIGHT.loss.coins);
+  assert.equal(S.counters.sprints || 0, 0, 'a fight is not a Sprint run');
+  if (run.won) { assert.equal(S.counters.fight_names, 1); assert.equal(S.sprint.pass != null, true); }
+});
+
+test('Title Fight: a level score stays with them, a blank loses, a rematch already won pays half', () => {
+  const g = game({ level: 6 }); const S = g.S; const go = (a, dt = 5000) => g.run(a, dt);
+  go({ type: 'sprint.start', mode: 'fight', rounds: FIGHT_ROUNDS, opp: FIGHT_OPP });
+  // their own title, word for word, is sent back; the same words with one swapped are graded by the same rules
+  assert.throws(() => go({ type: 'sprint.submit', text: FIGHT_ROUNDS[0].title.toUpperCase() + '!' }), /their title, word for word/);
+  let r = go({ type: 'sprint.submit', text: 'Why your phone battery dies so quick' }).result.round;
+  assert.equal(r.won, r.craft > r.their.score);
+  go({ type: 'sprint.next' });
+  r = go({ type: 'sprint.submit', text: '' }).result.round; assert.equal(r.won, false); assert.equal(r.craft, 0);
+  // force a won fight on the books, then check the rematch purse
+  S.sprint.run = null; S.sprint.fights = { [FIGHT_OPP.key]: { name: 'Test Channel', source: 'YouTube', cls: 'heavy', w: 1, l: 0, lastWon: true } };
+  go({ type: 'sprint.start', mode: 'fight', rounds: FIGHT_ROUNDS, opp: FIGHT_OPP });
+  const run = S.sprint.run; run.w = 4; run.l = 0; run.idx = 4; for (let i = 0; i < 4; i++) { run.rounds[i].pts = 80; run.rounds[i].won = true; }
+  go({ type: 'sprint.submit', text: 'Pick a monitor in 10 minutes: the 3 numbers that matter and the 5 that do not' });
+  assert.ok(run.done && run.won); assert.equal(run.paid.half, true); assert.equal(run.paid.coins, Math.round(FIGHT.purse.heavy.coins / 2));
+});
+
+test('Title Fight: a short card is a three-round fight, and an off-subject line at the buzzer scores nothing', () => {
+  const g = game({ level: 6 }); const S = g.S; const go = (a, dt = 5000) => g.run(a, dt);
+  go({ type: 'sprint.start', mode: 'fight', rounds: FIGHT_ROUNDS.slice(0, 3), opp: { ...FIGHT_OPP, cls: 'nonsense' } });
+  const run = S.sprint.run; assert.equal(run.rounds.length, 3); assert.equal(run.opp.cls, 'middle');
+  // past the 90-second clock
+  const r = go({ type: 'sprint.submit', text: 'Three sourdough mistakes that ruined my weekend loaf' }, 100000).result.round;
+  assert.equal(r.craft, 0); assert.equal(r.won, false); assert.match(r.tips[0], /Off their subject/);
 });

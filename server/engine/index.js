@@ -11,7 +11,7 @@ import { ALL_CARDS, CARD_BY_ID, HOOK_CARDS, FORMAT_CARDS, INTEL_CARDS, PROMPT_CA
 import * as SC from './scoring.js';
 import { redPen, stillOpen, RED_PEN_NAMES } from './redpen.js';
 import { scoreReply } from './reply.js';
-import { scoreHook, scoreDraft, scorePackage, craftScore, gradeRank, grade as gradeOf, textStats, HOOK_TYPES, hookTypeMatches, PACKAGE_FIELDS } from './scoring.js';
+import { scoreHook, scoreDraft, scorePackage, craftScore, gradeRank, grade as gradeOf, textStats, keywords, HOOK_TYPES, hookTypeMatches, PACKAGE_FIELDS } from './scoring.js';
 
 export const SESSION_RESUME_MS = 5 * 60000;
 export const FLOW_WINDOW_MS = 4 * 60 * 1000;
@@ -1454,6 +1454,9 @@ const HL_TIP_CLASH = { noI: /\b(first person|say “?I”?|your own (story|resul
 export const CALLS = { A: 1.6, S: 2.5, 'S+': 4, SS: 8 };
 export const CALL_MAX = 300;
 export const SPRINT = { rounds: 5, limitMs: 90000, graceMs: 4000, ranks: [['SS', 525], ['S+', 490], ['S', 455], ['A', 405], ['B', 340], ['C', 280]], gauntlet: { rounds: 10, limitMs: 60000, mult: 2 } };
+// Title Fight: one real creator, their strongest recent titles, your wording against theirs on the same subject.
+// The purse grows with the weight class, which is only the average grade of their card by this game's own grader.
+export const FIGHT = { rounds: 5, short: 3, level: 4, purse: { light: { xp: 50, coins: 40 }, middle: { xp: 65, coins: 60 }, heavy: { xp: 85, coins: 90 } }, loss: { xp: 20, coins: 10 }, fullPerDay: 4 };
 const SPRINT_ORDER = ['D', 'C', 'B', 'A', 'S', 'S+', 'SS'];
 const sprintIdx = (r) => SPRINT_ORDER.indexOf(r);
 const SPRINT_BONUS = { SS: { xp: 140, coins: 90 }, 'S+': { xp: 105, coins: 60 }, S: { xp: 80, coins: 40 }, A: { xp: 60, coins: 25 }, B: { xp: 45, coins: 15 }, C: { xp: 30, coins: 8 }, D: { xp: 15, coins: 3 } };
@@ -1465,6 +1468,9 @@ A['sprint.start'] = (S, E, ctx, a) => {
   const sp = sprintState(S);
   const hard = a.mode === 'gauntlet'; if (hard && !isUnlocked(S, 'gauntlet')) throw err('The Gauntlet unlocks at level 8, or the moment you rank A in a Sprint.');
   const boss = a.mode === 'headliner';
+  const fight = a.mode === 'fight';
+  if (fight && !isUnlocked(S, 'fight')) throw err(`Title Fight unlocks at level ${FIGHT.level}.`);
+  if (fight && !(a.opp && a.opp.key && a.opp.name)) throw err('Pick an opponent first.');
   if (boss) {
     const h = headlinerState(S, ctx);
     if (!headlinerOpen(S, ctx)) throw err('Tonight\'s Headliner opens when today\'s daily quests are done, or after a Sprint ranked B or better today.');
@@ -1472,12 +1478,13 @@ A['sprint.start'] = (S, E, ctx, a) => {
     if (h.tries >= HEADLINER.maxTries) throw err('That was the last take for tonight. A new Headliner opens tomorrow.');
     if (h.tries >= 1 && !h.free && S.coins < HEADLINER.retry) throw err(`Another take costs ${HEADLINER.retry} coins.`);
   }
-  const want = boss ? 1 : hard ? SPRINT.gauntlet.rounds : SPRINT.rounds;
-  const rounds = (Array.isArray(a.rounds) ? a.rounds : []).filter((r) => r && r.title && HOOK_TYPES[r.type]).slice(0, want)
+  const given = (Array.isArray(a.rounds) ? a.rounds : []).filter((r) => r && r.title && HOOK_TYPES[r.type]);
+  const want = fight ? (given.length >= FIGHT.rounds ? FIGHT.rounds : FIGHT.short) : boss ? 1 : hard ? SPRINT.gauntlet.rounds : SPRINT.rounds;
+  const rounds = given.slice(0, want)
     .map((r) => ({ title: clip(String(r.title), 160), source: clip(String(r.source || ''), 40), url: r.url ? String(r.url).slice(0, 400) : null, metric: clip(String(r.metric || ''), 40), type: r.type, text: null, pts: null }));
   if (rounds.length < want) throw err('Could not load enough real prompts. Try again in a moment.');
   let call = null;
-  if (a.call && Number(a.call.stake) > 0) {
+  if (!fight && a.call && Number(a.call.stake) > 0) {
     if (!isUnlocked(S, 'callshot')) throw err('Call Your Shot unlocks at level 10.');
     if (!hard && a.timed === false) throw err('A call only counts on the clock. Start a timed run.');
     if (!CALLS[a.call.rank]) throw err('Call a rank: A, S, S+ or SS.');
@@ -1499,7 +1506,14 @@ A['sprint.start'] = (S, E, ctx, a) => {
     if (h.prompt && h.prompt.title && HOOK_TYPES[h.prompt.type]) rounds[0] = { ...h.prompt, text: null, pts: null };
     else h.prompt = { title: rounds[0].title, source: rounds[0].source, url: rounds[0].url, metric: rounds[0].metric, type: rounds[0].type };
   }
-  sp.run = { id: uid(S, 'sr'), mode: boss ? 'headliner' : hard ? 'gauntlet' : 'sprint', locks, limitMs: boss ? HEADLINER.limitMs : hard ? SPRINT.gauntlet.limitMs : SPRINT.limitMs, timed: boss || hard ? true : a.timed !== false, idx: 0, total: 0, startedAt: ctx.now, roundAt: ctx.now, rounds, done: false, call };
+  sp.run = { id: uid(S, 'sr'), mode: fight ? 'fight' : boss ? 'headliner' : hard ? 'gauntlet' : 'sprint', locks, limitMs: boss ? HEADLINER.limitMs : hard ? SPRINT.gauntlet.limitMs : SPRINT.limitMs, timed: boss || hard ? true : a.timed !== false, idx: 0, total: 0, startedAt: ctx.now, roundAt: ctx.now, rounds, done: false, call };
+  if (fight) {
+    const cls = FIGHT.purse[a.opp.cls] ? a.opp.cls : 'middle';
+    sp.run.opp = { key: clip(String(a.opp.key), 120), name: clip(String(a.opp.name), 60), source: clip(String(a.opp.source || ''), 40), cls }; sp.run.w = 0; sp.run.l = 0;
+    // the words a challenger has to stay on: the subject of their title, as they wrote it
+    for (const r of rounds) { const ks = subjectKeys(r.title); r.keys = [...new Set(textStats(r.title).wordList.filter((w) => [...keywords(w)].some((k) => ks.has(k))).map((w) => w.toLowerCase()))].slice(0, 8); }
+    bump(S, 'fights_started');
+  }
   sp.seen = [...(sp.seen || []), ...rounds.map((r) => r.title)].slice(-80);
   return { run: sp.run };
 };
@@ -1511,25 +1525,45 @@ A['sprint.submit'] = (S, E, ctx, a) => {
   const elapsed = ctx.now - run.roundAt;
   const main = PLATFORMS[S.profile.mains[0]] ? S.profile.mains[0] : 'x';
   const blank = text.length < 4;
+  const fight = run.mode === 'fight';
+  let offSubject = false;
+  if (fight && !blank) {
+    // a fight is over the same subject: a line about something else is sent back before it is scored, clock still running.
+    // At the buzzer there is no sending back, so an off-subject line simply scores nothing.
+    const ks = subjectKeys(r.title); const mine = keywords(text);
+    offSubject = ks.size > 0 && ![...ks].some((k) => mine.has(k) || (/[㐀-鿿]/.test(k) && text.includes(k)));
+    const flat = (x) => String(x).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+    const atBuzzer = run.timed && elapsed > (run.limitMs || SPRINT.limitMs) - 1500;
+    if (flat(text) === flat(r.title)) { if (!atBuzzer) throw err('That is their title, word for word. The round is for your wording.'); offSubject = true; }
+    if (offSubject && !atBuzzer) throw err(textStats(r.title).isCJK ? '这一回合比的是同一个题目：至少用上对方标题里的一个词。' : `Same subject, your wording: keep at least one of their words (${(r.keys || []).slice(0, 5).join(', ')}).`);
+  }
   const sc = blank ? { score: 0, dims: {}, tips: ['Blank at the buzzer. A bad hook always outscores no hook — write anything.'], type: null }
     // a timed riff on somebody else's title: any figure typed here is invented, so the grader counts it at half
-    : scoreHook(text, { platform: main, kind: PLATFORMS[main].kinds[0], worn: S.stock || {}, drill: { source: r.title, move: r.type }, fixedMove: true, niche: S.profile.niche, seenTips: run.rounds.slice(0, run.idx).flatMap((x) => x.tips || []) });
+    : scoreHook(text, { platform: main, kind: PLATFORMS[main].kinds[0], worn: S.stock || {}, drill: fight ? { source: r.title } : { source: r.title, move: r.type }, fixedMove: !fight, niche: S.profile.niche, seenTips: run.rounds.slice(0, run.idx).flatMap((x) => x.tips || []) });
   for (const k of sc.stock || []) (S.stock ||= {})[k] = (S.stock[k] || 0) + 1;
   const norm = text.toLowerCase().replace(/\s+/g, ' ');
   const dup = !blank && (sp.recent || []).includes(norm);
   const limit = run.limitMs || SPRINT.limitMs; const hard = run.mode === 'gauntlet';
   const late = run.timed && elapsed > limit + SPRINT.graceMs;
-  let craft = dup ? 0 : sc.score; if (late) craft = Math.round(craft * 0.5);
-  const typeHit = !dup && !blank && craft >= 40 && hookTypeMatches(text, r.type);
-  const speed = run.timed && !late && craft >= 40 ? Math.round(10 * Math.max(0, 1 - elapsed / limit)) : 0;
+  let craft = dup || offSubject ? 0 : sc.score; if (late) craft = Math.round(craft * 0.5);
+  const typeHit = !fight && !dup && !blank && craft >= 40 && hookTypeMatches(text, r.type);
+  const speed = !fight && run.timed && !late && craft >= 40 ? Math.round(10 * Math.max(0, 1 - elapsed / limit)) : 0;
   const pts = craft + (typeHit ? 10 : 0) + speed;
   const g = gradeOf(craft);
-  const tips = dup ? ['You already used that line. A sprint only pays for fresh hooks.'] : late ? ['Over time — craft halved. Ship the imperfect line before the buzzer.', ...(sc.tips || [])] : (sc.tips || []);
+  const tips = offSubject ? ['Off their subject at the buzzer, so this one scores nothing. Keep one of their words and the line counts.'] : dup ? ['You already used that line. A sprint only pays for fresh hooks.'] : late ? ['Over time — craft halved. Ship the imperfect line before the buzzer.', ...(sc.tips || [])] : (sc.tips || []);
   const clash = (run.locks || []).map((k) => HL_TIP_CLASH[k]).filter(Boolean);
   const shown = clash.length ? tips.filter((t) => !clash.some((rx) => rx.test(t))) : tips;
   Object.assign(r, { text, craft, grade: g, got: sc.type, typeHit, speed, pts, late, ms: elapsed, dims: sc.dims || {}, why: sc.why && !dup ? Object.fromEntries(Object.keys(sc.dims || {}).map((k) => [k, clip(String(sc.why[k] || ''), 160)])) : null, w: sc.weights || null, tips: shown.slice(0, 2), drill: sc.drill && sc.drill.halved?.length ? { full: sc.drill.full, bare: sc.drill.bare, figures: sc.drill.halved.slice(0, 4), note: clip(String(sc.why?.drill || ''), 220) } : null });
   run.total += pts;
-  bump(S, 'sprint_rounds'); if (typeHit) bump(S, 'sprint_type_hits');
+  if (fight) {
+    // their title goes through the same grader under the same settings, so the same words always get the same score
+    const th = scoreHook(r.title, { platform: main, kind: PLATFORMS[main].kinds[0], niche: S.profile.niche, drill: { source: r.title } });
+    r.their = { score: th.score, grade: gradeOf(th.score), type: th.type };
+    r.won = !blank && !dup && craft > th.score;   // level scores stay with the name on the card
+    if (r.won) run.w++; else run.l++;
+    bump(S, 'fight_rounds'); if (r.won) bump(S, 'fight_rounds_won');
+    E.push({ type: 'fightRound', idx: run.idx, won: r.won, mine: craft, theirs: th.score, w: run.w, l: run.l, name: run.opp.name });
+  } else { bump(S, 'sprint_rounds'); if (typeHit) bump(S, 'sprint_type_hits'); }
   if (!blank && !dup) {
     sp.recent = [...(sp.recent || []), norm].slice(-80);
     sp.lines = [...(sp.lines || []), { text, score: craft, grade: g, type: sc.type, ts: ctx.now }].slice(-40);
@@ -1543,7 +1577,11 @@ A['sprint.submit'] = (S, E, ctx, a) => {
     grantXp(S, E, ctx, GRADE_XP[g] * 0.8, `Sprint hook ${g}${typeHit ? ' · on type' : ''}`, { skill: 'hook', flow: true });
     touchStreak(S, E, ctx);
   }
-  E.push({ type: 'sprintRound', idx: run.idx, pts, grade: g, typeHit, speed, late });
+  if (!fight) E.push({ type: 'sprintRound', idx: run.idx, pts, grade: g, typeHit, speed, late });
+  if (fight) {
+    if (run.idx >= run.rounds.length - 1) finishFight(S, E, ctx, sp, run);
+    return { round: r, done: run.done };
+  }
   if (run.mode === 'headliner') {
     const st = textStats(text); const h = headlinerState(S, ctx);
     const checks = [
@@ -1632,6 +1670,37 @@ A['sprint.photoSkip'] = (S, E, ctx) => {
   finishSprint(S, E, ctx, sp, run);
   return { done: true };
 };
+// A finished fight: the record against that name, the purse for a win, and a ticket to tonight's Headliner.
+function finishFight(S, E, ctx, sp, run) {
+  run.done = true; const n = run.rounds.length; const w = run.w; const l = run.l; const won = w > l; const sweep = w === n;
+  run.won = won; const opp = run.opp; const today = dayKey(ctx.now, S.profile.tz);
+  const book = (sp.fights ||= {}); const rec = (book[opp.key] ||= { name: opp.name, source: opp.source, cls: opp.cls, w: 0, l: 0 });
+  const first = won && rec.w === 0; rec.name = opp.name; rec.cls = opp.cls;
+  if (won) rec.w++; else rec.l++; rec.last = ctx.now; rec.score = `${w}–${l}`; rec.lastWon = won;
+  const keys = Object.keys(book); if (keys.length > 60) delete book[keys.sort((x, y) => (book[x].last || 0) - (book[y].last || 0))[0]];
+  sp.lastFight = { key: opp.key, name: opp.name, cls: opp.cls, w, l, won, ts: ctx.now };
+  bump(S, 'fights'); if (won) bump(S, 'fights_won'); if (sweep) bump(S, 'fight_sweeps'); if (first) bump(S, 'fight_names');
+  const full = capOk(S, ctx, 'fightrun', FIGHT.fullPerDay); const pay = won ? FIGHT.purse[opp.cls] || FIGHT.purse.middle : FIGHT.loss;
+  // a rematch you have already won pays half: the purse is for a new name
+  const m = (full ? 1 : 0.5) * (won && !first ? 0.5 : 1);
+  const coins = Math.round(pay.coins * m);
+  grantXp(S, E, ctx, pay.xp * m, won ? `Title Fight won ${w}–${l} against ${opp.name}` : `Title Fight lost ${w}–${l} against ${opp.name}`, { skill: 'hook', flow: true });
+  S.coins += coins; bump(S, 'coins_earned', coins);
+  if (sweep && first) giveLoot(S, E, ctx, { packs: 1 }, `Clean sweep of ${opp.name}`);
+  run.paid = { coins, first, sweep, half: won && !first, capped: !full };
+  if (won) sp.pass = today;
+  E.push({ type: 'fightDone', w, l, won, sweep, first, name: opp.name, cls: opp.cls, coins });
+  feed(S, ctx, '🥊', `Title Fight vs ${opp.name}: ${won ? 'won' : 'lost'} ${w}–${l}`);
+  if (won && first) say(S, E, ctx, sweep ? `${n}–0 against ${opp.name}. On wording alone, by the same rules for both of you. They still have the audience; you now have the proof you can out-title them.` : `${w}–${l} over ${opp.name}. That is their real card and your wording, graded by one set of rules. Their name goes on your record.`);
+  else if (!won && l - w === 1) say(S, E, ctx, `${w}–${l}. One round. ${opp.name} is still on the card if you want it back.`);
+}
+// The subject of a title, for a fight: its content words of four letters or more (every keyword when there are none), and
+// every two-character run of a Chinese title.
+function subjectKeys(title) {
+  const long = new Set(); for (const w of textStats(title).wordList) if (w.length >= 4 && !/^\d+$/.test(w) && !/^(also|more|most|just|took|goodbye|here|what|about)$/i.test(w)) for (const k of keywords(w)) long.add(k);
+  const all = keywords(title); const cjk = [...all].filter((k) => /[㐀-鿿]/.test(k));
+  return long.size || cjk.length ? new Set([...long, ...cjk]) : all;
+}
 // Everything a finished run pays out. Called once per run: after the last round, or after a photo-finish retake.
 function finishSprint(S, E, ctx, sp, run) {
   const hard = run.mode === 'gauntlet';
@@ -1686,6 +1755,7 @@ function finishSprint(S, E, ctx, sp, run) {
 A['sprint.appeal'] = (S, E, ctx, a) => {
   const sp = sprintState(S); const run = sp.run; if (!run) throw err('No sprint in progress.');
   if (run.mode === 'headliner') throw err('The Headliner is one take, as graded.');
+  if (run.mode === 'fight' && run.done) throw err('The fight is over and the card is signed.');
   const r = run.rounds[run.idx]; if (!r || r.pts == null || !r.text) throw err('Score a round first.');
   if (r.appeal) throw err('This round was already overruled.');
   const allowed = Math.ceil(run.rounds.length / SPRINT.rounds); if ((run.appeals || 0) >= allowed) throw err(`${allowed === 1 ? 'One overrule' : `${allowed} overrules`} per run, and ${allowed === 1 ? 'it is' : 'they are'} spent.`);
@@ -1694,6 +1764,7 @@ A['sprint.appeal'] = (S, E, ctx, a) => {
   const was = r.dims[dim]; if (was >= avg - 4) throw err('That meter is not what held this line back. Pick a lower one.');
   const gain = Math.max(1, Math.min(8, Math.round((r.w[dim] || 0) * (avg - was))));
   r.dims[dim] = Math.round(avg); r.craft += gain; r.pts += gain; run.total += gain; r.grade = gradeOf(r.craft); r.appeal = { dim, was, gain };
+  if (run.mode === 'fight' && r.their && !r.won && r.craft > r.their.score) { r.won = true; run.w++; run.l--; r.appeal.flipped = true; }
   run.appeals = (run.appeals || 0) + 1; bump(S, 'appeals');
   sp.overruled = [{ text: r.text, dim, was, ts: ctx.now, why: r.why?.[dim] || '' }, ...(sp.overruled || [])].slice(0, 40);
   const last = (sp.lines || []).find((x) => x.text === r.text); if (last) { last.score = r.craft; last.grade = r.grade; }
@@ -1834,6 +1905,8 @@ function objective(S, V) {
       const up = [...SPRINT.ranks].reverse().map(([g, v]) => [g, Math.ceil((v * n) / SPRINT.rounds)]).find(([, v]) => v > sp.last.total);
       if (up && up[1] - sp.last.total <= 30) return { text: `${up[1] - sp.last.total} points from rank ${up[0]} in Sprint`, sub: `Your last run scored ${sp.last.total}. Run it back while the prompts are warm.`, go: 'sprint', cta: 'Run it back' };
     }
+    const lf = sp.lastFight;
+    if (isUnlocked(S, 'fight') && lf && !lf.won && lf.l - lf.w === 1 && now - (lf.ts || 0) < 20 * 60000 && !(sp.run && !sp.run.done)) return { text: `One round from beating ${clip(lf.name, 30)}`, sub: `You lost the Title Fight ${lf.w}–${lf.l}. The same card is waiting, and so is the ${(FIGHT.purse[lf.cls] || FIGHT.purse.middle).coins}¢ purse.`, go: 'sprint', cta: 'Rematch' };
     const lad = S.gut?.ladder && S.gut.ladder.day === V.today ? S.gut.ladder : null; const rung = lad ? GUT_LADDER[lad.paid] : null;
     if (isUnlocked(S, 'gut') && rung && lad.ok > 0 && rung.at - lad.ok <= 2) return { text: `${rung.at - lad.ok} right call${rung.at - lad.ok === 1 ? '' : 's'} from the next rung in Gut Check`, sub: `Tonight's ladder pays ${rung.loot.rare ? 'a rare pack' : rung.loot.packs ? 'a pack' : `${rung.loot.coins}¢`} at ${rung.at} right.`, go: 'gut', cta: 'Call it' };
     const m = (V.loot?.market || []).find((o) => !o.bought && o.set && o.price <= S.coins && (o.set.stage < 1 ? Math.min(3, o.set.total) - o.set.have : o.set.total - o.set.have) === 1);
