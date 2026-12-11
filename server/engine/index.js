@@ -767,6 +767,11 @@ A['piece.draft'] = (S, E, ctx, a) => {
 // Red pen: a second pass on a draft that already grades B or better. Notes are generated on request,
 // re-checked on every save, and pay when the edit really removes the problem. "Stet" keeps a line as written.
 const RED_PEN = { perNote: 12, clean: { xp: 45, coins: 25 }, maxPasses: 3 };
+export const RED_PEN_LENSES = [
+  { id: 'claims', name: 'Claims and sources', kinds: ['source', 'vague', 'relative', 'claim'] },
+  { id: 'clarity', name: 'Clarity', kinds: ['jargon', 'runon', 'hedge', 'this', 'filler', 'weak'] },
+  { id: 'shape', name: 'Structure and cuts', kinds: ['cut', 'link', 'pet'] },
+];
 const redPenOpen = (p) => p.draftDone && p.status !== 'shipped' && p.draftScore && gradeRank(p.draftScore.grade) >= 2;
 function settleRedPen(S, E, ctx, p) {
   const rp = p.redpen; if (!rp || rp.notes.some((n) => n.state === 'open')) return;
@@ -792,7 +797,16 @@ A['piece.redpen'] = (S, E, ctx, a) => {
   }
   if (rp.notes.some((n) => n.state === 'open')) throw err('Fix or keep the open notes first.');
   if (rp.passes >= RED_PEN.maxPasses) throw err('Three passes is a finished edit. Ship it or bank it.');
-  const fresh = redPen(p.body, pctx(S, p)).filter((n) => !rp.seen.includes(n.id));
+  // Three passes, three reads. Each pass looks through one lens; a lens with nothing to say is skipped and named as clean.
+  const found = redPen(p.body, pctx(S, p), { max: 40 }).filter((n) => !rp.seen.includes(n.id));
+  let fresh = []; let lens = null; const cleanLenses = [];
+  for (let i = rp.lens || 0; i < RED_PEN_LENSES.length; i++) {
+    const L = RED_PEN_LENSES[i]; const hit = found.filter((n) => L.kinds.includes(n.kind));
+    if (hit.length) { fresh = hit.slice(0, 6); lens = L; rp.lens = i + 1; break; }
+    cleanLenses.push(L.name);
+  }
+  if (!lens && found.length) { fresh = found.slice(0, 6); rp.lens = RED_PEN_LENSES.length; }   // an edit reopened something an earlier lens covers
+  rp.lensName = lens ? lens.name : null; rp.cleanLenses = cleanLenses;
   rp.passes++; bump(S, 'redpen_passes'); touchFlow(S, E, ctx);
   if (!fresh.length) {
     rp.paid = rp.passes;
@@ -801,7 +815,7 @@ A['piece.redpen'] = (S, E, ctx, a) => {
     return { notes: 0 };
   }
   for (const n of fresh) { rp.notes.push({ ...n, state: 'open', pass: rp.passes }); rp.seen.push(n.id); }
-  E.push({ type: 'redpenPass', n: fresh.length, pass: rp.passes });
+  E.push({ type: 'redpenPass', n: fresh.length, pass: rp.passes, lens: rp.lensName, clean: cleanLenses });
   if (rp.passes === 1 && !(S.counters.redpen_fixed > 0)) say(S, E, ctx, `Second pass: ${fresh.length} note${fresh.length === 1 ? '' : 's'} in red. Each one quotes your own line and asks for one change. Fix it and save, or mark it "keep as written".`, 'mo');
   return { notes: fresh.length };
 };

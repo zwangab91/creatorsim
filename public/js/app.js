@@ -79,7 +79,7 @@ function handleEvents(events = []) {
     else if (e.type === 'envelope') { line('✉', 'An envelope from Mo is in your Inbox', esc(e.text)); }
     else if (e.type === 'redpenFixed') { line('✎', `Red pen: ${e.n} note${e.n > 1 ? 's' : ''} fixed`, esc(e.notes.join(' · '))); sfx = 'quest'; }
     else if (e.type === 'redpenClean') { line('✎', 'Second pass done — clean copy', `${e.fixed} of ${e.total} fixed · +${e.coins}¢${e.more ? ' · another read is open if you want it' : ''}`); sfx = 'quest'; confetti = true; }
-    else if (e.type === 'redpenPass') { line('✎', `Second pass: ${e.n} note${e.n > 1 ? 's' : ''} in red`, 'Each one quotes your line and asks for one change.'); }
+    else if (e.type === 'redpenPass') { line('✎', `Red pen${e.lens ? ` — ${esc(e.lens)}` : ''}: ${e.n} note${e.n > 1 ? 's' : ''}`, 'Each one quotes your line and asks for one change.'); }
     else if (e.type === 'dareDone') { line('✎', `Editor's dare beaten${e.third ? ' — all three on this piece' : ''}`, `${esc(e.text)} · +${e.coins}¢`); sfx = 'quest'; }
     else if (e.type === 'notesFixed') line('✎', `${e.n} editor's note${e.n > 1 ? 's' : ''} cleared`, esc((e.notes || []).slice(0, 2).join(' · ')));
     else if (e.type === 'encore') { line('✦', e.n > 1 ? 'Double Encore board is up' : 'Encore board is up', 'Three bigger asks. Rare pack in the chest.'); }
@@ -514,7 +514,7 @@ document.addEventListener('keydown', (ev) => {
 
 // flow bar countdown + idle nudge + heartbeat
 let lastInput = Date.now(); let nudged = false;
-['click', 'keydown'].forEach((t) => document.addEventListener(t, () => { lastInput = Date.now(); nudged = false; }, true));
+['click', 'keydown', 'input', 'compositionupdate'].forEach((t) => document.addEventListener(t, () => { lastInput = Date.now(); nudged = false; }, true));
 setInterval(() => {
   const bar = document.getElementById('flowbar');
   if (bar && Number(bar.dataset.left) > 0) { const left = Math.max(0, Number(bar.dataset.left) - 1000); bar.dataset.left = left; bar.style.width = `${(left / Number(bar.dataset.window)) * 100}%`; if (left === 0) bar.closest('.flow')?.classList.remove('on'); }
