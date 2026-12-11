@@ -729,9 +729,12 @@ A['piece.draft'] = (S, E, ctx, a) => {
   recraft(p); logPush(S, 'drafts', { s: r.score, d: r.dims, k: p.kind, ts: ctx.now }, 40);
   if (r.complete && !wasDone) {
     p.draftDone = true; bump(S, 'drafts'); if (gradeRank(r.grade) >= 3) { bump(S, 'drafts_a'); p.draftA = true; }
-    grantXp(S, E, ctx, DRAFT_XP[r.grade], `Draft complete (${r.grade})`, { skill: 'story', flow: true });
+    // The grade pays for quality, the word count pays for the work: a 500-word article earns more than a 60-word post at the same grade.
+    grantXp(S, E, ctx, DRAFT_XP[r.grade] + Math.min(120, Math.round(credit / 8)), `Draft complete (${r.grade}${credit >= 80 ? ` · ${credit} ${r.measure?.unit === '字' ? '字' : 'words'} written` : ''})`, { skill: 'story', flow: true });
     touchStreak(S, E, ctx);
-    if (ctx.rng() < 0.6 || (S.counters.drafts || 0) === 1) mo(S, E, ctx, 'draftDone');
+    S.flags ||= {};
+    if (gradeRank(r.grade) >= 2 && !S.flags.redpenTold && (S.counters.drafts || 0) >= 1) { S.flags.redpenTold = ctx.now; say(S, E, ctx, `Draft graded ${r.grade}. The meters only check that the parts are there. When you want an editor's read (the figure with no source, the paragraph to cut, the hedge to drop), ask for the red pen under the draft. It pays per note you fix.`, 'mo'); }
+    else if (ctx.rng() < 0.6 || (S.counters.drafts || 0) === 1) mo(S, E, ctx, 'draftDone');
   } else if (wasDone && prev && gradeRank(r.grade) > gradeRank(p.draftBest || prev.grade)) {
     grantXp(S, E, ctx, 8 * (gradeRank(r.grade) - gradeRank(p.draftBest || prev.grade)), 'Draft polished', { skill: 'story' });
     if (gradeRank(r.grade) >= 3 && !p.draftA) { bump(S, 'drafts_a'); p.draftA = true; }
@@ -1391,7 +1394,10 @@ export function view(S, ctx) {
       steps: ch.steps.map((st, i) => ({ id: st.id, text: st.text, goal: st.goal, progress: cs.claimed[st.id] ? st.goal : (cs.active ? stepProgress(S, cs, st) : 0), done: !!cs.claimed[st.id], reward: st.reward, go: st.go, boss: !!st.boss, current: cs.active && (ch.sequential ? i === cs.idx : !cs.claimed[st.id]), hidden: ch.sequential && cs.active && i > cs.idx })),
     };
   });
-  const q = (pool) => (x) => { const def = pool.find((d) => d.id === x.id); return def ? { id: x.id, text: def.text, goal: def.goal, progress: x.done ? def.goal : questProgress(S, def, x), done: x.done, reward: def.reward, go: def.go } : null; };
+  // Chinese drafts are counted in 字 on the page, so word quests are shown in 字 too (the game counts two 字 as one word).
+  const zhWords = (def) => S.profile.lang === 'zh' && def.metric === 'words';
+  const q = (pool) => (x) => { const def = pool.find((d) => d.id === x.id); if (!def) return null; const k = zhWords(def) ? 2 : 1; const prog = x.done ? def.goal : questProgress(S, def, x);
+    return { id: x.id, text: k === 2 ? def.text.replace(/([\d,]+)( more)? words/i, (m, n) => `${(Number(n.replace(/,/g, '')) * 2).toLocaleString('en-US')} 字`) : def.text, goal: def.goal * k, progress: prog * k, done: x.done, reward: def.reward, go: def.go }; };
   const daily = S.daily ? { day: S.daily.day, chest: S.daily.chest, quests: S.daily.quests.map(q(DAILY_POOL)).filter(Boolean), encore: S.daily.encore ? { n: S.daily.encore.n, chest: S.daily.encore.chest, reward: ENCORE_CHEST, quests: S.daily.encore.quests.map(q(ENCORE_POOL)).filter(Boolean) } : null } : null;
   const loot = { chests: S.chests.map((c) => ({ id: c.id, name: c.name })), packs: isUnlocked(S, 'cards') ? S.packs : 0, rarePacks: isUnlocked(S, 'cards') ? S.rarePacks : 0 };
   const weekly = S.weekly ? S.weekly.quests.map(q(WEEKLY_POOL)).filter(Boolean) : [];

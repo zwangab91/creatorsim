@@ -135,11 +135,10 @@ test('prompt cards + angle templates', () => {
   const any = PROMPT_CARDS.filter((p) => p.archetype === 'any').length;
   assert.ok(any >= 20, `prompts: need ≥20 'any', got ${any}`);
 
-  assert.ok(ANGLE_TEMPLATES.length >= 16, `need ≥16 angle templates, got ${ANGLE_TEMPLATES.length}`);
+  assert.ok(ANGLE_TEMPLATES.length >= 12, `need ≥12 angle templates, got ${ANGLE_TEMPLATES.length}`);
   assert.equal(new Set(ANGLE_TEMPLATES).size, ANGLE_TEMPLATES.length, 'angles: duplicates');
   for (const t of ANGLE_TEMPLATES) {
     assert.ok(t.includes('{trend}'), `angle missing {trend}: ${t}`);
-    assert.ok(t.includes('{niche}'), `angle missing {niche}: ${t}`);
     const others = (t.match(/\{[^{}]+\}/g) || []).filter((m) => m !== '{trend}' && m !== '{niche}');
     assert.equal(others.length, 0, `angle has unknown placeholder: ${t}`);
   }

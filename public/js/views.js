@@ -141,6 +141,7 @@ export function home() {
     <h1>${esc(o.text)}</h1>
     <p>${esc([o.sub, o.hint].filter(Boolean).join(' · '))}</p>
     ${btn(esc(o.cta || 'Go') + ' →', 'go', `data-to="${o.go}" ${o.pieceId ? `data-piece="${o.pieceId}"` : ''}`, 'primary big')}
+    ${S.profile.goal ? `<div class="dim small goal-line">Your goal: “${esc(S.profile.goal)}” · ${num(S.counters.pieces_done || 0)} piece${(S.counters.pieces_done || 0) === 1 ? '' : 's'} finished, ${num(S.counters.shipped || 0)} shipped for real, ${num(S.counters.words || 0)} words drafted so far.</div>` : ''}
   </section>
   ${lootBar(true)}
   <div class="grid4">
@@ -284,7 +285,7 @@ function hookPanel(p, spec) {
     ${last?.carried && p.hooks.length === 1 ? `<p class="dim small">Carried over from the original and re-scored for ${esc(plat(p.platform).name)}. Keep it, or write a better one for this room.</p>` : ''}
     <label>Formula card (optional — +20% hook XP)<select name="formulaId" data-keep="formula:${p.id}" data-rerender><option value="">No formula — freestyle</option>${owned.map((c) => `<option value="${c.id}" ${fid === c.id ? 'selected' : ''}>${esc(c.name)} · ${esc(G.meta.hookTypes[c.type] || c.type)}</option>`).join('')}</select></label>
     ${f ? `<div class="formula" data-card><div><span class="eyebrow">Template</span> ${esc(f.template)}</div><div><span class="eyebrow">Example</span> ${esc(f.example)}</div><div class="dim small">${esc(f.why)}</div></div>` : ''}
-    <label>Your hook<textarea name="text" rows="3" data-keep="hook:${p.id}" data-count="c" maxlength="320" placeholder="Write the line that stops the scroll…">${esc(text)}</textarea></label>
+    <label>Your hook<textarea name="text" rows="3" data-keep="hook:${p.id}" data-count="c" maxlength="320" placeholder="${['article'].includes(p.kind) ? 'Write the headline a reader would open…' : p.kind === 'video' ? 'Write the title someone would click…' : 'Write the line that stops the scroll…'}">${esc(text)}</textarea></label>
     <div class="bar"><span class="count" data-count-for="hook:${p.id}" data-pb="skip"></span>${btn('Score hook', 'scoreHook', `data-id="${p.id}"`, 'primary')}${p.hooks.length ? btn(p.draftDone ? 'Back to draft →' : 'Lock it in → Draft', 'stage', 'data-stage="draft"', '') : ''}</div>
     ${last ? resultPanel(last, `Latest hook · ${G.meta.hookTypes[last.type] || last.type}`, onF) : ''}
     ${p.hooks.length ? `<div class="variants" aria-label="Your scored hooks"><div class="eyebrow">Your attempts (${p.hooks.length}) — best one is used unless you pick another</div>${p.hooks.map((h, i) => `<div class="variant ${p.hook === h.text ? 'on' : ''}" data-card>${gradeBadge(h.grade)}<span class="variant-text">${esc(h.text)}</span><span class="dim small">${h.score}</span>${p.hook === h.text ? chip('in use', 'ok') : btn('Use this one', 'pickHook', `data-id="${p.id}" data-idx="${i}"`, 'small')}</div>`).reverse().join('')}</div>` : ''}
@@ -418,7 +419,7 @@ function shipPanel(p) {
     ${p.todo?.length ? `<div class="note">Still open from pre-flight: ${p.todo.map(esc).join(' · ')}</div>` : ''}
     ${needsMaking ? productionBoard(p) : ''}
     <ol class="shipsteps">
-      <li><b>${needsMaking ? 'Copy your script and packaging.' : 'Copy your work.'}</b> ${btn('Copy text', 'copy', `data-id="${p.id}"`, 'small')}</li>
+      <li><b>${needsMaking ? 'Copy your script and packaging.' : 'Copy your work.'}</b> ${btn('Copy text', 'copy', `data-id="${p.id}"`, 'small')} ${btn('Download .txt', 'downloadPiece', `data-id="${p.id}"`, 'small')}</li>
       <li><b>${needsMaking ? `Make it, then publish it on ${esc(P.name)} — for real.` : `Publish it on ${esc(P.name)} — for real.`}</b> <a class="btn small" href="${esc(compose)}" target="_blank" rel="noopener">Open ${esc(P.name)} ↗</a></li>
       <li><b>Paste the live link here.</b>
         <div class="inline"><input name="url" data-keep="ship:${p.id}" value="${esc(keep(`ship:${p.id}`))}" placeholder="https://…" aria-label="Live post URL">${btn('Verify & ship', 'ship', `data-id="${p.id}"`, 'primary')}</div>
@@ -644,6 +645,16 @@ export function sprint() {
   return `<h1>Hook Sprint</h1>${tiles}<section class="panel sprint" aria-label="Sprint">${body}</section>`;
 }
 
+// The subject of a real post, short enough to sit inside a sentence: the first clause, cut at a word, never mid-word.
+function subjectOf(title, zh) {
+  let t = String(title || '').replace(/\s+/g, ' ').replace(/https?:\/\/\S+/g, '').replace(/^[^\p{L}\p{N}“"'(]+/u, '').trim();
+  if (zh) { const head = t.split(/[！!？?。，,：:｜|—~…]/).find((x) => [...x.trim()].length >= 5) || t; return [...head.trim()].slice(0, 18).join(''); }
+  const lead = t.match(/^[^:—–|]{3,40}[:—–|]\s+(.{12,})$/); if (lead && lead[1].split(' ').length >= 3) t = lead[1];
+  const clause = t.split(/[.!?;]| [—–|] /)[0].trim(); const words = (clause.split(' ').length >= 3 ? clause : t).split(' ');
+  const out = words.slice(0, 9).join(' ').replace(/[,:;'"“”‘’(]+$/, '');
+  return `“${out}${words.length > 9 ? '…' : ''}”`;
+}
+
 // Tonight's Headliner: the panel on the Sprint screen, and the Marquee of lines that won one.
 function headlinerPanel() {
   const { S, V } = G; const h = V.headliner; if (!h) return '';
@@ -697,8 +708,9 @@ export function scout() {
   const niche = head && head.split(/\s+/).length <= 3 ? head : nicheName;
   const item = (t) => {
     const open = ui.angleFor === t.id;
-    const zh = S.profile.lang === 'zh'; const tpl = zh ? ZH_ANGLES : m.angles; const at = ui.angleSeed % Math.max(1, tpl.length - 4);
-    const angles = open ? tpl.slice(at, at + 5).map((a) => a.replaceAll('{trend}', zh ? clip(t.title, 28) : `“${clip(t.title, 70)}”`).replaceAll('{niche}', zh ? (S.profile.nicheLabel || '我这个领域') : niche)) : [];
+    const zh = S.profile.lang === 'zh'; const videoish = ['video', 'short', 'carousel'].includes(plat(S.profile.mains[0]).kinds?.[0]);
+    const tpl = (zh ? ZH_ANGLES : m.angles).filter((a) => videoish || !/60 seconds|Reacting to|60秒|reaction/i.test(a)); const at = ui.angleSeed % Math.max(1, tpl.length - 4);
+    const angles = open ? tpl.slice(at, at + 5).map((a) => a.replaceAll('{trend}', t.kind === 'post' && t.author ? (zh ? `${t.author}这条动态` : `${t.author}’s post`) : subjectOf(t.title, zh)).replaceAll('{niche}', zh ? (S.profile.nicheLabel || '我这个领域') : (S.profile.nicheLabel || `people into ${niche}`))) : [];
     return `<div class="trend ${open ? 'open' : ''}" data-card>
       <div class="trend-head">${chip(t.sourceLabel, 'src')} <b>${esc(clip(t.title, 120))}</b>${t.metricValue != null ? ` <span class="dim small">${compact(t.metricValue)} ${esc(t.metricLabel || '')}</span>` : ''}${t.author || agoDays(t) ? ` <span class="dim small">${[t.author ? esc(t.author) : '', agoDays(t) ? esc(agoDays(t)) : ''].filter(Boolean).join(' · ')}</span>` : ''}</div>
       ${t.blurb ? `<div class="dim small">${esc(clip(t.blurb, 160))}</div>` : ''}
