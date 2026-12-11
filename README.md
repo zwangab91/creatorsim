@@ -179,3 +179,38 @@ fixed; Tonight's Headliner, a one-take boss round that opens when the dailies ar
 on your own Sprint rank; stock phrases that wear out when reused; rivals described by the move their titles
 make instead of a letter grade; Bluesky posts as the playground for short-text creators; quieter rewards; and
 fixes for several ways the scorer could be gamed.
+
+### Round 3 (paced typing, a different tester model)
+
+The Round 3 testers ran on a different model than the Round 2 testers (the first one had hit a usage limit), so
+the two rounds are not a like-for-like comparison.
+
+| Tester | Game clock | Active minutes | Typing minutes | Actions | Level | How it ended |
+| --- | --- | --- | --- | --- | --- | --- |
+| Devon, developer threads | 24.2 min | 24 | 20.6 | 69 | 6 | Logged off: "the grader rewards number-stuffing, so the score stopped meaning anything" |
+| Priya, long-form science | 25.5 min | 26 | 21.7 | 27 | 4 | Stopped: the headline grader kept asking for alarm, and the second-pass editor found one note. Her log-off click did not land, so the session stayed open |
+| Jake, gaming shorts | 31.9 min | 32 | 24.7 | 112 | 7 | Logged off angry: three paid Headliner retakes, each one lock short |
+| Maya, finance video essays | 34 min | 34 | 27.4 | 84 | 7 | Stopped satisfied, with nothing left that did not mean filming. She closed the browser before the log-off landed, so the session stayed open |
+| Lin, 小红书 beauty (Chinese) | 40.9 min | 41 | 35.2 | 81 | 7 | Logged off: lunch was over, and the Chinese long-script feedback had read as nonsense |
+
+Three of five passed 30 minutes; two quit at about 25. Between 77% and 86% of every sitting was paced typing.
+What changed because of it:
+
+- **The grader.** Figures past the second earn nothing and cost clarity, so a line cannot be pushed to S by
+  stacking numbers. In a Sprint, where every figure is invented against a clock, figures count half. Notes no
+  longer ask for what a line already has. A held-back referent is recognised as a curiosity gap, including the
+  game's own example lines. Article headlines are judged on "why it matters" instead of stakes, so an honest
+  science headline can grade A without sounding alarmed.
+- **The red pen** reads deeper: unnamed authorities ("studies show"), percentages with no absolute numbers,
+  absolute claims, paragraphs that open on a bare "This". Honest uncertainty is no longer flagged as hedging.
+- **Tonight's Headliner** keeps one prompt and one set of locks for the night and shows them before a retake;
+  a take that misses by a single lock makes the next one free; the "no digits" lock is gone because it argued
+  with the grader; feedback is written from the locks that held. A Sprint at rank B opens it, as well as the dailies.
+- **Focus mode** for people who found the rewards loud: levels, banked pieces and loot become one line each.
+- **Posting days.** A finished piece gets a date, a place on a Home calendar, and a bonus for shipping on time.
+  A read-through on the teleprompter counts as production work. An outline desk gives long pieces five lines
+  to stand on before the first paragraph.
+- **Chinese.** Live hits were empty in Teardown for Chinese players (a missing language argument); 字 counts
+  disagreed between the meter, the quests and the totals; Sprint moves now have Chinese instructions and examples.
+- The session clock now stops when Log off is pressed, not when the reason has been typed, so the saved length
+  matches the header. That makes later rounds read a minute or two shorter than earlier ones for the same sitting.

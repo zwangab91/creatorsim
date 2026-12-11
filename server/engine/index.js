@@ -235,8 +235,9 @@ function ensurePeriodic(S, ctx) {
     const avail = DAILY_POOL.filter((q) => questAvailable(S, q));
     const long = isLongform(S);
     const studio = avail.filter((q) => ['d_hooks', 'd_improve', 'd_ideas', ...(long ? [] : ['d_words']), ...((S.counters.drafts || 0) > 0 ? ['d_notes'] : [])].includes(q.id));
-    const finish = avail.filter((q) => q.id === (long ? 'd_progress' : 'd_piece'));
-    const other = avail.filter((q) => !studio.includes(q) && !finish.includes(q) && !['d_piece', 'd_progress', 'd_words', 'd_notes'].includes(q.id));
+    const writer = PLATFORMS[S.profile.mains[0]]?.kinds?.[0] === 'article';
+    const finish = avail.filter((q) => q.id === (long ? (writer ? 'd_progress' : 'd_script') : 'd_piece'));
+    const other = avail.filter((q) => !studio.includes(q) && !finish.includes(q) && !['d_piece', 'd_progress', 'd_script', 'd_words', 'd_notes'].includes(q.id));
     const chosen = [pick(studio, rng), ...finish];
     const pool = other.length ? other : studio.filter((q) => !chosen.includes(q));
     const real = pool.filter((q) => q.real);
@@ -604,7 +605,7 @@ A['piece.hook'] = (S, E, ctx, a) => {
   for (const k of r.stock || []) if (!seenHere.includes(k)) { seenHere.push(k); (S.stock ||= {})[k] = (S.stock[k] || 0) + 1; }
   const prevBest = p.hooks.reduce((m, h) => Math.max(m, gradeRank(h.grade)), -1);
   const onFormula = formula ? (typeof r.onFormula === 'boolean' ? r.onFormula : hookTypeMatches(text, CARD_BY_ID[formula].type)) : null;
-  const v = { text, score: r.score, grade: r.grade, dims: r.dims, why: r.why || null, tips: r.tips, type: r.type, formula, onFormula, ts: ctx.now };
+  const v = { text, score: r.score, grade: r.grade, dims: r.dims, why: r.why || null, labels: r.labels && Object.keys(r.labels).length ? r.labels : undefined, tips: r.tips, type: r.type, formula, onFormula, ts: ctx.now };
   p.hooks.push(v); if (p.hooks.length > 14) p.hooks.shift();
   p.updatedAt = ctx.now;
   const best = p.hooks.reduce((m, h) => (h.score > m.score ? h : m), p.hooks[0]);
@@ -857,6 +858,18 @@ A['piece.prod'] = (S, E, ctx, a) => {
   done.push(i); p.updatedAt = ctx.now;
   if (!(p.prodPaid ||= []).includes(i)) { p.prodPaid.push(i); bump(S, 'prod_steps'); if (capOk(S, ctx, 'prod', 8)) grantXp(S, E, ctx, 6, `Production: ${clip(list[i], 40)}`, { skill: 'consistency' }); touchStreak(S, E, ctx); }
   return {};
+};
+
+// Outline desk: five lines before the first paragraph. Long pieces die on the blank page, so the plan is worth a little on its own.
+A['piece.outline'] = (S, E, ctx, a) => {
+  const p = getPiece(S, a.id); if (p.status === 'shipped') throw err('This piece already shipped.');
+  const o = a.outline || {}; const line = (x, n = 240) => clip(String(x || '').replace(/\s+/g, ' ').trim(), n);
+  const outline = { claim: line(o.claim), points: (Array.isArray(o.points) ? o.points : []).map((x) => line(x)).filter(Boolean).slice(0, 5), objection: line(o.objection), payoff: line(o.payoff), sources: line(o.sources, 600) };
+  if (!outline.claim && !outline.points.length) throw err('Write the claim and at least one point first.');
+  p.outline = outline; p.updatedAt = ctx.now;
+  const solid = outline.claim.length >= 12 && outline.points.filter((x) => x.length >= 8).length >= 2;
+  if (solid && !p.outlinePaid) { p.outlinePaid = true; bump(S, 'outlines'); if (capOk(S, ctx, 'outline', 4)) grantXp(S, E, ctx, 12, 'Outline built', { skill: 'story' }); touchStreak(S, E, ctx); }
+  return { outline, solid };
 };
 
 // Posting day: a finished piece gets a date. Saying when is half of shipping, and it gives a banked piece somewhere to go.

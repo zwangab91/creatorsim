@@ -256,25 +256,29 @@ function curate(items, perAuthor = 3, lang = 'en') {
   return out;
 }
 
+const shuffled = (xs) => { const o = [...xs]; for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; } return o; };
 // Hook Sprint: five real prompts (live hits + trends), each with a hook type to hit.
 async function sprintStart(S, a, events) {
   const lang = langOf(S);
   const [h, t] = await Promise.all([world.getHits({ niche: S.profile.niche, lang, limit: 60, mains: S.profile.mains }), world.getTrends({ niche: S.profile.niche, lang, limit: 40, mains: S.profile.mains })]);
   const seen = new Set(S.sprint?.seen || []); const titles = new Set();
   let pool = curate([...(h.ok ? h.items : []), ...(t.ok ? t.items : [])].filter(calmGeneral), 2, lang).filter((i) => { const n = [...String(i.title)].length; if (n < 10 || n > 130 || titles.has(i.title)) return false; titles.add(i.title); return true; });
-  const calm = pool.filter((i) => !['bluesky', 'mastodon', 'wikipedia'].includes(i.source)); if (calm.length >= 8) pool = calm;   // open social feeds are too random for prompts
-  const own = pool.filter((i) => !i.general); if (own.length >= 8) pool = own;   // general boards only top up a thin niche
+  const hard = a.mode === 'gauntlet'; const boss = a.mode === 'headliner'; const want = boss ? 1 : hard ? SPRINT.gauntlet.rounds : SPRINT.rounds;
+  // Each step narrows the pool to prompts closer to what this player makes. A narrower pool is only taken while it still
+  // holds enough titles the player has not riffed on yet: a fresh prompt from one ring out beats the same ten videos again.
+  const unseen = (xs) => xs.filter((i) => !seen.has(i.title));
+  const narrow = (xs) => { if (xs.length >= 8 && unseen(xs).length >= Math.min(want, unseen(pool).length)) pool = xs; };
+  narrow(pool.filter((i) => !['bluesky', 'mastodon', 'wikipedia'].includes(i.source)));   // open social feeds are too random for prompts
+  narrow(pool.filter((i) => !i.general));   // general boards only top up a thin niche
   // A video creator riffs on videos, a writer on articles and posts: prompts from the player's own medium come first.
   const mainKind = PLATFORMS[S.profile.mains[0]]?.kinds?.[0];
-  const mine = pool.filter((i) => (['short', 'video', 'carousel'].includes(mainKind) ? i.kind === 'video' : ['article'].includes(mainKind) ? ['article', 'post'].includes(i.kind) || i.kind === 'video' : true));
-  if (mine.length >= 8) pool = mine;
+  narrow(pool.filter((i) => (['short', 'video', 'carousel'].includes(mainKind) ? i.kind === 'video' : ['article'].includes(mainKind) ? ['article', 'post'].includes(i.kind) || i.kind === 'video' : true)));
   // someone who makes 30-second clips riffs on Shorts titles, not on 40-minute video essays
-  if (mainKind === 'short') { const clips = pool.filter((i) => i.format === 'short'); if (clips.length >= 8) pool = clips; }
-  const fresh = pool.filter((i) => !seen.has(i.title)); if (fresh.length >= 5) pool = fresh;
-  const hard = a.mode === 'gauntlet'; const boss = a.mode === 'headliner'; const want = boss ? 1 : hard ? SPRINT.gauntlet.rounds : SPRINT.rounds;
+  if (mainKind === 'short') narrow(pool.filter((i) => i.format === 'short'));
+  const fresh = unseen(pool); if (fresh.length >= want) pool = fresh; else if (fresh.length) pool = [...fresh, ...shuffled(pool.filter((i) => seen.has(i.title))).slice(0, want - fresh.length)];
   if (pool.length < want) { const extra = curate([...(h.ok ? h.items : []), ...(t.ok ? t.items : [])], 4, lang).filter((i) => !pool.includes(i) && [...String(i.title)].length >= 10 && [...String(i.title)].length <= 130); pool = [...pool, ...extra]; }
   if (pool.length < want) throw uerr('Couldn\'t load enough live prompts right now. Try again in a moment.', 503);
-  const shuffle = (xs) => { const o = [...xs]; for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; } return o; };
+  const shuffle = shuffled;
   const typePool = (SC.SPRINT_TYPES || Object.keys(HOOK_TYPES)).filter((k) => k !== 'plain' && HOOK_TYPE_GUIDE[k]);
   const types = [...shuffle(typePool), ...shuffle(typePool)].slice(0, want);
   const rounds = shuffle(pool).slice(0, want).map((i, k) => ({ title: i.title, source: i.sourceLabel || i.source, url: i.url, metric: i.metricValue != null ? `${Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(i.metricValue)} ${i.metricLabel || ''}`.trim() : '', type: types[k] }));
@@ -302,7 +306,7 @@ const routes = {
     return pack(S, events, extra);
   },
   'GET /api/world/trends': async (q) => { const S = getPlayer(q.pid); const r = await world.getTrends({ niche: S.profile.niche, lang: langOf(S), limit: 40, mains: S.profile.mains }); return r.ok ? { ok: true, items: r.items.filter((i) => !grim(i.title) && !grim(i.blurb) && calmGeneral(i)), loading: stillLoading(r), errors: r.errors || [] } : { ok: false, error: r.error }; },
-  'GET /api/world/hits': async (q) => { const S = getPlayer(q.pid); const r = await world.getHits({ niche: S.profile.niche, lang: langOf(S), limit: 60, mains: S.profile.mains }); const done = new Set(S.teardowns.map((t) => t.key)); return r.ok ? { ok: true, items: curate(r.items.filter((i) => !done.has(i.url) && !i.general), 3).slice(0, 30).map((i) => ({ ...i, labRead: classifyHook(i.title) })), loading: stillLoading(r), errors: r.errors || [] } : { ok: false, error: r.error }; },
+  'GET /api/world/hits': async (q) => { const S = getPlayer(q.pid); const r = await world.getHits({ niche: S.profile.niche, lang: langOf(S), limit: 60, mains: S.profile.mains }); const done = new Set(S.teardowns.map((t) => t.key)); return r.ok ? { ok: true, items: curate(r.items.filter((i) => !done.has(i.url) && !i.general), 3, langOf(S)).slice(0, 30).map((i) => ({ ...i, labRead: classifyHook(i.title) })), loading: stillLoading(r), errors: r.errors || [] } : { ok: false, error: r.error }; },
   'GET /api/world/suggest': async (q) => {
     const S = getPlayer(q.pid); const term = String(q.q || '').trim().slice(0, 80); if (term.length < 2) throw uerr('Type a topic first.');
     const r = await world.suggest({ q: term, platform: q.platform || 'youtube', lang: langOf(S) });

@@ -114,6 +114,17 @@ function handleEvents(events = []) {
       ${e.mode === 'shipped' ? `<div class="small">${e.verified ? 'Verified live ✓ — real numbers will show up when you sync.' : 'Saved on your honor — log its numbers when you check in.'} Come back in 24h for the stats check-in.</div>` : '<div class="small">It counts as finished. Polish it, work the production board, or ship it from the Vault any time for the big loot.</div>'}
       <button type="button" class="btn primary big" data-act="closeModal">Next</button></div>`, e.mode === 'shipped' ? 'Shipped' : 'Banked');
   }
+  // A pack the player opened by hand shows its cards before anything the cards set off (a trophy level-up, say).
+  const showPacks = () => {
+    for (const e of events.filter((x) => x.type === 'pack')) {
+      SFX.pack();
+      modal(`<div class="packopen"><div class="eyebrow">${e.rare ? 'Rare pack' : 'Card pack'} opened — ${e.cards.length} cards</div><div class="pack-cards">${e.cards.map((c, i) => `<div class="flip" style="animation-delay:${i * 0.12}s">${cardFace(card(c.id), true, 1)}<div class="small center">${c.isNew ? '<b>NEW</b>' : `duplicate → +${c.dust}¢`}</div></div>`).join('')}</div>
+        ${G.V.loot?.odds ? `<div class="dim small">Per card: common ${G.V.loot.odds.common}% · rare ${G.V.loot.odds.rare}% · epic ${G.V.loot.odds.epic}% · legendary ${G.V.loot.odds.legendary}%. An epic is certain within ${G.V.loot.epicIn} more pack${G.V.loot.epicIn > 1 ? 's' : ''}, a legendary within ${G.V.loot.legendaryIn}.</div>` : ''}
+        <button type="button" class="btn primary big" data-act="closeModal">Add to binder</button></div>`, 'Pack opened');
+    }
+  };
+  const packsFirst = events.some((x) => x.type === 'pack') && !events.some((x) => x.type === 'finished');
+  if (packsFirst) showPacks();
   // A level-up never covers a running clock: mid-Sprint it becomes a one-line toast and the dialog waits for the run to end.
   const racing = !!(G.S?.sprint?.run && !G.S.sprint.run.done);
   const lvls = events.filter((x) => x.type === 'levelup');
@@ -132,12 +143,7 @@ function handleEvents(events = []) {
       <button type="button" class="btn primary big" data-act="closeModal">Let's go</button>
       ${e.level <= 4 && !(G.S.counters?.focus_toggles > 0) ? '<div class="small dim focus-offer">Rather not be interrupted? <button type="button" class="linkbtn" data-act="focusOn">Switch to Focus mode</button>: levels, loot and banked pieces become one quiet line each. Change it any time in You → Settings.</div>' : ''}</div>`, `Level ${e.level}`);
   }
-  for (const e of events.filter((x) => x.type === 'pack')) {
-    SFX.pack();
-    modal(`<div class="packopen"><div class="eyebrow">${e.rare ? 'Rare pack' : 'Card pack'} opened — ${e.cards.length} cards</div><div class="pack-cards">${e.cards.map((c, i) => `<div class="flip" style="animation-delay:${i * 0.12}s">${cardFace(card(c.id), true, 1)}<div class="small center">${c.isNew ? '<b>NEW</b>' : `duplicate → +${c.dust}¢`}</div></div>`).join('')}</div>
-      ${G.V.loot?.odds ? `<div class="dim small">Per card: common ${G.V.loot.odds.common}% · rare ${G.V.loot.odds.rare}% · epic ${G.V.loot.odds.epic}% · legendary ${G.V.loot.odds.legendary}%. An epic is certain within ${G.V.loot.epicIn} more pack${G.V.loot.epicIn > 1 ? 's' : ''}, a legendary within ${G.V.loot.legendaryIn}.</div>` : ''}
-      <button type="button" class="btn primary big" data-act="closeModal">Add to binder</button></div>`, 'Pack opened');
-  }
+  if (!packsFirst) showPacks();
 }
 
 // ---------------- render ----------------
@@ -268,6 +274,19 @@ const H = {
     const sr = (G.S.series || []).find((x) => x.id === el.dataset.id); if (!sr) return; const plan = sr.plans.find((x) => x.id === el.dataset.plan);
     setKeep('np:platform', sr.platform); setKeep('np:kind', sr.kind); setKeep('np:topic', plan ? plan.text : ''); setKeep('np:promise', '');
     G.ui.studio.fromIdea = { seriesId: sr.id, planId: plan?.id }; G.ui.studio.newOpen = true; nav('studio');
+  },
+  outlineSave: async (el) => { const o = outlineOf(el.dataset.id); const d = await act({ type: 'piece.outline', id: el.dataset.id, outline: o }); if (d) toast('Outline saved.', 'info'); },
+  outlineInsert: async (el) => {
+    const p = piece(el.dataset.id); const o = outlineOf(p.id); const d = await act({ type: 'piece.outline', id: p.id, outline: o }, { noRender: true }); if (!d) return render();
+    const k = `body:${p.id}`; const cur = keep(k, p.body || ''); const pts = o.points.filter(Boolean);
+    const stub = p.kind === 'article'
+      ? [o.claim, ...pts.map((x) => `## ${x}\n`), o.objection ? `## The strongest objection\n${o.objection}\n` : '', o.payoff ? `## What to do with this\n${o.payoff}\n` : '', o.sources ? `Sources: ${o.sources}` : ''].filter(Boolean).join('\n\n')
+      : p.kind === 'video'
+        ? [`[HOOK] ${p.hook}`, o.claim ? `[SETUP] ${o.claim}` : '', ...pts.map((x, i) => `[${i + 1}] ${x}`), o.objection ? `[TURN] ${o.objection}` : '', o.payoff ? `[CTA] ${o.payoff}` : ''].filter(Boolean).join('\n\n')
+        : [p.hook, o.claim, ...pts, o.objection, o.payoff].filter(Boolean).join('\n\n');
+    const has = cur.trim() && cur.trim() !== String(p.hook || '').trim() && cur.trim() !== `[HOOK] ${p.hook}`.trim();
+    setKeep(k, has ? `${cur.trimEnd()}\n\n${stub}` : stub); setKeep(`ol:${p.id}:open`, '0'); render();
+    toast('<b>Stubs are in the draft.</b><div class="small">Write under each one, then delete any you do not need.</div>', 'quest', 5000);
   },
   insertSkeleton: (el) => { const p = piece(el.dataset.id); const f = card(p.formatId); if (!f) return; const k = `body:${p.id}`; const cur = keep(k, p.body || ''); setKeep(k, `${cur ? cur.trimEnd() + '\n\n' : ''}${f.structure.map((s, i) => `[${i + 1}. ${s}]\n`).join('\n')}`); render(); },
   scoreDraft: async (el) => { const f = form(el, 'draft'); const d = await act({ type: 'piece.draft', id: el.dataset.id, body: f.body }, { noRender: true }); if (d) { SFX.grade(); G.ui.studio.stage = 'draft'; } render(); },
@@ -417,6 +436,7 @@ const H = {
 };
 
 // ---------- teleprompter: the script, big, scrolling at speaking pace ----------
+const outlineOf = (id) => { const g = (f) => String(keep(`ol:${id}:${f}`, '') || '').trim(); const p = piece(id); const o = p?.outline || {}; const val = (f, d) => (`ol:${id}:${f}` in G.ui.inputs ? g(f) : d || ''); return { claim: val('claim', o.claim), points: [0, 1, 2].map((i) => val(`p${i}`, (o.points || [])[i])), objection: val('objection', o.objection), payoff: val('payoff', o.payoff), sources: val('sources', o.sources) }; };
 const TP = { open: false, playing: false, wpm: 150, size: 44, mirror: false, raf: 0, last: 0, y: 0, words: 0 };
 const tpWords = (t) => (String(t).match(/[\u3400-\u9fff]/g) || []).length / 2 + (String(t).replace(/[\u3400-\u9fff]/g, ' ').match(/[\p{L}\p{N}'’]+/gu) || []).length;
 function prompterOpen(p) {

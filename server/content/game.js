@@ -187,6 +187,7 @@ export const DAILY_POOL = [
   { id: 'd_hooks', text: 'Write 3 hooks graded B or better', metric: 'hooks_b', goal: 3, reward: { xp: 50, coins: 30 }, go: 'studio' },
   { id: 'd_piece', text: 'Finish a piece (ship or bank)', metric: 'pieces_done', goal: 1, reward: { xp: 60, coins: 40 }, go: 'studio' },
   { id: 'd_progress', text: 'Move a long piece forward: write 400 words', metric: 'words', goal: 400, reward: { xp: 60, coins: 40 }, go: 'studio', longform: true },
+  { id: 'd_script', text: 'Move a script forward: write 200 words', metric: 'words', goal: 200, reward: { xp: 55, coins: 35 }, go: 'studio', longform: true },   // video creators: a script is spoken, 200 words is 80 seconds
   { id: 'd_notes', text: 'Clear 2 editor\'s notes on a draft', metric: 'notes_fixed', goal: 2, reward: { xp: 45, coins: 25 }, go: 'studio' },
   { id: 'd_improve', text: 'Push a hook up a full grade by rewriting it', metric: 'hook_improve', goal: 1, reward: { xp: 40, coins: 25 }, go: 'studio' },
   { id: 'd_words', text: 'Write 150 words across your drafts', metric: 'words', goal: 150, reward: { xp: 50, coins: 25 }, go: 'studio' },   // only dealt to short-form creators: one script or a few posts
@@ -281,6 +282,7 @@ export const ACHIEVEMENTS = [
   ...tier('hotstreak', 'Hot Streak', 'gut_streak_best', [5, 10, 20], 'Reach a {n}-streak in Gut Check'),
   ...tier('surgeon', 'Surgeon', 'teardowns', [1, 10, 50], 'Tear down {n} real hit(s)'),
   ...tier('xray', 'X-ray Vision', 'xrays', [1, 10, 40], 'X-ray {n} real essay(s) to see how they are built'),
+  ...tier('outliner', 'Blueprint', 'outlines', [1, 10, 40], 'Outline {n} piece(s) before drafting'),
   ...tier('planner', 'On The Calendar', 'plans', [1, 5, 20], 'Give {n} finished piece(s) a posting day'),
   ...tier('ontime', 'Said It, Shipped It', 'plans_kept', [1, 5, 20], 'Ship {n} piece(s) on or before the day you picked'),
   ...tier('rehearse', 'Read-Through', 'rehearsals', [1, 10, 40], 'Rehearse {n} script(s) on the teleprompter'),

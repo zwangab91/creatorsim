@@ -77,6 +77,8 @@ test('daily quests: long-form creators get a progress quest instead of "finish a
   assert.ok(ids.includes('d_progress'), ids.join(','));
   assert.ok(!ids.includes('d_finish'));
   for (const id of ids) assert.ok(DAILY_POOL.some((d) => d.id === id), id);
+  const v = game({ platforms: ['youtube', 'tiktok'] }).S.daily.quests.map((q) => q.id);
+  assert.ok(v.includes('d_script') && !v.includes('d_progress'), `a video creator gets the lighter script quest: ${v}`);
 });
 
 test('series: plan episodes, start one, and finishing it pays an episode bonus', () => {

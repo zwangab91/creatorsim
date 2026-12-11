@@ -241,7 +241,7 @@ function gradeLine(score) {
 function resultPanel(r, title, extra = '') {
   if (!r) return '';
   const why = r.why || {}; const cls = (v) => 'dim-' + (v >= 80 ? 'hi' : v >= 60 ? 'mid' : 'lo');
-  const dims = r.dims ? Object.entries(r.dims).map(([k, v]) => `${meter(k, v, 100, cls(v))}${why[k] ? `<div class="why-line">${esc(why[k])}</div>` : ''}`).join('')
+  const dims = r.dims ? Object.entries(r.dims).map(([k, v]) => `${meter((r.labels && r.labels[k]) || k, v, 100, cls(v))}${why[k] ? `<div class="why-line">${esc(why[k])}</div>` : ''}`).join('')
     : (r.checks || []).map((c) => `${meter(clip(c.label.split('(')[0].split('—')[0], 28), c.score, 100, cls(c.score))}${c.why ? `<div class="why-line">${esc(c.why)}</div>` : ''}`).join('');
   return `<div class="result" aria-label="${esc(title)}" data-card>
     <div class="result-head">${gradeBadge(r.grade, 'xl')}<div><div class="eyebrow">${esc(title)}</div><div class="score">${r.score}<small>/100</small></div>${gradeLine(r.score)}</div></div>
@@ -319,6 +319,21 @@ function bodyLim(spec, zh) {
   else if (zh) { unit = '字'; min *= 2; ideal = [ideal[0] * 2, ideal[1] * 2]; max = max ? max * 2 : max; }
   return { min, ideal, max, unit };
 }
+// Outline desk: for anything long enough to get lost in. Five lines, then the stubs go into the draft.
+function outlineDesk(p) {
+  if (!['article', 'video', 'thread'].includes(p.kind) || p.status === 'shipped') return '';
+  const o = p.outline || {}; const k = (f) => `ol:${p.id}:${f}`; const v = (f, d = '') => esc(keep(k(f), d));
+  const pts = o.points || []; const zh = G.S.profile.lang === 'zh';
+  const open = keep(`ol:${p.id}:open`, !p.body && !p.outline ? '1' : '') === '1';
+  const field = (f, label, ph, val) => `<label>${label}<input name="${f}" data-keep="${k(f)}" value="${v(f, val)}" maxlength="240" placeholder="${esc(ph)}"></label>`;
+  return `<details class="outline" data-card ${open ? 'open' : ''} data-form="outline"><summary>Outline desk — five lines before the first paragraph${p.outlinePaid ? ' ✓' : ' (optional, +12 XP once)'}</summary>
+    <p class="dim small">A long piece is easier to write when it already knows where it ends. Fill these in a phrase each, then drop them into the draft as section stubs.</p>
+    ${field('claim', 'The claim, in one sentence', zh ? '例如：油皮卡粉的原因是妆前叠太多，不是粉底不好' : 'e.g. A brain scan can show amyloid without telling you much about your own risk', o.claim || '')}
+    <div class="row3">${[0, 1, 2].map((i) => field(`p${i}`, `Point ${i + 1}`, ['the evidence or example that carries it', 'what it changes or explains', 'the detail most people miss'][i], pts[i] || '')).join('')}</div>
+    <div class="row3">${field('objection', 'The strongest objection', 'what a smart sceptic says back', o.objection || '')}${field('payoff', 'What the reader walks away with', 'a decision, a number, a way to check', o.payoff || '')}${field('sources', 'Sources to cite (names, years, links)', 'e.g. Jack 2018; NIA-AA framework', o.sources || '')}</div>
+    <div class="bar">${btn('Save outline', 'outlineSave', `data-id="${p.id}"`, 'small')}${btn('Put it in the draft as section stubs', 'outlineInsert', `data-id="${p.id}"`, 'small primary')}<span class="dim small">${p.kind === 'article' ? 'Stubs are subheads you can rename.' : p.kind === 'video' ? 'Stubs are beat markers: [1], [2], [TURN], [CTA].' : 'Stubs are one post each.'}</span></div>
+  </details>`;
+}
 function draftPanel(p, spec) {
   const starters = { post: `${p.hook}\n\n`, thread: `${p.hook}\n\n`, short: `${p.hook}\n`, article: '', video: `[HOOK] ${p.hook}\n\n`, carousel: `${p.hook}\n` };
   const text = keep(`body:${p.id}`, p.body || starters[p.kind] || '');
@@ -332,6 +347,7 @@ function draftPanel(p, spec) {
     <p class="help"><b>${esc(spec.bodyLabel || 'Draft')}</b> — aim for ${L.ideal?.[0]}–${L.ideal?.[1]} ${unit} (minimum ${L.min}${L.max ? `, max ${L.max}` : ''}).${p.kind === 'thread' ? ' Separate posts with a blank line.' : ''}${p.kind === 'carousel' ? ' One slide per line. The caption comes next, in Package.' : ''}${p.kind === 'video' || p.kind === 'short' ? ' Mark beats like [HOOK], [1], [CTA].' : ''}</p>
     ${fmt ? `<div class="formula" data-card><span class="eyebrow">${esc(fmt.name)} structure</span><ol>${fmt.structure.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>${btn('Add skeleton below my text', 'insertSkeleton', `data-id="${p.id}"`, 'small')}</div>` : ''}
     ${intelFor(p)}
+    ${outlineDesk(p)}
     <label>${esc(spec.bodyLabel || 'Draft')}<textarea name="body" rows="${p.kind === 'article' || p.kind === 'video' ? 18 : 10}" data-keep="body:${p.id}" data-count="${spec.bodyUnit || 'w'}"${spec.perPostMax ? ` data-per-post="${spec.perPostMax}"` : ''} placeholder="Ugly first drafts welcome.">${esc(text)}</textarea></label>
     <div class="bar"><span class="count" data-count-for="body:${p.id}" data-pb="skip"></span>${btn('Save & score draft', 'scoreDraft', `data-id="${p.id}"`, 'primary')}${p.draftDone ? btn(p.status === 'banked' ? 'Back to the Vault →' : p.packageDone ? 'Continue →' : 'Continue → Package', 'stage', `data-stage="${p.status === 'banked' ? 'ship' : p.packageDone ? (p.preflight ? 'ship' : 'preflight') : 'package'}"`, '') : ''}</div>
     ${p.draftScore ? resultPanel(p.draftScore, `Draft · ${p.draftScore.measure?.n} ${p.draftScore.measure?.unit}${p.draftDone ? ' · complete ✓' : ' · not complete yet'}`, notesBlock(p.draftScore)) : ''}
@@ -644,7 +660,7 @@ export function sprint() {
   const ranksFor = (k) => cfg.ranks.map(([g, v]) => `${g} ${Math.round((v * k) / cfg.rounds)}`).join(' · ');
   const tiles = `<div class="grid4"><section class="tile"><div class="eyebrow">Personal best</div><div class="big">⏱ ${num(sp.best || 0)}</div><div class="dim small">out of ${cfg.rounds * 120}${sp.gbest ? ` · Gauntlet best ${num(sp.gbest)}` : ''}</div></section><section class="tile"><div class="eyebrow">Runs</div><div class="big">${num(sp.runs || 0)}</div></section><section class="tile"><div class="eyebrow">Last run</div><div class="big">${sp.last ? `${sp.last.total} · ${sp.last.rank}` : '—'}</div></section><section class="tile"><div class="eyebrow">Ranks</div><div class="dim small">${ranksFor(run && !run.done && run.mode !== 'headliner' ? run.rounds.length : cfg.rounds)}<br>Per hook: craft 0–100, +10 on the requested move, up to +10 for speed.</div></section></div>`;
   const hist = (sp.history || []).length > 1 ? `<div class="spark" aria-label="Your last runs">${sp.history.map((t) => `<span class="spark-bar" style="height:${Math.max(6, Math.round((t / (cfg.rounds * 120)) * 56))}px" title="${t}"></span>`).join('')}<span class="dim small"> last ${sp.history.length} runs: ${sp.history.join(' → ')}</span></div>` : '';
-  const guide = (type) => { const g = m.hookGuide[type] || {}; return `<div class="formula" data-card aria-label="Requested move"><div><span class="eyebrow">Your move</span> <b>${esc(m.hookTypes[type])}</b> <span class="dim small">(+10 if you land it)</span></div><div>${esc(g.how || '')}</div><div class="dim small">e.g. ${esc(g.example || '')}</div></div>`; };
+  const guide = (type) => { const g = (S.profile.lang === 'zh' && ZH_MOVES[type]) || m.hookGuide[type] || {}; return `<div class="formula" data-card aria-label="Requested move"><div><span class="eyebrow">Your move</span> <b>${esc(m.hookTypes[type])}${S.profile.lang === 'zh' && ZH_MOVES[type] ? ` · ${esc(ZH_MOVES[type].name)}` : ''}</b> <span class="dim small">(+10 if you land it)</span></div><div>${esc(g.how || '')}</div><div class="dim small">e.g. ${esc(g.example || '')}</div></div>`; };
   const roundRow = (r, i, keepable) => `<div class="variant" data-card>${gradeBadge(r.grade)}<span class="variant-text"><span class="dim small">${esc(clip(r.title, 60))} → ${esc(m.hookTypes[r.type])}${r.typeHit ? ' ✓' : ''}</span><br>${r.text ? esc(r.text) : '<i class="dim">(blank)</i>'}</span><span class="pts" title="Points = craft + 10 for landing the move + up to 10 for speed. The letter is the craft grade alone.">${r.pts}${r.pts != null && (r.typeHit || r.speed) ? `<small class="pts-how">${r.craft}${r.typeHit ? '+10' : ''}${r.speed ? `+${r.speed}` : ''}</small>` : ''}</span>${keepable && r.text && r.text.length >= 6 ? (r.kept ? chip('in Idea Bank', 'ok') : btn('Keep', 'sprintKeep', `data-i="${i}"`, 'small')) : ''}</div>`;
   let body;
   if (ui.loading) body = `<div class="loading">Pulling real prompts off the live internet…</div>`;
@@ -707,6 +723,19 @@ function subjectOf(title, zh) {
   return `“${out}${words.length > 9 ? '…' : ''}”`;
 }
 
+// The ten moves, said the way a Chinese-language creator would say them, with examples from that internet.
+const ZH_MOVES = {
+  curiosity: { name: '留悬念', how: '先把事情摆出来，再指向一个你没说破的具体东西：“第17天发现一个没人提的问题”“只改了一个设置”。万能结尾（“原因很尴尬”“看到最后”）不加分。', example: '我连续30天只用一支防晒，第17天发现一个没人提的问题' },
+  bold_claim: { name: '立旗', how: '用一个绝对的说法把话说死：唯一、最、所有、从不、没有人。', example: '这是油皮唯一不会翻车的底妆顺序' },
+  story: { name: '讲经历', how: '从一个具体的时刻开始，第一人称、已经发生的事：“上周我…”“昨天在柜台…”“我删掉了…”。', example: '上周我在柜台试了8支粉底，回家卸妆的时候哭了' },
+  number_list: { name: '数字清单', how: '开头给一个数和被数的东西：“5支粉底”“3个坑”“第3个绝了”。', example: '油皮平价粉底5支，第3支8小时不斑驳' },
+  how_to: { name: '教程', how: '用“如何…”“怎么…”“我是怎么…”开头，或者直接承诺步骤、方法、教程。', example: '如何3步上底妆，油皮一整天不卡粉' },
+  contrarian: { name: '反常识', how: '把一个大家都信的说法翻过来：“你不需要X”“X是智商税”“别再信X”“问题不在X，在Y”。', example: '你不需要妆前乳，油皮越叠越卡粉' },
+  question: { name: '提问', how: '直接问出来，以问号结尾，或者用“为什么”“到底”“是不是”开头。', example: '为什么你的粉底一到下午就斑驳？' },
+  result_first: { name: '先说结果', how: '先把结果用数字说出来：“30天从…到…”“省了一半”“涨了2000粉”。', example: '30天从烂脸到素颜敢出门，我只改了一件事' },
+  callout: { name: '点名', how: '说清楚这条是给谁的：“如果你是…”“混油皮的姐妹”“预算有限的学生党”。', example: '如果你是混油皮又预算有限，这条是给你的' },
+  warning: { name: '避坑', how: '立一块警示牌：千万别、别再、不要、避坑、踩雷。', example: '千万别在冬天这样上底妆，油皮也会起皮' },
+};
 // Tonight's Headliner: the panel on the Sprint screen, and the Marquee of lines that won one.
 function headlinerPanel() {
   const { S, V } = G; const h = V.headliner; if (!h) return '';
