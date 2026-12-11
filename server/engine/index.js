@@ -1511,7 +1511,7 @@ A['sprint.start'] = (S, E, ctx, a) => {
     const cls = FIGHT.purse[a.opp.cls] ? a.opp.cls : 'middle';
     sp.run.opp = { key: clip(String(a.opp.key), 120), name: clip(String(a.opp.name), 60), source: clip(String(a.opp.source || ''), 40), cls }; sp.run.w = 0; sp.run.l = 0;
     // the words a challenger has to stay on: the subject of their title, as they wrote it
-    for (const r of rounds) { const ks = subjectKeys(r.title); r.keys = [...new Set(textStats(r.title).wordList.filter((w) => [...keywords(w)].some((k) => ks.has(k))).map((w) => w.toLowerCase()))].slice(0, 8); }
+    for (const r of rounds) { const ks = subjectKeys(r.title); r.keys = [...new Set(textStats(r.title).wordList.filter((w) => !/['’]/.test(w) && [...keywords(w)].some((k) => ks.has(k))).map((w) => w.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter((w) => w && !/^[\d.,%]+$/.test(w)))].slice(0, 8); }
     bump(S, 'fights_started');
   }
   sp.seen = [...(sp.seen || []), ...rounds.map((r) => r.title)].slice(-80);

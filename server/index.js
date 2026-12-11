@@ -348,6 +348,9 @@ async function fightCard(S, fresh = false) {
     }
   }
   if (!picks.length) throw uerr('No creator in your niche has enough recent titles on file right now. Try again later.', 503);
+  // a card that was filled in from a creator's page can grade differently: the classes follow the final averages
+  picks.sort((a, b) => a.avg - b.avg); const labels = picks.length === 3 ? FIGHT_CLASSES : picks.length === 2 ? ['light', 'heavy'] : ['middle'];
+  picks.forEach((p, i) => { p.cls = labels[i]; });
   for (const [key, rec] of Object.entries(book)) {   // unfinished business stays on the card
     if (rec.lastWon !== false || picks.some((p) => p.key === key) || picks.length >= 5) continue;
     const c = all.find((x) => x.key === key); const f = c ? await fillFighter(S, c) : null; if (f && f.top.length >= FIGHT.short) picks.push({ ...f, cls: FIGHT.purse[rec.cls] ? rec.cls : 'middle', rematch: true });
