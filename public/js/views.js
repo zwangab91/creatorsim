@@ -105,11 +105,12 @@ export function onboarding() {
 function madeThisSession(s) {
   const { S } = G; const t0 = s.start || 0; const rows = [];
   const hooks = S.pieces.flatMap((p) => (p.hooks || []).filter((h) => h.ts >= t0 && !h.carried).map((h) => ({ ...h, topic: p.topic })));
-  const best = hooks.sort((a, b) => b.score - a.score)[0];
+  const sprintLines = (S.sprint?.lines || []).filter((h) => h.ts >= t0).map((h) => ({ ...h, sprint: true }));
+  const best = [...hooks, ...sprintLines].sort((a, b) => b.score - a.score)[0];
   const done = S.pieces.filter((p) => p.finishedAt >= t0);
   const wip = S.pieces.find((p) => p.status === 'wip');
   if (done.length) rows.push(`<li><b>${done.length} piece${done.length > 1 ? 's' : ''} finished:</b> ${done.slice(0, 4).map((p) => `“${esc(clip(p.topic, 48))}” (${esc(plat(p.platform).name)} ${esc((G.meta.kinds[p.kind]?.name || p.kind).toLowerCase())}, craft ${esc(p.craft?.grade || '—')})`).join(' · ')}</li>`);
-  if (best) rows.push(`<li><b>Best line this session (${esc(best.grade)} ${best.score}):</b> “${esc(clip(best.text, 120))}”</li>`);
+  if (best) rows.push(`<li><b>Best line this session (${esc(best.grade)} ${best.score}${best.sprint ? ', from a Sprint' : ''}):</b> “${esc(clip(best.text, 120))}”</li>`);
   const vault = S.pieces.filter((p) => p.status === 'banked').length;
   if (vault) rows.push(`<li><b>${vault} in the Vault</b>, ready to post whenever you are.</li>`);
   if (wip) rows.push(`<li><b>Half-built and waiting:</b> “${esc(clip(wip.topic, 60))}” — ${wip.draftDone ? 'needs packaging' : wip.hook ? 'hook locked, needs a draft' : 'needs a hook'}.</li>`);
@@ -118,7 +119,7 @@ function madeThisSession(s) {
 }
 export function loggedOff() {
   const { S, V } = G; const s = S.sessions[S.sessions.length - 1] || {};
-  const mins = Math.round(((s.end || s.last || Date.now()) - (s.start || Date.now())) / 60000);
+  const mins = Math.floor(((s.end || s.last || Date.now()) - (s.start || Date.now())) / 60000);
   return `<main class="onboard" aria-label="Logged off"><div class="ob-card center">
     <div class="ob-logo">▶ Creator<span>OS</span></div>
     <h1>Session saved.</h1>
@@ -580,7 +581,7 @@ export function sprint() {
   const tiles = `<div class="grid4"><section class="tile"><div class="eyebrow">Personal best</div><div class="big">⏱ ${num(sp.best || 0)}</div><div class="dim small">out of ${cfg.rounds * 120}${sp.gbest ? ` · Gauntlet best ${num(sp.gbest)}` : ''}</div></section><section class="tile"><div class="eyebrow">Runs</div><div class="big">${num(sp.runs || 0)}</div></section><section class="tile"><div class="eyebrow">Last run</div><div class="big">${sp.last ? `${sp.last.total} · ${sp.last.rank}` : '—'}</div></section><section class="tile"><div class="eyebrow">Ranks</div><div class="dim small">${ranksFor(run && !run.done ? run.rounds.length : cfg.rounds)}<br>Per hook: craft 0–100, +10 on the requested move, up to +10 for speed.</div></section></div>`;
   const hist = (sp.history || []).length > 1 ? `<div class="spark" aria-label="Your last runs">${sp.history.map((t) => `<span class="spark-bar" style="height:${Math.max(6, Math.round((t / (cfg.rounds * 120)) * 56))}px" title="${t}"></span>`).join('')}<span class="dim small"> last ${sp.history.length} runs: ${sp.history.join(' → ')}</span></div>` : '';
   const guide = (type) => { const g = m.hookGuide[type] || {}; return `<div class="formula" data-card aria-label="Requested move"><div><span class="eyebrow">Your move</span> <b>${esc(m.hookTypes[type])}</b> <span class="dim small">(+10 if you land it)</span></div><div>${esc(g.how || '')}</div><div class="dim small">e.g. ${esc(g.example || '')}</div></div>`; };
-  const roundRow = (r, i, keepable) => `<div class="variant" data-card>${gradeBadge(r.grade)}<span class="variant-text"><span class="dim small">${esc(clip(r.title, 60))} → ${esc(m.hookTypes[r.type])}${r.typeHit ? ' ✓' : ''}</span><br>${r.text ? esc(r.text) : '<i class="dim">(blank)</i>'}</span><span class="pts">${r.pts}</span>${keepable && r.text && r.text.length >= 6 ? (r.kept ? chip('in Idea Bank', 'ok') : btn('Keep', 'sprintKeep', `data-i="${i}"`, 'small')) : ''}</div>`;
+  const roundRow = (r, i, keepable) => `<div class="variant" data-card>${gradeBadge(r.grade)}<span class="variant-text"><span class="dim small">${esc(clip(r.title, 60))} → ${esc(m.hookTypes[r.type])}${r.typeHit ? ' ✓' : ''}</span><br>${r.text ? esc(r.text) : '<i class="dim">(blank)</i>'}</span><span class="pts" title="Points = craft + 10 for landing the move + up to 10 for speed. The letter is the craft grade alone.">${r.pts}${r.pts != null && (r.typeHit || r.speed) ? `<small class="pts-how">${r.craft}${r.typeHit ? '+10' : ''}${r.speed ? `+${r.speed}` : ''}</small>` : ''}</span>${keepable && r.text && r.text.length >= 6 ? (r.kept ? chip('in Idea Bank', 'ok') : btn('Keep', 'sprintKeep', `data-i="${i}"`, 'small')) : ''}</div>`;
   let body;
   if (ui.loading) body = `<div class="loading">Pulling real prompts off the live internet…</div>`;
   else if (!run || (run.done && ui.dismissed === run.id)) {

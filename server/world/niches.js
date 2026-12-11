@@ -253,3 +253,90 @@ export const TOUTIAO_CATEGORY = {
   fitness: ['sports', 'health'], gaming: ['game'], food: ['food'], travel: ['travel'], parenting: ['baby'], beauty: ['fashion'],
   music: ['entertainment'], comedy: ['entertainment'], lifestyle: ['health', 'home'],
 };
+
+// ---------------- short text posts: Bluesky ----------------
+
+/** Players whose own medium is the short text post (X, Threads, Bluesky) get Bluesky posts mixed into their radar. */
+export const SHORT_TEXT_PLATFORMS = ['x', 'threads', 'bluesky'];
+
+const words = (list) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${list.trim().split(/\s*\|\s*/).join('|')})(?![\\p{L}\\p{N}])`, 'iu');
+
+/**
+ * How the niche's Bluesky accounts are found (live, then cached for two days — see trends.js):
+ *   packs  = searches for public starter packs (human-curated account lists such as "Food Writers")
+ *   actors = searches over account names + bios
+ *   seeds  = handles seen answering on 2026-12-11 (unknown handles are simply skipped by the API)
+ *   kw     = what an on-niche post talks about; an account is kept only when enough of its own recent posts match
+ * Bluesky's post search (searchPosts) refuses unauthenticated clients, so posts are always reached through their authors.
+ */
+export const BLUESKY_NICHE = {
+  tech: {
+    packs: ['tech journalists', 'software developers'], actors: ['tech news', 'technology'],
+    seeds: ['techcrunch.com', 'arstechnica.com', 'techconnectify.bsky.social', 'technologyreview.com', 'retrotechdreams.bsky.social'],
+    kw: words('tech|technology|software|hardware|apps?|apple|google|microsoft|android|iphone|ipad|linux|windows|macos|ios|chips?|gpus?|cpus?|laptops?|phones?|gadgets?|devices?|open source|developers?|programming|coding|code|browsers?|internet|web|cloud|security|privacy|ai|robots?|computers?|servers?|apis?|bugs?|update|launch\\w*|review|battery|usb|wifi|keyboard|screen|display|pixel|samsung|nvidia|intel|amd|router|ssd|firmware|javascript|python|rust|github|database|compiler|terminal|kernel'),
+  },
+  ai: {
+    packs: ['AI researchers', 'machine learning'], actors: ['AI research', 'machine learning'], seeds: [],
+    kw: words('ai|a\\.i\\.|llms?|gpt\\S*|chatgpt|claude|gemini|openai|anthropic|deepmind|machine learning|ml|neural|models?|agents?|transformers?|diffusion|prompt\\w*|training|trained|inference|benchmarks?|alignment|agi|robots?|datasets?|tokens?|compute|nvidia|reasoning|embeddings?|fine-?tun\\w*|hallucinat\\w*|chatbots?|papers?|arxiv|neurips|icml|iclr|rl|reinforcement learning|language models?|generative|copilot|evals?|weights|gradient\\w*|interpretability'),
+  },
+  gaming: {
+    packs: ['game developers', 'video games'], actors: ['video games', 'game dev'], seeds: [],
+    kw: words('games?|gaming|gamers?|gamedev|indie|nintendo|playstation|ps5|xbox|steam|switch|rpgs?|jrpgs?|fps|dlc|speedrun\\w*|esports|zelda|mario|pokemon|pokémon|consoles?|trailer|gameplay|studio|patch|boss|levels?|pixel art|unity|unreal|godot|demo|playtest\\w*|kickstarter|roguelike|metroidvania|multiplayer|co-?op|quest|npcs?|controller|arcade|retro|sega|capcom|fromsoft\\w*|elden ring|minecraft|tetris|playing|played|devlog|wishlist\\w*'),
+  },
+  education: {
+    packs: ['teachers', 'education'], actors: ['teacher', 'education'], seeds: [],
+    kw: words('teach\\w*|taught|students?|schools?|classrooms?|class|education|learning|learn|college|universit\\w*|professors?|curriculum|lessons?|homework|grades?|grading|kids|literacy|reading|math|maths|exams?|degree|campus|tuition|syllabus|semester|lecture\\w*|phd|academ\\w*|pedagog\\w*|edtech|tutor\\w*|essay\\w*|kindergarten|principal'),
+  },
+  science: {
+    packs: ['science communicators', 'scientists'], actors: ['science', 'science writer'],
+    seeds: ['scifri.bsky.social', 'science.org', 'stsci.edu', 'popsci.com', 'wonderofscience.bsky.social', 'ravenscimaven.bsky.social', 'philipcball.bsky.social', 'elakdawalla.bsky.social'],
+    kw: words('scien\\w*|research\\w*|study|studies|physic\\w*|biolog\\w*|chemi\\w*|astronom\\w*|astrophys\\w*|space|nasa|telescopes?|jwst|hubble|planets?|planetary|galax\\w*|stars?|species|fossils?|climate|quantum|genom\\w*|genes?|dna|cells?|brains?|neuro\\w*|evolution\\w*|experiments?|lab|data|papers?|oceans?|earth|moon|mars|jupiter|saturn|dinosaurs?|math\\w*|geolog\\w*|volcano\\w*|earthquakes?|asteroids?|comets?|molecul\\w*|proteins?|virus\\w*|bacteria\\w*|ecolog\\w*|birds?|insects?|sharks?|whales?|microscop\\w*|particles?|black holes?|universe|orbit\\w*|rocket\\w*|spacecraft|peer review\\w*'),
+  },
+  business: {
+    packs: ['startup founders', 'indie hackers'], actors: ['startup founder', 'entrepreneur'], seeds: [],
+    kw: words('business\\w*|startups?|founders?|compan(?:y|ies)|market\\w*|customers?|revenue|mrr|arr|sales|brand\\w*|ceo|products?|growth|invest\\w*|funding|strategy|hiring|hire|team|pricing|price|profit\\w*|saas|ecommerce|retail|industry|career|jobs?|work|manag\\w*|leader\\w*|launch\\w*|shipp\\w*|ship|users?|bootstrapp\\w*|indie|clients?|freelanc\\w*|newsletter|subscribers?|churn|landing page|side project|build\\w*|built|app|apps|feature\\w*|solo'),
+  },
+  finance: {
+    packs: ['economists', 'personal finance'], actors: ['personal finance', 'investing'], seeds: [],
+    kw: words('financ\\w*|invest\\w*|stocks?|markets?|econom\\w*|inflation|rates?|fed|bank\\w*|money|budget\\w*|saving\\w*|retire\\w*|401k|ira|etfs?|bonds?|dividends?|debt|mortgage\\w*|tax\\w*|portfolio|crypto|bitcoin|earnings|gdp|recession|wealth|credit|loans?|prices?|wages?|jobs report|unemployment|labor market|housing|rent|yields?|treasur\\w*|equit\\w*|index funds?|s&p|nasdaq|cpi|payrolls?|productivity|consumer\\w*|spending|income|insurance|interest'),
+  },
+  fitness: {
+    packs: ['runners', 'fitness'], actors: ['running', 'fitness'], seeds: [],
+    kw: words('fitness|workouts?|gym|run|runs|ran|running|runners?|marathon\\w*|training|strength|lift\\w*|squats?|deadlift\\w*|yoga|cardio|protein|muscles?|exercis\\w*|miles?|km|race|races|5k|10k|cycling|bike|ride|swim\\w*|recovery|stretch\\w*|health|pace|pr|pb|trail|ultra|triathl\\w*|reps?|sets|bench|hike|hiking|steps|sleep|injur\\w*|coach\\w*'),
+  },
+  food: {
+    packs: ['food writers', 'chefs'], actors: ['food writer', 'recipes'],
+    seeds: ['chefreactions.bsky.social', 'chefericfeltman.bsky.social'],
+    kw: words('food\\w*|recipes?|cook\\w*|bak\\w*|chefs?|restaurants?|dinner|lunch|breakfast|brunch|eat\\w*|ate|kitchen|meals?|sauces?|bread|cakes?|pasta|soups?|cheese|chicken|wine|coffee|flavou?rs?|delicious|dish\\w*|ingredients?|pizza|desserts?|grill\\w*|roast\\w*|fried|fry|butter|salad|rice|noodles?|tacos?|sandwich\\w*|cookies?|pie|pies|menu|tast\\w*|spic\\w*|garlic|onions?|beans?|eggs?|chocolate|sourdough|vegan|vegetarian|bbq|barbecue|cocktails?|beer|snacks?|potato\\w*|tomato\\w*|cookbook\\w*|oven|simmer\\w*|braise\\w*|stew\\w*|dumplings?'),
+  },
+  lifestyle: {
+    packs: ['gardening', 'minimalism'], actors: ['slow living', 'gardening'], seeds: [],
+    kw: words('home|life|habits?|routine|morning|minimal\\w*|declutter\\w*|organi[sz]\\w*|productiv\\w*|self[- ]care|wellness|garden\\w*|decor|cozy|journal\\w*|mindful\\w*|weekend|house|apartment|plants?|simple|tidy|clean\\w*|walk|tea|candle\\w*|knit\\w*|sew\\w*|craft\\w*|thrift\\w*|diy|flowers?|seeds?|compost|harvest\\w*|rest|sleep|reading|books?|quiet|slow'),
+  },
+  beauty: {
+    packs: ['skincare', 'fashion'], actors: ['skincare', 'makeup artist'], seeds: [],
+    kw: words('skin\\w*|makeup|beauty|lipsticks?|foundation|serums?|sunscreen|spf|hair\\w*|nails?|fragrances?|perfumes?|mascara|moisturi\\w*|retinol|cosmetic\\w*|fashion|style\\w*|outfits?|dress\\w*|wardrobe|glow\\w*|blush|eyeliner|eyeshadow|cleanser|toner|acne|derm\\w*|manicure|lashes|brows?|runway|vintage|thrift\\w*|sneakers?|jeans|denim|coat|wear\\w*|wore'),
+  },
+  travel: {
+    packs: ['travel writers', 'travel'], actors: ['travel writer', 'travel photography'], seeds: [],
+    kw: words('travel\\w*|trips?|flights?|airports?|airlines?|hotels?|cit(?:y|ies)|islands?|beach\\w*|hik\\w*|trails?|trains?|road trip|passports?|visit\\w*|tour\\w*|destinations?|countr(?:y|ies)|mountains?|abroad|vacation|holiday|journey|itinerary|parks?|national park|museum\\w*|street|village|coast|lake|river|ferry|hostel|backpack\\w*|sunset|sunrise|map|border|rail|station|landed|arrived|explor\\w*'),
+  },
+  music: {
+    packs: ['musicians', 'music writers'], actors: ['musician', 'songwriter'], seeds: [],
+    kw: words('music\\w*|songs?|albums?|bands?|guitar\\w*|piano|drum\\w*|bass|synth\\w*|record\\w*|tour|gigs?|concerts?|vinyl|playlists?|tracks?|ep|single|mix\\w*|studio|lyrics?|chords?|melod\\w*|singer\\w*|sing\\w*|listen\\w*|jazz|rock|pop|hip[- ]hop|rap|punk|metal|folk|orchestra\\w*|composer\\w*|soundtrack\\w*|remix\\w*|demo|bandcamp|spotify|live show|setlist|riff\\w*|vocal\\w*|producer|release\\w*'),
+  },
+  art: {
+    packs: ['illustrators', 'artists'], actors: ['illustrator', 'comic artist'], seeds: [],
+    kw: words('art|arts|artists?|artwork|draw\\w*|drew|paint\\w*|illustrat\\w*|sketch\\w*|commissions?|comics?|design\\w*|watercolou?rs?|ink\\w*|canvas|gallery|portraits?|sculpt\\w*|prints?|characters?|wip|animation|animat\\w*|pixel|doodles?|zine\\w*|poster\\w*|colou?rs?|brush\\w*|pencil\\w*|studio|exhibition|mural\\w*|linocut\\w*|pottery|ceramic\\w*|printmaking|storyboard\\w*|concept art|cover art|fanart'),
+  },
+  comedy: { packs: ['comedians', 'comedy writers'], actors: ['comedian', 'comedy writer'], seeds: [], kw: /[\s\S]/ },
+  writing: {
+    packs: ['writers', 'authors'], actors: ['novelist', 'author'], seeds: [],
+    kw: words('writ\\w*|wrote|books?|novels?|novella\\w*|drafts?|draft\\w*|edit\\w*|publish\\w*|authors?|story|stories|poems?|poetry|poets?|manuscripts?|agents?|chapters?|read\\w*|fiction|nonfiction|essays?|word count|words|plot\\w*|characters?|prose|quer(?:y|ies|ying)|memoir\\w*|revision\\w*|revis\\w*|sentence\\w*|paragraph\\w*|narrat\\w*|protagonist\\w*|deadline\\w*|outline\\w*|arcs?|bookstore\\w*|librar\\w*|paperback|hardcover|anthology|short story|flash fiction|worldbuilding|pages|typos?|proofs?|copyedit\\w*|blurb\\w*'),
+  },
+  parenting: {
+    packs: ['parents', 'parenting'], actors: ['parenting', 'pediatrician'], seeds: [],
+    kw: words('kids?|child\\w*|parent\\w*|toddlers?|bab(?:y|ies)|mom|moms|mum|dad|dads|son|daughter|school|bedtime|teen\\w*|famil\\w*|nap|naps|daycare|preschool|homework|newborn\\w*|diaper\\w*|pregnan\\w*|playground|kindergarten|my \\d+[- ]year[- ]old|the \\d+[- ]year[- ]old|grandkids?|pediatric\\w*|stroller|lunchbox\\w*|snacks?|tantrum\\w*|playdate\\w*'),
+  },
+  general: { packs: ['writers', 'science communicators'], actors: ['comedian', 'illustrator'], seeds: [], kw: /[\s\S]/ },
+};

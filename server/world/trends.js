@@ -10,18 +10,20 @@
 //    emoji-only junk, at most 3 items per author in hits).
 //  - Catalogs are cached on disk (http.js cached()), each site has its own slow lane, and a call never waits longer than
 //    its budget: on a cold start it answers with what has arrived while the remaining feeds keep filling the cache.
+//  - Players whose own medium is the short text post (`mains` includes x / threads / bluesky) also get real Bluesky
+//    posts from accounts that write about their niche: about half of their Gut Check, and a share of hits and trends.
 //  - Every source is isolated — one failing never breaks the rest.
 import { getJson, getText, explain, TTL, failHttp, cached } from './http.js';
 import { cleanText, fail, shortHash, shuffle, stripTags, toIso, parseCount, xmlBlocks, xmlText } from './util.js';
-import { bskyHot, bskyTrendingTopics } from './bluesky.js';
+import { bskyHot, bskyTrendingTopics, bskySearchActors, bskyProfiles, bskyAuthorPosts, bskyStarterPacks, bskyStarterPackMembers, bskyHidden } from './bluesky.js';
 import { biliPopular, biliRanking, biliSuggest, biliHotwords, biliSearch } from './bilibili.js';
 import { ytPlaylistFeed, ytResolveChannelId } from './youtube.js';
 import { substackArchive, mediumTopicFeed } from './articles.js';
 import { baiduHot, zhihuHot, douyinHot, toutiaoHot, juejinHot, sspaiHot } from './zh.js';
-import { isGrim, isJunkTitle, capPerAuthor, ageDaysOf, hasStaleDate } from './safety.js';
+import { isGrim, isPolitical, isJunkTitle, textWeight, capPerAuthor, ageDaysOf, hasStaleDate } from './safety.js';
 import {
   NICHES, NICHE_CHANNELS, SUBSTACK_PUBS, LONGFORM_SHARE, MEDIUM_FEEDS, HN_QUERIES, HN_LABEL, DEVTO_TAGS, MASTODON_TAGS,
-  BILI_NICHE, TOUTIAO_CATEGORY,
+  BILI_NICHE, TOUTIAO_CATEGORY, BLUESKY_NICHE, SHORT_TEXT_PLATFORMS,
 } from './niches.js';
 
 export { NICHES, NICHE_CHANNELS };
@@ -50,10 +52,11 @@ function mk(source, kind, o) {
   return {
     id: shortHash(`${source}|${o.url || o.title}`),
     source, sourceLabel: LABEL[source], kind,
-    title: cleanText(o.title, 220),
+    title: cleanText(o.title, o.max || 220),
     ...(o.blurb ? { blurb: cleanText(o.blurb, 240) } : {}),
     url: o.url,
     ...(o.author ? { author: cleanText(o.author, 60) } : {}),
+    ...(o.handle ? { authorHandle: o.handle } : {}),
     metricLabel: o.metricLabel,
     metricValue: Number.isFinite(o.metricValue) ? o.metricValue : null,
     lang: o.lang || 'en',
@@ -265,6 +268,88 @@ function loadBlueskyHot() {
   });
 }
 
+// ----- Bluesky niche accounts (short text posts) -----
+
+const isEnglishPost = (p) => !p.langs?.length || p.langs.some((l) => String(l).toLowerCase().startsWith('en'));
+
+/** One account's own original text posts (see bskyOriginals) — a single request, kept for hours. */
+function loadBskyFeed(did) {
+  return cached(`bsky:feed:${did}`, TTL.feed, async () => {
+    const r = await bskyAuthorPosts(did, 100);
+    if (!r.ok) return noteFail('bluesky', r);
+    return {
+      handle: r.handle || '', name: r.name || '', ...(r.hidden ? { hidden: 1 } : {}), total: r.total, reposts: r.reposts, quotes: r.quotes,
+      items: r.items.filter(isEnglishPost).map((p) => ({ text: p.text, url: p.url, likes: p.likes, ts: p.publishedAt })),
+    };
+  });
+}
+
+const BSKY_RECENT_DAYS = 120;
+const BSKY_MIN_FOLLOWERS = 1500;
+const BSKY_KEEP = 12; // accounts per niche
+const BSKY_TRY = 36; // feeds read during discovery
+
+/**
+ * Does this account really post about the niche, in its own words? Pure — `feed` is what loadBskyFeed() stores.
+ * Rejected: hidden accounts, mostly-reposts, mostly link-only, too political / grim, off-niche, or too small to have a
+ * post anyone reacted to (best post under 25 likes). Returns { share, posts } (posts = the ones the radar may show) or null.
+ */
+export function bskyAccountFit(feed, kw, now = Date.now()) {
+  if (!feed || feed.hidden || !feed.handle || !Array.isArray(feed.items)) return null;
+  if (feed.total > 0 && feed.reposts / feed.total > 0.6) return null; // mostly reposts
+  const recent = feed.items.filter((p) => { const age = ageDaysOf(p.ts, now); return age !== undefined && age <= BSKY_RECENT_DAYS; });
+  if (recent.length < 5) return null;
+  const worded = recent.filter((p) => textWeight(p.text) >= 30);
+  if (worded.length / recent.length < 0.4) return null; // mostly links / hashtags
+  const clean = worded.filter((p) => !isGrim(p.text) && !isPolitical(p.text));
+  if (clean.length / worded.length < 0.6) return null; // mostly politics or grim news
+  const onNiche = clean.filter((p) => kw.test(p.text));
+  const share = clean.length ? onNiche.length / clean.length : 0;
+  if (share < 0.3) return null;
+  const posts = share >= 0.6 ? clean : onNiche; // a focused account's asides are fine; a generalist's are not
+  if (posts.length < 5 || Math.max(...posts.map((p) => p.likes)) < 25) return null;
+  return { share, posts };
+}
+
+/**
+ * Find the niche's Bluesky accounts, live: curated starter packs + account search + the seed handles → follower counts
+ * → the biggest ones' own feeds → keep those that pass bskyAccountFit(). About 40 small requests, once every two days
+ * per niche (the result is cached on disk and served stale for a month if Bluesky is unreachable).
+ */
+function loadBskyAccounts(niche) {
+  const cfg = BLUESKY_NICHE[niche];
+  return cached(`bsky:accounts:${niche}`, 2 * TTL.catalog, async () => {
+    const [packHits, actorHits] = await Promise.all([
+      Promise.all(cfg.packs.map((q) => bskyStarterPacks(q, 15))),
+      Promise.all(cfg.actors.map((q) => bskySearchActors(q, 25))),
+    ]);
+    if (![...packHits, ...actorHits].some((r) => r.ok)) return noteFail('bluesky', [...packHits, ...actorHits][0]);
+    const packs = packHits.flatMap((r) => (r.ok ? r.packs.filter((p) => !isGrim(`${p.name} ${p.description}`)).sort((a, b) => b.joined - a.joined).slice(0, 2) : []));
+    const members = await Promise.all(packs.slice(0, 4).map((p) => bskyStarterPackMembers(p.uri)));
+    const cand = new Map();
+    const consider = (a) => { if (a?.did && a.handle && !bskyHidden(a.labels) && !isGrim(`${a.name} ${a.bio}`) && !cand.has(a.did)) cand.set(a.did, a); };
+    for (const m of members) for (const a of (m.ok ? m.actors : []).slice(0, 60)) consider(a);
+    for (const r of actorHits) for (const a of r.ok ? r.actors : []) consider(a);
+    const ids = [...(cfg.seeds || []), ...[...cand.keys()].slice(0, 150)];
+    const batches = [];
+    for (let i = 0; i < ids.length; i += 25) batches.push(bskyProfiles(ids.slice(i, i + 25)));
+    const profiles = (await Promise.all(batches)).flatMap((r) => (r.ok ? r.profiles : []));
+    const seen = new Set();
+    // biggest first, but an account whose own name / bio is about the niche outranks a bigger generalist
+    const reach = (a) => a.followers * (cfg.kw.test(`${a.name} ${a.bio}`) ? 4 : 1) * ((cfg.seeds || []).includes(a.handle) ? 4 : 1);
+    const ranked = profiles
+      .filter((a) => a.handle && !bskyHidden(a.labels) && (a.followers || 0) >= BSKY_MIN_FOLLOWERS && (a.posts || 0) >= 50 && !seen.has(a.did) && seen.add(a.did))
+      .sort((a, b) => reach(b) - reach(a)).slice(0, BSKY_TRY);
+    if (!ranked.length) return noteFail('bluesky', { error: 'no Bluesky accounts found for this niche' });
+    const feeds = await Promise.all(ranked.map((a) => loadBskyFeed(a.did)));
+    const accounts = ranked.map((a, i) => ({ a, fit: bskyAccountFit(feeds[i], cfg.kw) })).filter((x) => x.fit)
+      .map(({ a, fit }) => ({ did: a.did, handle: a.handle, name: a.name, followers: a.followers, share: Math.round(fit.share * 100) / 100 }))
+      .sort((x, y) => Math.log10(y.followers) * (0.5 + y.share) - Math.log10(x.followers) * (0.5 + x.share)).slice(0, BSKY_KEEP);
+    if (!accounts.length && feeds.every((f) => !f)) return null; // feeds did not answer: try again later rather than remember "nobody"
+    return { accounts, considered: ranked.length, candidates: profiles.length };
+  }, { stale: TTL.month, backoff: 30 * 60_000 });
+}
+
 // ----- Bilibili (Chinese radar) -----
 
 const slimBili = (v) => ({
@@ -402,7 +487,7 @@ async function generalPoolEn(run, geo) {
   const topic = (source, metricLabel) => (x) => mk(source, 'topic', { title: x.title, blurb: x.blurb, url: x.url, metricLabel, metricValue: x.value, ts: x.ts, general: true });
   return [
     { source: 'google_trends', weight: 3, items: byMetric((g || []).map(topic('google_trends', 'searches today')).filter(fitItem)) },
-    { source: 'bluesky', weight: 2, items: (b || []).map(topic('bluesky', 'trending on Bluesky')).filter(fitItem) },
+    { source: 'bluesky', weight: 2, items: (b || []).map(topic('bluesky', 'trending on Bluesky')).filter((x) => fitItem(x) && !isPolitical(`${x.title} ${x.blurb || ''}`)) },
     { source: 'wikipedia', weight: 2, items: (w || []).slice(0, 60).map(topic('wikipedia', 'pageviews yesterday')).filter(fitItem) },
     { source: 'mastodon', weight: 1, items: (m || []).map(topic('mastodon', 'posts today')).filter(fitItem) },
   ];
@@ -410,7 +495,31 @@ async function generalPoolEn(run, geo) {
 
 async function blueskyHotPool(run) {
   const r = await run.one('bluesky', loadBlueskyHot());
-  return (r || []).map((p) => mk('bluesky', 'post', { title: p.title, url: p.url, author: p.author, metricLabel: 'likes', metricValue: p.value, ts: p.ts, group: 'bsky|hot' })).filter(fitItem);
+  return (r || []).map((p) => mk('bluesky', 'post', { title: p.title, url: p.url, author: p.author, metricLabel: 'likes', metricValue: p.value, ts: p.ts, group: 'bsky|hot' }))
+    .filter((x) => fitItem(x) && !isPolitical(x.title));
+}
+
+/** Is the player's own medium the short text post? (`mains` = their platform ids.) */
+export const wantsShortText = (mains) => Array.isArray(mains) && mains.some((m) => SHORT_TEXT_PLATFORMS.includes(String(m).toLowerCase()));
+
+/** Original posts from the niche's Bluesky accounts. group = one account, so pairs are "same account, recent posts". */
+async function bskyNichePool(run, niche) {
+  const cfg = BLUESKY_NICHE[niche];
+  if (!cfg) return [];
+  const found = await run.one('bluesky', loadBskyAccounts(niche));
+  if (!found?.accounts?.length) return [];
+  const feeds = await run.all('bluesky', found.accounts.map((a) => loadBskyFeed(a.did)));
+  const out = [];
+  found.accounts.forEach((a, i) => {
+    const fit = bskyAccountFit(feeds[i], cfg.kw);
+    if (!fit) return; // the account drifted off-niche (or went quiet) since it was discovered
+    const handle = feeds[i].handle || a.handle;
+    for (const p of fit.posts.slice(0, 40)) {
+      const it = mk('bluesky', 'post', { title: p.text, max: 300, url: p.url, author: feeds[i].name || a.name || handle, handle: `@${handle}`, metricLabel: 'likes', metricValue: p.likes, ts: p.ts, group: `bsky|${a.did}` });
+      if (fitItem(it)) out.push(it);
+    }
+  });
+  return out;
 }
 
 // ---------------- Chinese niche pool (Bilibili) ----------------
@@ -578,7 +687,7 @@ export function orderTrends(nicheBuckets, generalBuckets, limit, nicheShare = 0.
   return [...nicheAll.slice(0, nNiche), ...generalAll.slice(0, nGeneral)];
 }
 
-export async function getTrends({ niche = 'general', lang = 'en', limit = 40, geo, budgetMs = 7000 } = {}) {
+export async function getTrends({ niche = 'general', lang = 'en', limit = 40, geo, mains, budgetMs = 7000 } = {}) {
   try {
     const n = nicheOf(niche);
     const l = langOf(lang);
@@ -598,14 +707,18 @@ export async function getTrends({ niche = 'general', lang = 'en', limit = 40, ge
       generalBuckets = boards.map((b) => ({ ...b, items: b.items.filter((x) => x.general) }));
     } else {
       const lf = LONGFORM_SHARE[n] ?? 0.15;
-      const [yt, ss, comm, med, masto, general, hot] = await Promise.all([
+      const short = wantsShortText(mains);
+      const [yt, ss, comm, med, masto, general, hot, posts] = await Promise.all([
         ytPool(run, n), substackPool(run, n), communityPool(run, n, ['now']), mediumPool(run, n), mastodonTagPool(run, n), generalPoolEn(run, geo),
-        n === 'general' ? blueskyHotPool(run) : [],
+        n === 'general' ? blueskyHotPool(run) : [], short ? bskyNichePool(run, n) : [],
       ]);
+      const postsNow = posts.filter((p) => isFresh(p, 10));
       const ytNew = yt.filter((v) => v.group.endsWith('|latest'));
       const ytRecent = ytNew.filter((v) => isFresh(v, 30));
       const ssRecent = ss.filter((a) => isFresh(a, 45) && !a.paid);
       nicheBuckets = [
+        // short-text players first see what people in their niche are posting this week
+        { source: 'bluesky', weight: short ? 6 : 0, items: dealByAuthor(byVelocity(postsNow.length >= 8 ? postsNow : posts.filter((p) => isFresh(p, 30))), 2) },
         { source: 'youtube', weight: weightOf(0.9 - lf), items: dealByAuthor(byVelocity(ytRecent.length >= 6 ? ytRecent : ytNew), 2) },
         { source: 'substack', weight: weightOf(lf), items: dealByAuthor(byVelocity(ssRecent.length >= 4 ? ssRecent : ss.filter((a) => isFresh(a) && !a.paid)), 2) },
         { source: 'hackernews', weight: 2, items: byMetric(comm.filter((x) => x.source === 'hackernews' && isFresh(x, 14))) },
@@ -624,7 +737,7 @@ export async function getTrends({ niche = 'general', lang = 'en', limit = 40, ge
   }
 }
 
-export async function getHits({ niche = 'general', lang = 'en', limit = 30, budgetMs = 8000 } = {}) {
+export async function getHits({ niche = 'general', lang = 'en', limit = 30, mains, budgetMs = 8000 } = {}) {
   try {
     const n = nicheOf(niche);
     const l = langOf(lang);
@@ -644,7 +757,12 @@ export async function getHits({ niche = 'general', lang = 'en', limit = 30, budg
     } else {
       const lf = LONGFORM_SHARE[n] ?? 0.15;
       const commShare = HN_QUERIES[n] ? (n === 'tech' || n === 'ai' ? 0.22 : 0.12) : 0;
-      const [yt, ss, comm, hot] = await Promise.all([ytPool(run, n), substackPool(run, n), communityPool(run, n), n === 'general' ? blueskyHotPool(run) : []]);
+      const short = wantsShortText(mains);
+      const [yt, ss, comm, hot, posts] = await Promise.all([
+        ytPool(run, n), substackPool(run, n), communityPool(run, n), n === 'general' ? blueskyHotPool(run) : [], short ? bskyNichePool(run, n) : [],
+      ]);
+      const postHits = real(posts.filter((p) => p.metricValue >= 20));
+      const postsRecent = postHits.filter((p) => isFresh(p, 60));
       // per creator: their best recent uploads first, then one evergreen hit from the catalog
       const ytHits = dealByAuthor([...byMetric(real(yt.filter((v) => v.group.endsWith('|latest')))), ...byMetric(real(yt.filter((v) => v.group.endsWith('|popular'))))].sort((a, b) => {
         const fa = a.group.endsWith('|latest') ? 0 : 1; const fb = b.group.endsWith('|latest') ? 0 : 1;
@@ -658,6 +776,8 @@ export async function getHits({ niche = 'general', lang = 'en', limit = 30, budg
       }, { list: [], ids: new Set(), count: new Map() }).list, 3);
       const ssHits = dealByAuthor([...byMetric(real(ss.filter((a) => !a.evergreen && !a.paid))), ...byMetric(real(ss.filter((a) => a.evergreen && !a.paid)))], 3);
       buckets = [
+        // short-text players: the best recent posts from accounts in their niche, about a third of the list
+        { source: 'bluesky', weight: short ? 6 : 0, items: dealByAuthor(byMetric(postsRecent.length >= 12 ? postsRecent : postHits), 3) },
         { source: 'youtube', weight: weightOf(1 - lf - commShare), items: ytHits },
         { source: 'substack', weight: weightOf(lf), items: ssHits },
         { source: 'hackernews', weight: weightOf(commShare * 0.65), items: commShare ? byMetric(real(comm.filter((x) => x.source === 'hackernews'))) : [] },
@@ -679,6 +799,27 @@ const RATIO_MIN = 1.4; // a real gap…
 const RATIO_MAX = 30; // …but not an absurd one
 const pairId = (a, b) => shortHash([a.url, b.url].sort().join('|'));
 
+const BIG_NUMBERS = /view|play|播放|pageview/i; // metrics counted in thousands; everything else (likes, points…) in tens
+
+/**
+ * Can a player reason about this head-to-head from the two lines alone? The same rules the game applies when it deals:
+ *  - a real gap (≥ 1.4×) but not an absurd one (≤ 30×), on a sample big enough to trust (winner ≥ 60 likes / 5,000 views);
+ *  - both posts past their launch burst (≥ 3 days old);
+ *  - the older post must not win just by having been up much longer (> 3× the time, while the younger is under 90 days).
+ */
+export function fairPair(a, b) {
+  const hi = Math.max(a.metricValue, b.metricValue);
+  const lo = Math.min(a.metricValue, b.metricValue);
+  if (!(lo > 0) || hi < (BIG_NUMBERS.test(a.metricLabel || '') ? 5000 : 60)) return false;
+  if (hi / lo < RATIO_MIN || hi / lo > RATIO_MAX) return false;
+  if (a.ageDays != null && b.ageDays != null) {
+    const [old, young] = a.ageDays >= b.ageDays ? [a, b] : [b, a];
+    if (young.ageDays < 3) return false;
+    if (old.ageDays / Math.max(1, young.ageDays) > 3 && young.ageDays < 90 && old.metricValue > young.metricValue) return false;
+  }
+  return true;
+}
+
 /** Every fair head-to-head inside one comparable group. */
 export function validPairs(items) {
   const out = [];
@@ -687,9 +828,8 @@ export function validPairs(items) {
     for (let j = i + 1; j < list.length; j++) {
       const a = list[i];
       const b = list[j];
-      if (!(a.metricValue > 0) || !(b.metricValue > 0) || a.url === b.url || titleKey(a.title) === titleKey(b.title)) continue;
-      const r = Math.max(a.metricValue, b.metricValue) / Math.min(a.metricValue, b.metricValue);
-      if (r >= RATIO_MIN && r <= RATIO_MAX) out.push([a, b]);
+      if (a.url === b.url || titleKey(a.title) === titleKey(b.title)) continue;
+      if (fairPair(a, b)) out.push([a, b]);
     }
   }
   return out;
@@ -750,6 +890,7 @@ export function pickPairs(groups, want, { shares = {}, seen = new Set(), perGrou
 
 const QUESTION = {
   youtube: 'Same channel. Which video pulled more views?',
+  blueskyAccount: 'Same account. Which post got more likes?',
   substack: 'Same publication. Which essay got more likes?',
   hackernews: 'Which story earned more points on Hacker News?',
   devto: 'Which article got more reactions on DEV?',
@@ -764,6 +905,7 @@ function toPair({ group, a, b }, rnd = Math.random) {
   const side = (it) => ({
     text: it.title, url: it.url, value: it.metricValue,
     ...(it.author ? { author: it.author } : {}),
+    ...(it.authorHandle ? { authorHandle: it.authorHandle } : {}),
     ...(it.publishedAt ? { publishedAt: it.publishedAt, ageDays: it.ageDays } : {}),
   });
   return {
@@ -795,7 +937,7 @@ function groupsFrom(items, describe) {
   return [...map.values()].filter((g) => g.items.length >= 2);
 }
 
-export async function getGutPairs({ niche = 'general', lang = 'en', count = 10, budgetMs = 8000 } = {}) {
+export async function getGutPairs({ niche = 'general', lang = 'en', count = 10, mains, budgetMs = 8000 } = {}) {
   try {
     const n = nicheOf(niche);
     const l = langOf(lang);
@@ -816,7 +958,10 @@ export async function getGutPairs({ niche = 'general', lang = 'en', count = 10, 
       const lf = LONGFORM_SHARE[n] ?? 0.15;
       const commShare = HN_QUERIES[n] ? (n === 'tech' || n === 'ai' ? 0.2 : 0.1) : 0;
       const social = n === 'general' ? 0.1 : 0;
-      const [yt, ss, comm, hot] = await Promise.all([ytPool(run, n), substackPool(run, n), communityPool(run, n, ['month']), social ? blueskyHotPool(run) : []]);
+      const short = wantsShortText(mains) ? 0.5 : 0; // their own medium: about half the deal, when the accounts are there
+      const [yt, ss, comm, hot, posts] = await Promise.all([
+        ytPool(run, n), substackPool(run, n), communityPool(run, n, ['month']), social ? blueskyHotPool(run) : [], short ? bskyNichePool(run, n) : [],
+      ]);
       const settled = (days) => (it) => it.ageDays === undefined || it.ageDays >= days; // numbers of brand-new posts are still moving
       groups = [
         ...groupsFrom(yt.filter((v) => v.group.endsWith('|popular') || settled(4)(v)), (it) => (it.group.endsWith('|latest')
@@ -829,8 +974,10 @@ export async function getGutPairs({ niche = 'general', lang = 'en', count = 10, 
           ? { fam: 'community', weight: 3, sameAuthor: false, context: `Hacker News — ${HN_LABEL[n] || 'top stories'}, past ${HN_QUERIES[n]?.[0] ? '3 months' : 'month'}` }
           : { fam: 'community', weight: 2, sameAuthor: false, context: `DEV Community — ${it.tag ? `#${it.tag}` : 'top posts'}, past month` })),
         ...groupsFrom(hot.filter((p) => hookLen(p.title) >= 40), () => ({ fam: 'social', weight: 1, sameAuthor: false, context: 'Bluesky — What\'s Hot feed' })),
+        ...groupsFrom(posts, (it) => ({ fam: 'short', weight: 3, sameAuthor: true, context: `${it.author} — same account, recent posts`, question: QUESTION.blueskyAccount })),
       ];
-      shares = { video: Math.max(0.1, 1 - lf - commShare - social), longform: lf, community: commShare, social };
+      const rest = 1 - short;
+      shares = { short, video: Math.max(0.1, 1 - lf - commShare - social) * rest, longform: lf * rest, community: commShare * rest, social: social * rest };
     }
     const perGroup = groups.length >= want ? 2 : 3;
     // Niche sources only: Wikipedia / Google Trends are general-interest trivia and never become Gut Check pairs.

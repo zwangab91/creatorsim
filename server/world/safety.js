@@ -45,7 +45,7 @@ const RULES = {
   crime: [
     en(`arrest(?:s|ed|ing)? | indict\\w* | convicted | sentenced | jailed | imprison\\w* | death row | life sentence | felon(?:y|ies|s)?
       | mugshots? | crimes? | criminals? | robber(?:y|ies|s)? | burglar\\w* | carjack\\w* | arson\\w* | cartels? | traffick\\w* | dui | drunk driving
-      | cocaine | heroin | fentanyl | methamphetamine | charged with | pleads? guilty | manhunt`),
+      | cocaine | heroin | fentanyl | methamphetamine | charged with | facing charges | criminal charges | pleads? guilty | manhunt`),
     zh(`被捕|逮捕|拘留|刑拘|批捕|落网|嫌犯|嫌疑人|凶犯|罪犯|犯罪|通缉|判刑|获刑|死刑|枪决|无期徒刑|有期徒刑|入狱|服刑|监狱
       |毒品|吸毒|贩毒|涉毒|冰毒|海洛因|可卡因|芬太尼|大麻(?!烦)|摇头丸|赌博|赌场|网赌|诈骗|电诈|杀猪盘|传销|洗钱|黑社会|涉黑|贪污|受贿|行贿|腐败|庭审|开庭`),
   ],
@@ -90,6 +90,29 @@ export function grimWhy(text) {
  */
 export function isGrim(text) {
   return grimWhy(text) !== null;
+}
+
+// Open social feeds are full of politics. It is not "grim", but it is not what a creator opened a hook-writing game for,
+// and one side of a head-to-head should never be a partisan post. Used for social posts (Bluesky); deliberately blunt.
+const POLITICS_EN = en(`politic\\w* | trump\\w* | biden\\w* | kamala | harris | obama | vance | schumer | pelosi | mcconnell | desantis | newsom | mamdani | aoc
+  | maga | gop | republicans? | democrats? | dems | congress\\w* | senate | senators? | house speaker | white house | supreme court | scotus
+  | elect(?:s|ed|ing)? | elections? | electoral | midterms? | ballots? | vot(?:e|es|ed|ing|ers?) | president(?:s|ial)? | presidency | governors?
+  | legislat\\w* | lawmakers? | filibuster | impeach\\w* | inaugurat\\w* | administration | executive orders? | government shutdown
+  | immigra\\w* | deport\\w* | asylum | border patrol | refugees? | tariffs? | sanctions | doge | epstein | musk | zuckerberg | bezos
+  | gaza | israel\\w* | palestin\\w* | hamas | ukrain\\w* | russia\\w* | putin | netanyahu | zelensky\\w* | iran\\w* | china | taiwan | nato
+  | fascis\\w* | nazis? | authoritarian\\w* | dictator\\w* | regime change | oligarch\\w* | billionaires? | far[- ]right | alt[- ]right | right[- ]wing | left[- ]wing | leftists?
+  | liberals | conservatives | progressives | socialism | socialists? | communis\\w* | capitalism | capitalists? | democracy | propaganda | disinformation | misinformation
+  | abortion | gun control | second amendment | first amendment | civil rights | trans rights | transphob\\w* | homophob\\w* | racis\\w* | antisemit\\w* | islamophob\\w*
+  | wokeness | anti-woke | woke (?:mob|agenda|left|culture) | dei | protest(?:s|ers?|ing)? | on strike | general strike | strikers? | labou?r unions? | trade unions? | unioni[sz]\\w* | union[- ]busting
+  | police | cops? | military | troops | soldiers? | (?<!star\\s|god of\\s|gears of\\s|console\\s|format\\s|browser\\s|editor\\s|tug of\\s|price\\s|flame\\s)wars?(?!\\sthunder|\\szone) | warfare
+  | missiles? | drone strikes? | nuclear weapons? | coup | genocid\\w* | ceasefire | hostages? | ICE raids? | ICE agents? | medicaid | medicare | obamacare | welfare | minimum wage
+  | supremac\\w* | pentagon | cia | fbi | doj | rfk | kennedy jr | brexit | tory | tories | labour party | starmer | farage | macron | modi | erdogan | orban | milei | trudeau | carney`);
+
+/** True for partisan / hard-news political text in English, and for the Chinese sensitive-topics list. */
+export function isPolitical(text) {
+  const t = String(text ?? '');
+  if (!t) return false;
+  return POLITICS_EN.test(t) || RULES.politics[1].test(t);
 }
 
 const SHORTCODE = /:[a-z0-9_+-]{2,}:/gi;

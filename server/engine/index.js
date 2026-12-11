@@ -126,12 +126,13 @@ function say(S, E, ctx, text, from = 'mo', letter = false) {
 }
 
 function grantXp(S, E, ctx, amount, reason, opts = {}) {
-  let mult = 1;
-  if (opts.flow) mult *= flowMult(S, ctx.now);
-  if (opts.skill) mult *= 1 + 0.02 * (skillLevel(S.skills[opts.skill] || 0) - 1);
+  const fm = opts.flow ? flowMult(S, ctx.now) : 1;
+  const sm = opts.skill ? 1 + 0.02 * (skillLevel(S.skills[opts.skill] || 0) - 1) : 1;
+  const mult = fm * sm;
   const amt = Math.max(1, Math.round(amount * mult));
   S.xp += amt; bump(S, 'xp_total', amt);
-  E.push({ type: 'xp', amount: amt, reason, mult: Math.round(mult * 100) / 100 });
+  // Two different bonuses, reported apart so "×1.5" always means Flow and the skill bonus reads as a percent.
+  E.push({ type: 'xp', amount: amt, reason, mult: Math.round(mult * 100) / 100, flow: Math.round(fm * 10) / 10, skillPct: Math.round((sm - 1) * 100), skill: opts.skill && sm > 1 ? SKILLS[opts.skill].name : null });
   if (opts.skill) {
     const before = skillLevel(S.skills[opts.skill] || 0);
     S.skills[opts.skill] = (S.skills[opts.skill] || 0) + Math.round(amount);
@@ -491,7 +492,7 @@ A['session.end'] = (S, E, ctx, a) => {
   s.end = ctx.now; s.reason = clip(a.reason || '', 600) || null; s.xpEnd = S.xp;
   setMax(S, 'longest_session_min', Math.floor((s.end - s.start) / 60000));
   mo(S, E, ctx, 'logoff');
-  E.push({ type: 'sessionEnd', minutes: Math.round((s.end - s.start) / 60000), xp: S.xp - s.xpStart, actions: s.actions });
+  E.push({ type: 'sessionEnd', minutes: Math.floor((s.end - s.start) / 60000), xp: S.xp - s.xpStart, actions: s.actions });
 };
 A['session.beat'] = (S, E, ctx, a) => { if (a.active === true && S.flow?.chain && ctx.now - S.flow.last <= FLOW_WINDOW_MS) S.flow.last = ctx.now; };
 
@@ -720,14 +721,19 @@ A['piece.package'] = (S, E, ctx, a) => {
   if (!p.draftDone) throw err('Finish the draft first.');
   const pkg = {}; for (const [k, v] of Object.entries(a.pkg || {})) pkg[k] = clip(String(v ?? ''), 5000);
   const r = scorePackage(pkg, { ...pctx(S, p), body: p.body });
-  const wasDone = p.packageDone;
+  const wasDone = p.packageDone; const prevPkg = p.packageScore;
   p.pkg = pkg; p.packageScore = r; p.updatedAt = ctx.now; recraft(p);
   touchFlow(S, E, ctx);
   if (r.complete && !wasDone) {
     p.packageDone = true; bump(S, 'packages');
     grantXp(S, E, ctx, 14 + Math.round(r.score / 10), `Packaged (${r.grade})`, { skill: 'package', flow: true });
     if (ctx.rng() < 0.5) mo(S, E, ctx, 'packageDone');
-  } else if (!r.complete) E.push({ type: 'toast', tone: 'info', text: 'Saved. Fill the required fields to complete the package.' });
+  } else if (wasDone && r.complete && prevPkg && gradeRank(r.grade) > gradeRank(p.packageBest || prevPkg.grade)) {
+    // a re-score that climbs a grade pays once per grade, like a polished draft
+    grantXp(S, E, ctx, 6 * (gradeRank(r.grade) - gradeRank(p.packageBest || prevPkg.grade)), `Package polished (${r.grade})`, { skill: 'package' });
+  } else if (wasDone && r.complete && prevPkg) E.push({ type: 'toast', tone: 'info', text: r.score > prevPkg.score ? `Package re-scored: ${prevPkg.score} → ${r.score}. Same grade, so no extra XP.` : r.score < prevPkg.score ? `Package re-scored: ${prevPkg.score} → ${r.score}.` : `Package saved. Still ${r.grade} ${r.score}.` });
+  else if (!r.complete) E.push({ type: 'toast', tone: 'info', text: 'Saved. Fill the required fields to complete the package.' });
+  if (r.complete && gradeRank(r.grade) > gradeRank(p.packageBest || 'F')) p.packageBest = r.grade;
   return { package: r };
 };
 
@@ -1124,6 +1130,7 @@ A['sprint.submit'] = (S, E, ctx, a) => {
   bump(S, 'sprint_rounds'); if (typeHit) bump(S, 'sprint_type_hits');
   if (!blank && !dup) {
     sp.recent = [...(sp.recent || []), norm].slice(-80);
+    sp.lines = [...(sp.lines || []), { text, score: craft, grade: g, type: sc.type, ts: ctx.now }].slice(-40);
     bump(S, 'hooks'); const rank = gradeRank(g);
     if (rank >= 2) { bump(S, 'hooks_b'); bump(S, `hooks_type_${sc.type}`); }
     if (rank >= 3) bump(S, 'hooks_a');

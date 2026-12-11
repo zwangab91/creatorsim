@@ -324,15 +324,16 @@ test('fitItem applies the safety net to radar items', () => {
 });
 
 test('validPairs: a real gap (1.4x) but not an absurd one (30x)', () => {
-  const items = [fake(1, 100), fake(2, 120), fake(3, 300), fake(4, 5000), fake(5, 0)];
+  const items = [fake(1, 10000), fake(2, 12000), fake(3, 30000), fake(4, 500000), fake(5, 0)];
   const pairs = validPairs(items).map(([a, b]) => `${a.id}-${b.id}`);
   assert.deepEqual(pairs, ['id1-id3', 'id2-id3', 'id3-id4']);
-  assert.equal(validPairs([fake(1, 100), { ...fake(2, 300), title: 'Video number 1 with a real title' }]).length, 0, 'same title twice is not a question');
+  assert.equal(validPairs([fake(1, 10000), { ...fake(2, 30000), title: 'Video number 1 with a real title' }]).length, 0, 'same title twice is not a question');
+  assert.equal(validPairs([fake(1, 100), fake(2, 300)]).length, 0, 'a winner under 5,000 views is too small a sample to learn from');
 });
 
 test('pickPairs: family shares, no repeats, recently served pairs avoided', () => {
   const group = (key, fam, base) => ({ key, fam, weight: 2, sameAuthor: true, context: key, items: [1, 2, 4, 8, 16, 32].map((m, i) => fake(`${key}${i}`, base * m)) });
-  const groups = [group('v1', 'video', 100), group('v2', 'video', 70), group('v3', 'video', 900), group('l1', 'longform', 10), group('l2', 'longform', 33)];
+  const groups = [group('v1', 'video', 100000), group('v2', 'video', 70000), group('v3', 'video', 900000), group('l1', 'longform', 10000), group('l2', 'longform', 33000)];
   const picked = pickPairs(groups, 8, { shares: { video: 0.5, longform: 0.5 } });
   assert.equal(picked.length, 8);
   const urls = picked.flatMap((p) => [p.a.url, p.b.url]);
@@ -344,7 +345,7 @@ test('pickPairs: family shares, no repeats, recently served pairs avoided', () =
   }
   assert.equal(picked.filter((p) => p.group.fam === 'longform').length, 4, 'long-form gets its share');
   assert.equal(pickPairs(groups, 6, { shares: { video: 1 } }).every((p) => p.group.fam === 'video'), true, 'a family with no share is never used');
-  const one = [group('solo', 'video', 100)];
+  const one = [group('solo', 'video', 100000)];
   const first = pickPairs(one, 1, { shares: { video: 1 } })[0];
   const id = (p) => [p.a.url, p.b.url].sort().join('|');
   const all = validPairs(one[0].items);

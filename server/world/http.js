@@ -39,7 +39,7 @@ function release() {
 // Per-site politeness: at most 2 requests in flight per "lane" (a site, not a hostname — every *.substack.com
 // publication shares one lane) and a minimum gap between request starts. Bursts are what get honest clients blocked.
 const LANE_MAX = 2;
-const LANE_GAP = { youtube: 200, bilibili: 300, substack: 250, 'medium.com': 1500, 'dev.to': 1200, 'algolia.com': 250, 'mastodon.social': 300, default: 60 }; // ms between request starts
+const LANE_GAP = { youtube: 200, bilibili: 300, substack: 250, 'medium.com': 1500, 'dev.to': 1200, 'algolia.com': 250, 'mastodon.social': 300, 'bsky.app': 150, default: 60 }; // ms between request starts
 const lanes = new Map(); // lane -> { active, nextAt, queue }
 
 export function laneOf(url) {

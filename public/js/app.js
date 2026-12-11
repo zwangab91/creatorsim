@@ -58,7 +58,7 @@ function handleEvents(events = []) {
   const xp = events.filter((e) => e.type === 'xp');
   if (xp.length) {
     const total = xp.reduce((a, e) => a + e.amount, 0);
-    const reasons = xp.slice(0, 5).map((e) => `${esc(e.reason)} +${e.amount}${e.mult > 1 ? ` <span class="mult">×${e.mult}</span>` : ''}`).join('<br>') + (xp.length > 5 ? `<br>+${xp.length - 5} more` : '');
+    const reasons = xp.slice(0, 5).map((e) => `${esc(e.reason)} +${e.amount}${e.flow > 1 ? ` <span class="mult" title="Flow bonus">Flow ×${e.flow}</span>` : ''}${e.skillPct > 0 ? ` <span class="mult skillmult" title="${esc(e.skill || 'Skill')} skill bonus">+${e.skillPct}% skill</span>` : ''}`).join('<br>') + (xp.length > 5 ? `<br>+${xp.length - 5} more` : '');
     toast(`<b class="xpn">+${total} XP</b><div class="small">${reasons}</div>`, 'xp'); SFX.xp();
   }
   const lines = []; let sfx = null; let confetti = false; let cls = 'quest';
@@ -115,7 +115,7 @@ function handleEvents(events = []) {
   }
   for (const e of events.filter((x) => x.type === 'pack')) {
     SFX.pack();
-    modal(`<div class="packopen"><div class="eyebrow">${e.rare ? 'Rare pack' : 'Card pack'} opened — ${e.cards.length} cards</div><div class="pack-cards">${e.cards.map((c, i) => `<div class="flip" style="animation-delay:${i * 0.12}s">${cardFace(card(c.id), true, 1)}<div class="small center">${c.isNew ? '<b>NEW</b>' : `duplicate → +${c.dust}¢`}</div></div>`).join('')}</div>
+    modal(`<div class="packopen"><div class="eyebrow">${e.rare ? 'Rare pack' : 'Card pack'} opened — ${e.cards.length} cards</div><div class="pack-cards">${e.cards.map((c, i) => `<div class="flip" style="animation-delay:${i * 0.12}s">${cardFace(card(c.id), c.isNew, 1)}<div class="small center">${c.isNew ? '<b>NEW</b>' : `duplicate → +${c.dust}¢`}</div></div>`).join('')}</div>
       <button type="button" class="btn primary big" data-act="closeModal">Add to binder</button></div>`, 'Pack opened');
   }
 }
@@ -363,7 +363,7 @@ const H = {
   exportSave: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(G.S, null, 1)], { type: 'application/json' })); a.download = `creatorsim-${G.S.profile.name || 'save'}.json`; a.click(); },
   newGame: async () => { if (!confirm('Start a brand-new game? Your current save stays on disk but this browser will forget it.')) return; localStorage.removeItem('creatorsim.pid'); location.hash = ''; location.reload(); },
   logoffAsk: () => {
-    const s = G.V.session || {}; const mins = Math.round((Date.now() - (s.start || Date.now())) / 60000);
+    const s = G.V.session || {}; const mins = Math.floor((Date.now() - (s.start || Date.now())) / 60000);
     modal(`<div class="logoff" data-form="logoff"><div class="eyebrow">Log off</div><h2>${mins} minutes · +${num(s.xp || 0)} XP this session</h2>
       <div class="small">Still on the table: ${G.V.daily.quests.filter((q) => !q.done).length} daily quest(s), ${G.V.bounties.length} bounties${G.S.packs + G.S.rarePacks ? `, ${G.S.packs + G.S.rarePacks} unopened pack(s)` : ''}${G.V.nextUnlock ? `, ${esc(G.V.nextUnlock.name)} in ${num(G.V.nextUnlock.xpLeft)} XP` : ''}.</div>
       <label>Before you go — what made you stop? (optional, helps the game get better)<textarea name="reason" rows="3" maxlength="600" placeholder="e.g. out of time / ran out of things I wanted to do / something annoyed me…"></textarea></label>

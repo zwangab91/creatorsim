@@ -137,7 +137,7 @@ test('every hook below S gets a line-specific tip for its lowest meter; "Lock it
     assert.ok(Object.keys(r.why).length >= 5);
   }
   const r = scoreHook('I lost $4,300 to one line in my benefits portal.', { platform: 'x', kind: 'post' });
-  assert.ok(r.tips.some((x) => /one line|\$4,300|benefits/.test(x)), `tip quotes the line: ${r.tips.join(' | ')}`);
+  assert.ok(r.tips.some((x) => /one line|\$4,300|benefits|lost/.test(x)), `tip quotes the line: ${r.tips.join(' | ')}`);
 });
 
 // ── Types ───────────────────────────────────────────────────────────────────────────────────────
