@@ -50,15 +50,18 @@ Closed platforms pay a smaller "on your honor" reward until you log real numbers
    you points; clearing a note pays. A graded hook can be set next to **real posts on the same topic**, with
    the numbers they earned. A draft that already grades well can ask for the **red pen**, which reads three
    times: claims and sources, then clarity, then structure and cuts. Long pieces start from an outline desk.
+   The **Source Desk** pulls the checkable sentences out of a draft and searches real paper, reference and
+   discussion indexes for each one. A note the author disagrees with can be **overruled** (three per draft).
 3. **Ship or bank**: ship it for real (big loot, real numbers later), or bank it in the Vault and work the
    production board (film, edit, schedule) until it is live. A video script opens in a full-screen
    **teleprompter** and its beat markers become a shot list with spoken run times; any piece downloads as text.
-4. **Between pieces**: Gut Check (which of two real posts did better?), Hook Sprint (five real trends, one hook
-   each, against the clock), Teardown (take a real hit apart and rebuild it for your niche), Scout (what people
+4. **Between pieces**: Gut Check (which of two real posts did better? dealt so the wording can be read, with
+   marked wildcards and a nightly ladder), Hook Sprint (five real trends, one hook each, against the clock, with
+   a photo-finish retake when a rank is missed by a few points), Teardown (take a real hit apart and rebuild it for your niche), Scout (what people
    are searching for right now, plus a **Reply drill**: draft the reply you would leave under a real post), Series (plan a show, keep an episode run alive), Remix (re-cut a finished piece
    for another platform).
 5. **Quests**: a tutorial chapter, craft chapters, real-world chapters (first ship, 100 true fans), three daily
-   quests and a chest, an Encore board after the chest, endless bounties that heat up, weekly quests, trophies.
+   quests and a chest, a three-step Encore after the chest, endless bounties that heat up, weekly quests, trophies.
    When the dailies are done, **Tonight's Headliner** opens: one real prompt, one take, five locks.
 6. **Come back tomorrow**: streaks, the 24-hour stats check-in on everything you shipped, rivals (real accounts
    you track), and a fresh board.
@@ -227,3 +230,50 @@ What changed because of it:
   niche's own pools in English, Bilibili search in Chinese).
 - The session clock now stops when Log off is pressed, not when the reason has been typed, so the saved length
   matches the header. That makes later rounds read a minute or two shorter than earlier ones for the same sitting.
+
+### Round 4 (paced typing, same tester model as Round 3, shorter clock)
+
+Same five people, same tester model as Round 3, on the build that had the Round 3 fixes plus the Reply drill and
+real posts on a topic. The clock now stops when Log off is pressed, so these read a minute or two shorter than
+Round 3 would for the same sitting.
+
+| Tester | Game clock | Active minutes | Typing minutes | Actions | Level | How it ended |
+| --- | --- | --- | --- | --- | --- | --- |
+| Jake, gaming shorts | 16.0 min | 17 | 12.2 | 93 | 6 | Logged off: won the Headliner, then "Gut Check turned into coin flips and everything left is writing scripts" |
+| Devon, developer threads | 21.5 min | 22 | 19.0 | 67 | 5 | Logged off with a thread he would post: "stopped trusting the score once it gave my best line a C and credited me for words I used to say something was missing" |
+| Maya, finance video essays | 26.6 min | 27 | 22.9 | 77 | 7 | Logged off satisfied at Sprint rank S: tired, and "the hook notes started repeating" |
+| Lin, 小红书 beauty (Chinese) | 29.2 min | 27 | 21.7 | 69 | 6 | Logged off: lunch over, dailies and chest collected, second Sprint missed S after real prices were halved as "invented" |
+| Priya, long-form science | 29.8 min | 31 | 27.3 | 30 | 4 | Logged off: essay banked, next one outlined, "I need to check my sources before drafting it" and nothing else was aimed at a writer |
+
+Nobody passed 30 minutes on the game clock. Two were within a minute of it and two were well short, and Jake fell
+from 31.9 to 16.0 between rounds on a build that had only added things, which says how much one tester's sitting
+moves from run to run. What changed because of it:
+
+- **The grader shows its work.** Every meter on every line now quotes the words that drove it. The promise
+  meter matches stems, irregular verbs, synonyms and paraphrase instead of literal words. A negated word earns
+  nothing in a Teardown ("no number, no promise" is credit for spotting an absence, not for the words). A
+  punchline that turns on its last clause, and a loss the writer owns ("half my prompts break"), register as
+  curiosity and stakes. Lower-case game titles count as names. The same tip is reworded the second time and
+  dropped the third.
+- **The author can overrule the grader.** One meter per five Sprint rounds, and three editor's notes per draft,
+  can be struck; the line or draft is read again without them and the overruled read stays on file. Format
+  limits cannot be overruled.
+- **Sprint.** In a drill the first figure counts in full and extra ones neither help nor hurt (the old rule halved
+  them, which punished real prices on moves that ask for a number). A run that ends within 15 points of the next
+  rank gets a **photo finish**: one free retake of its weakest round, better take stands. A nightly three-heat
+  circuit and a ghost of the best run give a second and third run a reason.
+- **Gut Check is dealt to be read.** Every pair is graded by the Lab before it is dealt. About three rounds in
+  four are ones where the stronger wording really won, widest gap first; the rest are marked wildcards after the
+  reveal and never break a streak. A 10-coin hint names the meter where the two lines differ most. A nightly
+  ladder pays for right calls in any order. Newsletter writers are dealt newsletters first.
+- **Source Desk.** On any saved draft, one button pulls the sentences a careful reader would check and searches
+  real indexes for each (OpenAlex and Crossref for papers, Wikipedia, Hacker News). The writer attaches a result,
+  marks the number as their own, or puts the sentence on a read-before-posting list that comes back at
+  pre-flight. Matching is on shared words, and the desk says so.
+- **Loot with a point.** Formula cards form sets (a trio and a full set per hook move, each paying out), and a
+  card counter in the Shop sells three missing cards a day, chosen to finish the nearest set. Early levels hand
+  out fewer packs. The Encore is three short asks shown one at a time, each with its own prize.
+- **Quieter.** Focus mode is one line per action, hides loot prompts and keeps "Next up" on the work. Mo does
+  not interrupt someone sitting in a text field and does not announce a Headliner that is already won.
+- **Fixes.** The hook on file follows a rewritten first line; a Chinese card no longer drops for an English
+  player; every level has its own title; High Stakes moved to level 7 and Analytics to 9.
