@@ -722,6 +722,12 @@ A['piece.draft'] = (S, E, ctx, a) => {
   const body = String(a.body || '').replace(/\r/g, '').slice(0, 60000);
   const spec = specFor(p.platform, p.kind);
   const prev = p.draftScore; const wasDone = p.draftDone;
+  // A decision at the Source Desk belongs to a sentence. When that sentence is rewritten or cut, the decision goes with
+  // it, so the sources block never cites a paper for a claim the draft no longer makes.
+  if (p.claims) {
+    const flat = (x) => String(x || '').toLowerCase().replace(/…$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); const hay = flat(body);
+    for (const [k, c] of Object.entries(p.claims)) { const q = flat(c.quote).slice(0, 80); if (!q || !hay.includes(q)) delete p.claims[k]; }
+  }
   // In a post or thread the first line IS the hook. If it was the hook and the player rewrote it in the draft,
   // the hook on file follows, graded like any other attempt, so the Vault, the preview and the craft score agree.
   if (['post', 'thread'].includes(p.kind) && firstLineIs(p.body || '', p.hook) && !firstLineIs(body, p.hook)) {

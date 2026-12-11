@@ -870,3 +870,16 @@ test('Title Fight: a short card is a three-round fight, and an off-subject line 
   const r = go({ type: 'sprint.submit', text: 'Three sourdough mistakes that ruined my weekend loaf' }, 100000).result.round;
   assert.equal(r.craft, 0); assert.equal(r.won, false); assert.match(r.tips[0], /Off their subject/);
 });
+
+test('Source Desk: a decision is dropped when its sentence leaves the draft', () => {
+  const g = game({ level: 6 }); const p = { id: makePiece(g) };
+  const piece = g.S.pieces.find((x) => x.id === p.id); const body0 = piece.body;
+  const keepQuote = body0.split('\n').find((x) => x.trim().length > 30).trim().slice(0, 120);
+  piece.claims = {
+    c_keep: { quote: keepQuote, kind: 'figure', status: 'own', source: null, ts: 1 },
+    c_gone: { quote: 'A 2025 study found a spoonful of microplastics in human brain tissue.', kind: 'study', status: 'sourced', source: { title: 'x', url: 'https://example.org/x' }, ts: 1 },
+  };
+  g.run({ type: 'piece.draft', id: p.id, body: body0 + '\n\nOne more honest line about the dough and the 30 loaves.' });
+  assert.ok(piece.claims.c_keep, 'a sentence still in the draft keeps its decision');
+  assert.equal(piece.claims.c_gone, undefined, 'a sentence no longer in the draft loses its decision');
+});
