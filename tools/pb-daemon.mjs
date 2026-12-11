@@ -896,14 +896,42 @@ function pbScroll(how) {
 
 /* ───────────────────────────────── commands ───────────────────────────────── */
 
-// Wait out (a slice of) the typing time, then put the text in the field.
+// Wait out (a slice of) the typing time, then put the text in the field. While a field is being
+// extended (the usual case) the characters appear as they are "typed", so a page that reads the field
+// on a timer — a buzzer, an autosave — sees what a person would have typed by then.
+async function typePartial(p) {
+  if (!p.progressive || !Number.isFinite(p.refNum)) return 'skip';
+  const frac = Math.max(0, Math.min(1, (Date.now() - p.startedAt) / p.totalMs));
+  const part = p.T.slice(0, p.O.length + Math.round(frac * (p.T.length - p.O.length))).join('');
+  const put = () => page.evaluate(({ ref, part, last }) => {
+    const el = document.querySelector(`[data-pb-ref="${ref}"]`);
+    if (!el || !('value' in el)) return 'gone';
+    if (last != null && String(el.value) !== last) return 'changed';
+    const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const set = Object.getOwnPropertyDescriptor(proto, 'value');
+    if (set && set.set) set.set.call(el, part); else el.value = part;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    return String(el.value);
+  }, { ref: p.refNum, part, last: p.last }).catch(() => 'gone');
+  let r = await put();
+  if (r === 'gone') { await snapshot(false).catch(() => {}); r = await put(); } // re-rendered: re-tag and retry once
+  if (r === 'gone' || r === 'changed') return r;
+  p.last = r; return 'ok';
+}
 async function keepTyping() {
   const p = pending; const left = () => p.totalMs - (Date.now() - p.startedAt);
   const until = Date.now() + SLICE_MS;
   while (left() > 0 && Date.now() < until) {
-    await sleep(Math.min(5000, left(), until - Date.now()));
+    await sleep(Math.min(3000, left(), until - Date.now()));
     // a person typing touches the keyboard: keep the page's idle timers honest
     await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Unidentified', bubbles: true }))).catch(() => {});
+    const st = left() > 0 ? await typePartial(p) : 'skip';
+    if (st === 'gone' || st === 'changed') {
+      const spent = Math.min(p.totalMs, Date.now() - p.startedAt); const pct = Math.round((spent / p.totalMs) * 100);
+      pending = null; typed.fills++; typed.chars += Math.round(p.chars * (spent / p.totalMs)); typed.ms += spent; saveTyped();
+      const why = st === 'gone' ? 'the field is no longer on the page' : 'the page changed what was in the field';
+      return look({ head: `STOPPED TYPING at ${pct}%: ${why} (the page moved on while you were typing into ${p.label}). Here is the page now:`, mutating: true });
+    }
   }
   if (left() > 0) {
     const pct = Math.round(((Date.now() - p.startedAt) / p.totalMs) * 100);
@@ -970,7 +998,8 @@ async function run(cmd, args, flags) {
         const old = await loc.evaluate((el) => ('value' in el ? String(el.value) : '')).catch(() => '');
         const cost = typingCost(old, text);
         if (cost.ms >= 1500) {
-          pending = { ref: args[0], text, flags: { ...flags, fillText: text, _paid: true }, totalMs: cost.ms, startedAt: Date.now(), chars: cost.chars, label: desc(item) };
+          const T = [...text], O = [...old];
+          pending = { ref: args[0], refNum: Number(item.ref), text, T, O, progressive: text.startsWith(old), last: old, flags: { ...flags, fillText: text, _paid: true }, totalMs: cost.ms, startedAt: Date.now(), chars: cost.chars, label: desc(item) };
           return keepTyping();
         }
       }
@@ -997,7 +1026,7 @@ async function run(cmd, args, flags) {
     }
     case 'typing': {
       if (!pending) return 'Nothing is being typed right now.';
-      if (flags.cancel) { const p = pending; pending = null; return `Stopped typing into ${p.label}. The field keeps what it had before.`; }
+      if (flags.cancel) { const p = pending; pending = null; return `Stopped typing into ${p.label}. The field keeps whatever was typed so far.`; }
       return keepTyping();
     }
     case 'type': {
