@@ -1,0 +1,120 @@
+# CreatorSim
+
+A creator-career game played on the **real** internet.
+
+There is no simulated audience. You write real hooks, scripts and posts inside the game, publish them on real
+platforms, paste the live link back, and level up on the numbers the platform actually reports. The game layer
+(XP, quests, streaks, cards, chests, a sarcastic manager called Mo) exists to make the daily work of being a
+creator feel like play, so that an hour in the game leaves you with finished, ready-to-post work.
+
+```bash
+npm start
+```
+
+Then open http://localhost:4173. Node 20+ and nothing else: no dependencies, no build step, no account.
+Your save lives in `data/players/` on your machine.
+
+## What is real and what is a game
+
+| | Real | Game |
+|---|---|---|
+| Platforms | YouTube, TikTok, Bilibili, X, Threads, Bluesky, Substack, Medium, Instagram, RedNote | none are simulated |
+| Your posts | Published by you, on your account, then verified by link | drafted, scored and packaged in the Studio |
+| Followers, views, likes | Read from the platform where it allows it; typed in by you where it does not | never invented |
+| Trends, hits, Gut Check pairs, Sprint prompts | Pulled live from public sources | the scoring, streaks and loot around them |
+| Craft scores (hook, draft, package) | — | heuristics that check craft, clearly labelled as *not* a view prediction |
+
+The game never posts for you and never asks for a password. "Ship" means: copy your work, publish it yourself,
+paste the link. The game then checks that the post is live, that it is new, and that it is yours.
+
+### What each platform lets the game read
+
+| Platform | Post verified live | Post numbers | Follower count |
+|---|---|---|---|
+| YouTube | yes | views, likes (automatic) | automatic (YouTube's rounded figure) |
+| Bluesky | yes | likes, replies, reposts (automatic) | automatic |
+| Bilibili | yes | plays, likes, comments, shares (automatic) | automatic, by UID |
+| Substack | yes | likes, comments, restacks (automatic) | you enter it |
+| Medium | yes (via your feed) | you enter them | you enter it |
+| X | yes (official embed) | you enter them | you enter it |
+| TikTok | yes (official embed) | you enter them | you enter it |
+| Threads, Instagram, RedNote | link saved on your honor | you enter them | you enter it |
+
+Closed platforms pay a smaller "on your honor" reward until you log real numbers at the 24-hour check-in.
+
+## How a session plays
+
+1. **Mo's next move** on Home always points at one thing worth doing now.
+2. **Studio**: every piece goes Hook → Draft → Package → Pre-flight → Ship. Each stage is scored, explained line
+   by line, and can be rewritten for a better grade. The editor's notes quote the exact sentence that is costing
+   you points; clearing a note pays.
+3. **Ship or bank**: ship it for real (big loot, real numbers later), or bank it in the Vault and work the
+   production board (film, edit, schedule) until it is live.
+4. **Between pieces**: Gut Check (which of two real posts did better?), Hook Sprint (five real trends, one hook
+   each, against the clock), Teardown (take a real hit apart and rebuild it for your niche), Scout (what people
+   are searching for right now), Series (plan a show, keep an episode run alive), Remix (re-cut a finished piece
+   for another platform).
+5. **Quests**: a tutorial chapter, craft chapters, real-world chapters (first ship, 100 true fans), three daily
+   quests and a chest, an Encore board after the chest, endless bounties that heat up, weekly quests, 129 trophies.
+6. **Come back tomorrow**: streaks, the 24-hour stats check-in on everything you shipped, rivals (real accounts
+   you track), and a fresh board.
+
+New tools unlock as you level: Gut Check and Cards (2), Scout and Sprint (3), Teardown (4), Shop and Remix (5),
+Series and Rivals (6), Analytics (7), Sprint Gauntlet (8), High Stakes (9), Double Encore (10).
+
+Chinese-language creators get Chinese scoring rules, Bilibili trends and their own card set (pick 中文 at start).
+
+## Configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | `4173` | HTTP port |
+| `CREATORSIM_DATA` | `./data` | where saves and the session log live |
+| `YOUTUBE_API_KEY` | unset | optional; adds exact subscriber and comment counts |
+| `CREATORSIM_UA` | generic | User-Agent for public reads |
+| `CREATORSIM_DEV` | unset | `1` enables a local-only route for granting XP while testing |
+
+## Tests
+
+```bash
+npm test
+```
+
+Unit tests for the engine, scoring, content and URL parsing. They need no network.
+
+```bash
+npm run test:live
+```
+
+Calls every real platform adapter once and prints what each one returned. Needs network; a rate-limited platform
+shows as RETRY, a closed one as MANUAL.
+
+## Layout
+
+```
+server/index.js          HTTP server, routes, per-player saves
+server/engine/           the game as a pure reducer: act(state, action) -> events
+server/engine/scoring.js hook, draft, package and teardown scoring (English and Chinese)
+server/content/          platforms, quests, cards, Mo's lines
+server/world/            adapters for the real platforms and live trend sources
+public/                  the client (vanilla JS, no build)
+tools/pb                 text-mode browser harness used for playtesting
+test/                    unit tests and the live adapter check
+```
+
+## Playtest harness
+
+`tools/pb` drives the game in a real headless browser from the shell and prints each screen as text, so a
+scripted or AI playtester can play exactly what a person sees.
+
+```bash
+tools/pb start http://localhost:4173 --name me
+```
+
+```bash
+tools/pb help
+```
+
+Set `PB_WPM=40` to make typing take as long as it would for a person (Chinese text is paced by `PB_CJK_CPM`,
+default 50 characters a minute). Session lengths are recorded by the game itself in
+`data/sessions.jsonl` and at `/api/admin/sessions`.

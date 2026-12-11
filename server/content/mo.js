@@ -65,7 +65,7 @@ export const MO_LINES = {
     `From {from} to {to} in one rewrite. Editors charge money for that, {name}.`,
     `{from} → {to}. You didn't get smarter in 40 seconds. You just rewrote. Remember that.`,
     `Up from {from} to {to}. I felt that one. One more pass?`,
-    `It's a {to} now. The {from} version never happened. We don't speak of it.`,
+    `Grade {to} now. The {from} version never happened. We don't speak of it.`,
     `{from} became {to}. This is why nobody posts their first draft. Well. Nobody good.`,
   ],
   draftDone: [

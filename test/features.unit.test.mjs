@@ -1,0 +1,238 @@
+// Feature tests for the systems layered on the core loop: Encore board, Series, pack fairness,
+// honest pre-flight, production board, remix, Gut Check extras, rivals, Sprint Gauntlet.
+// Pure reducer tests: no network, deterministic rng.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { newPlayer, act, view, cardFit, SPRINT } from '../server/engine/index.js';
+import { ENCORE_POOL, ENCORE_CHEST, DAILY_POOL, PRODUCTION, PREFLIGHT, levelReward, APPS, FEATURES } from '../server/content/game.js';
+import { ALL_CARDS as CARDS } from '../server/content/index.js';
+
+function game(over = {}) {
+  let seed = over.seed || 11;
+  const rng = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
+  const clock = { now: Date.UTC(2026, 0, 5, 15, 0, 0) };
+  const S = newPlayer({ id: 'feat', now: clock.now });
+  const run = (action, dt = 20000) => { clock.now += dt; return act(S, action, { now: clock.now, rng }); };
+  run({ type: 'session.start' });
+  run({ type: 'onboard', name: 'Test Creator', niche: 'food', nicheLabel: 'sourdough', archetype: 'educator', platforms: over.platforms || ['x', 'youtube'], lang: over.lang || 'en' });
+  if (over.level) S.level = over.level;
+  return { S, run, clock, rng };
+}
+const GOOD = "I baked 30 loaves in 30 days. Here's what nobody tells you about starter.";
+const BODY = `${GOOD}\n\nPoke the dough. If the dent springs back slowly, bake now. If it stays, you waited too long. Last week I lost two loaves to this.\n\nWhat's your tell?`;
+function makePiece(g, extra = {}, checks = [true, true, true]) {
+  const id = g.run({ type: 'piece.new', platform: 'x', kind: 'post', topic: extra.topic || 'sourdough collapse', ...extra }).result.pieceId;
+  g.run({ type: 'piece.hook', id, text: extra.hook || GOOD });
+  g.run({ type: 'piece.draft', id, body: BODY.replace(GOOD, extra.hook || GOOD) });
+  g.run({ type: 'piece.package', id, pkg: { visual: 'image', when: 'morning' } });
+  g.run({ type: 'piece.preflight', id, checks });
+  return id;
+}
+
+test('unlock ladder: every app and feature has a level, and every level pays something', () => {
+  for (const a of [...APPS, ...FEATURES]) assert.ok(Number.isInteger(a.level) && a.level >= 1, a.id);
+  for (let n = 2; n <= 40; n++) { const r = levelReward(n); assert.ok(r && (r.coins || r.packs || r.rare || r.title), `level ${n}`); }
+  const ids = FEATURES.map((f) => f.id);
+  for (const id of ['remix', 'rivals', 'analytics', 'gauntlet', 'stakes', 'encore2']) assert.ok(ids.includes(id), id);
+});
+
+test('encore: the board appears only after the daily chest and pays its own chest', () => {
+  const g = game({ level: 5 });
+  assert.equal(view(g.S, { now: g.clock.now }).daily.encore, null);
+  // force today's dailies complete, then settle with any action
+  for (const q of g.S.daily.quests) q.base = -1e9;
+  g.run({ type: 'idea.add', text: 'an idea that settles the board' });
+  const chest = g.S.chests.find((c) => c.kind === 'daily'); assert.ok(chest, 'daily chest dropped');
+  const out = g.run({ type: 'chest.open', id: chest.id });
+  assert.ok(out.events.some((e) => e.type === 'encore' && e.n === 1));
+  const enc = g.S.daily.encore; assert.equal(enc.quests.length, 3);
+  for (const q of enc.quests) assert.ok(ENCORE_POOL.some((d) => d.id === q.id), q.id);
+  assert.equal(new Set(enc.quests.map((q) => q.id)).size, 3);
+  const v = view(g.S, { now: g.clock.now }); assert.equal(v.daily.encore.quests.length, 3);
+  // clear the encore board
+  for (const q of enc.quests) q.base = -1e9;
+  const rare0 = g.S.rarePacks;
+  g.run({ type: 'idea.add', text: 'another idea that settles things' });
+  const ec = g.S.chests.find((c) => c.kind === 'encore'); assert.ok(ec, 'encore chest dropped');
+  g.run({ type: 'chest.open', id: ec.id });
+  assert.equal(g.S.rarePacks, rare0 + ENCORE_CHEST.rare); assert.equal(g.S.counters.encores, 1);
+  assert.equal(g.S.daily.encore.n, 1, 'no second board before Double Encore unlocks');
+});
+
+test('encore: Double Encore deals a second board at level 10', () => {
+  const g = game({ level: 10 });
+  for (const q of g.S.daily.quests) q.base = -1e9;
+  g.run({ type: 'idea.add', text: 'settle the dailies please' });
+  g.run({ type: 'chest.open', id: g.S.chests.find((c) => c.kind === 'daily').id });
+  for (const q of g.S.daily.encore.quests) q.base = -1e9;
+  g.run({ type: 'idea.add', text: 'settle the encore please' });
+  const out = g.run({ type: 'chest.open', id: g.S.chests.find((c) => c.kind === 'encore').id });
+  assert.ok(out.events.some((e) => e.type === 'encore' && e.n === 2));
+  assert.equal(g.S.daily.encore.n, 2); assert.equal(g.S.daily.encore.quests.length, 3);
+});
+
+test('daily quests: long-form creators get a progress quest instead of "finish a piece"', () => {
+  const g = game({ platforms: ['substack'] });
+  const ids = g.S.daily.quests.map((q) => q.id);
+  assert.ok(ids.includes('d_progress'), ids.join(','));
+  assert.ok(!ids.includes('d_finish'));
+  for (const id of ids) assert.ok(DAILY_POOL.some((d) => d.id === id), id);
+});
+
+test('series: plan episodes, start one, and finishing it pays an episode bonus', () => {
+  const g = game({ level: 5 });
+  assert.throws(() => g.run({ type: 'series.new', name: 'Starter Diaries' }), /level 6/);
+  g.S.level = 6;
+  const sid = g.run({ type: 'series.new', name: 'Starter Diaries', premise: 'One loaf a week', platform: 'x', kind: 'post' }).result.seriesId;
+  assert.throws(() => g.run({ type: 'series.new', name: 'starter diaries' }), /already have/);
+  g.run({ type: 'series.plan', id: sid, text: 'Day 3: the smell' });
+  assert.throws(() => g.run({ type: 'series.plan', id: sid, text: 'day 3: the smell' }), /already on the board/);
+  const plan = g.S.series[0].plans[0];
+  const id = g.run({ type: 'piece.new', platform: 'x', kind: 'post', topic: plan.text, seriesId: sid, planId: plan.id }).result.pieceId;
+  g.run({ type: 'piece.hook', id, text: GOOD }); g.run({ type: 'piece.draft', id, body: BODY });
+  g.run({ type: 'piece.package', id, pkg: { visual: 'image', when: 'morning' } }); g.run({ type: 'piece.preflight', id, checks: [true, true, true] });
+  const out = g.run({ type: 'piece.bank', id });
+  const ep = out.events.find((e) => e.type === 'episode'); assert.ok(ep); assert.equal(ep.n, 1); assert.equal(ep.series, 'Starter Diaries');
+  assert.equal(g.S.series[0].eps.length, 1); assert.equal(g.S.series[0].plans[0].used, true);
+  assert.equal(g.S.counters.series_eps, 1); assert.equal(g.S.counters.series_best, 1);
+  // a third episode drops a pack
+  const packs0 = g.S.packs;
+  for (let n = 2; n <= 3; n++) { const pid = makePiece(g, { seriesId: sid, topic: `episode ${n} of the show`, hook: `${n}0 loaves later, here's the one mistake I still make with starter.` }); g.run({ type: 'piece.bank', id: pid }); }
+  assert.equal(g.S.series[0].eps.length, 3); assert.ok(g.S.packs > packs0, 'third episode pack');
+  g.run({ type: 'series.del', id: sid }); assert.equal(g.S.series.length, 0); assert.ok(g.S.pieces.every((p) => p.seriesId == null));
+});
+
+test('packs: first slot is always new while possible, pity guarantees an epic, zh cards stay out of en binders', () => {
+  const g = game({ level: 3 });
+  let sawEpicBy = null; const zh = new Set(CARDS.filter((c) => c.lang === 'zh').map((c) => c.id));
+  for (let i = 1; i <= 12; i++) {
+    g.S.packs = 1; const owned = new Set(Object.keys(g.S.cards));
+    const { cards } = g.run({ type: 'pack.open' }).result;
+    assert.equal(cards.length, 3); assert.equal(new Set(cards.map((c) => c.id)).size, 3, 'no duplicate inside one pack');
+    assert.ok(!owned.has(cards[0].id), `pack ${i}: first card should be new`);
+    for (const c of cards) assert.ok(!zh.has(c.id), `zh card ${c.id} dealt to an en player`);
+    if (!sawEpicBy && cards.some((c) => c.rarity === 'epic' || c.rarity === 'legendary')) sawEpicBy = i;
+  }
+  assert.ok(sawEpicBy && sawEpicBy <= 6, `epic or better within 6 packs (got ${sawEpicBy})`);
+  // fit weights: an off-platform intel card is a long shot, an on-platform one is not
+  const intelOn = CARDS.find((c) => c.kind === 'intel' && c.platform === 'x' && c.lang !== 'zh');
+  const intelOff = CARDS.find((c) => c.kind === 'intel' && c.platform === 'rednote' && c.lang !== 'zh') || CARDS.find((c) => c.kind === 'intel' && c.platform === 'tiktok');
+  if (intelOn && intelOff) assert.ok(cardFit(g.S, intelOn) > cardFit(g.S, intelOff) * 5);
+  for (const c of CARDS.filter((x) => zh.has(x.id))) assert.equal(cardFit(g.S, c), 0);
+});
+
+test('packs: a zh creator can pull zh cards', () => {
+  const g = game({ level: 3, lang: 'zh', platforms: ['rednote', 'bilibili'] });
+  const zh = CARDS.filter((c) => c.lang === 'zh');
+  if (!zh.length) return;
+  assert.ok(zh.some((c) => cardFit(g.S, c) > 0));
+});
+
+test('pre-flight is honest: unticked items become a to-do list instead of a wall', () => {
+  const g = game();
+  const id = makePiece(g, {}, [false, true, false]);
+  const p = g.S.pieces.find((x) => x.id === id);
+  assert.equal(p.preflight, true);
+  assert.deepEqual(p.todo, [PREFLIGHT.post[0], PREFLIGHT.post[2]]);
+  g.run({ type: 'piece.preflight', id, checks: [true, true, true] });
+  assert.deepEqual(p.todo, []);
+});
+
+test('production board: steps pay once, toggle off, and need a finished script', () => {
+  const g = game();
+  const id = g.run({ type: 'piece.new', platform: 'x', kind: 'post', topic: 'production test' }).result.pieceId;
+  assert.throws(() => g.run({ type: 'piece.prod', id, i: 0 }), /Finish the piece first/);
+  const done = makePiece(g);
+  assert.ok(PRODUCTION.post.length >= 2);
+  const a = g.run({ type: 'piece.prod', id: done, i: 0 });
+  assert.ok(a.events.some((e) => e.type === 'xp' && /Production/.test(e.reason)));
+  g.run({ type: 'piece.prod', id: done, i: 0 }); // untick
+  assert.deepEqual(g.S.pieces.find((x) => x.id === done).prod, []);
+  const again = g.run({ type: 'piece.prod', id: done, i: 0 });
+  assert.ok(!again.events.some((e) => e.type === 'xp'), 'no XP for re-ticking the same step');
+  assert.equal(g.S.counters.prod_steps, 1);
+  assert.throws(() => g.run({ type: 'piece.prod', id: done, i: 99 }), /No such step/);
+});
+
+test('remix: carries the script and the hook, opens on the draft, and pays only for new writing', () => {
+  const g = game({ level: 5 });
+  const id = makePiece(g); g.run({ type: 'piece.bank', id });
+  const words0 = g.S.counters.words || 0;
+  const rid = g.run({ type: 'piece.remix', id, platform: 'x', kind: 'thread' }).result.pieceId;
+  const r = g.S.pieces.find((x) => x.id === rid);
+  assert.equal(r.hook, GOOD); assert.ok(r.hookScore != null); assert.equal(r.hooks[0].carried, true);
+  assert.ok(r.body.startsWith(GOOD)); assert.ok(!/\[\w+\]|^#/m.test(r.body), 'no structural markers leak into the remix');
+  assert.equal(r.prefill, r.body);
+  // saving the carried text untouched earns no word credit
+  g.run({ type: 'piece.draft', id: rid, body: r.body });
+  assert.equal(g.S.counters.words || 0, words0);
+  // new writing does
+  g.run({ type: 'piece.draft', id: rid, body: `${r.body}\n\nHere is the part nobody films: the bench rest. Twenty quiet minutes where the gluten relaxes and the shape sets.` });
+  assert.ok((g.S.counters.words || 0) >= words0 + 15);
+  assert.throws(() => g.run({ type: 'piece.remix', id, platform: 'x', kind: 'post' }), /different platform or format/);
+});
+
+test('gut check: skips are free three times a day, stakes pay and cost, second wind saves a streak once', () => {
+  const g = game({ level: 9 });
+  const c0 = g.S.coins;
+  for (let i = 0; i < 3; i++) g.run({ type: 'gut.skip' });
+  assert.equal(g.S.coins, c0); g.S.coins = 200;
+  g.run({ type: 'gut.skip' }); assert.equal(g.S.coins, 190);
+  // coins also move through quests and trophies, so stakes are checked on their own event
+  const stakeOf = (out) => out.events.find((e) => e.type === 'stake');
+  const win = g.run({ type: 'gut.result', correct: true, source: 'youtube', stake: 50 });
+  assert.deepEqual(stakeOf(win), { type: 'stake', won: true, amount: 50 }); assert.ok(g.S.coins >= 240); assert.equal(g.S.counters.stakes_won, 1);
+  g.run({ type: 'gut.result', correct: true, source: 'youtube' }); g.run({ type: 'gut.result', correct: true, source: 'youtube' });
+  let before = g.S.coins;
+  const miss = g.run({ type: 'gut.result', correct: false, source: 'youtube', stake: 25 });
+  assert.deepEqual(stakeOf(miss), { type: 'stake', won: false, amount: 25 }); assert.ok(g.S.coins <= before - 25 + 20); assert.equal(g.S.gut.streak, 0);
+  assert.deepEqual({ streak: miss.result.save.streak, cost: miss.result.save.cost }, { streak: 3, cost: 30 });
+  before = g.S.coins;
+  g.run({ type: 'gut.save' }); assert.equal(g.S.gut.streak, 3); assert.equal(g.S.coins, before - 30);
+  const miss2 = g.run({ type: 'gut.result', correct: false, source: 'youtube' });
+  assert.equal(miss2.result.save, null, 'only one second wind per run');
+  assert.throws(() => g.run({ type: 'gut.save' }), /gone/);
+  assert.deepEqual(g.S.gut.bySource.youtube, { n: 5, ok: 3 });
+  // stakes are ignored before level 9
+  const lo = game({ level: 2 }); lo.S.coins = 100; const lost = lo.run({ type: 'gut.result', correct: false, source: 'x', stake: 50 }); assert.ok(!lost.events.some((e) => e.type === 'stake')); assert.ok(lo.S.coins >= 100);
+});
+
+test('rivals need a real number: an unreadable profile cannot be added as zero', () => {
+  const g = game({ level: 6 });
+  assert.throws(() => g.run({ type: 'rival.add', platform: 'tiktok', handle: 'somebaker', profile: null }), /count/i);
+  g.run({ type: 'rival.add', platform: 'tiktok', handle: 'somebaker', profile: null, followers: 12500 });
+  assert.equal(g.S.rivals[0].followers, 12500);
+});
+
+test('sprint gauntlet: ten rounds, sixty seconds, locked until level 8', () => {
+  const types = ['warning', 'question', 'number_list', 'story', 'result_first', 'how_to', 'contrarian', 'curiosity', 'bold_claim', 'callout'];
+  const rounds = types.map((type, i) => ({ title: `Real trending thing number ${i}`, source: 'YouTube', url: 'https://example.com/' + i, type }));
+  const g = game({ level: 7 });
+  assert.throws(() => g.run({ type: 'sprint.start', rounds, mode: 'gauntlet' }), /level 8|locked/i);
+  g.S.level = 8;
+  const run = g.run({ type: 'sprint.start', rounds, mode: 'gauntlet' }).result.run;
+  assert.equal(run.rounds.length, SPRINT.gauntlet.rounds); assert.equal(run.limitMs, SPRINT.gauntlet.limitMs); assert.equal(run.mode, 'gauntlet');
+  for (let i = 0; i < 10; i++) {
+    const out = g.run({ type: 'sprint.submit', text: `${i + 3} mistakes that ruined loaf number ${i + 20} (the last one cost me $${i + 4}0)` }, 15000);
+    if (i < 9) g.run({ type: 'sprint.next' }, 2000); else assert.equal(out.result.done, true);
+  }
+  assert.equal(g.S.counters.gauntlets, 1); assert.ok(g.S.sprint.gbest > 0);
+  assert.equal(g.S.sprint.best || 0, 0, 'a gauntlet score is not a sprint personal best');
+  assert.ok((g.S.log.hooks || []).filter((h) => h.sprint).length === 10, 'sprint hooks feed the analytics log');
+});
+
+test('titles are earned, never forced onto the player', () => {
+  const g = game();
+  const before = g.S.profile.title || null;
+  g.S.xp += 5000; g.run({ type: 'idea.add', text: 'level me up with a title please' });
+  assert.ok(g.S.level > 1);
+  assert.equal(g.S.profile.title || null, before);
+});
+
+test('loot bar and objective are separate: a waiting pack never hides the next real step', () => {
+  const g = game({ level: 2 });
+  g.S.packs = 3;
+  const v = view(g.S, { now: g.clock.now });
+  assert.equal(v.loot.packs, 3);
+  assert.ok(v.objective && !/pack|chest/i.test(v.objective.text || ''), JSON.stringify(v.objective));
+});

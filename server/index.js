@@ -5,11 +5,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Store } from './store.js';
-import { newPlayer, act, view } from './engine/index.js';
+import { newPlayer, act, view, SPRINT } from './engine/index.js';
 import { publicPlatforms, PLATFORMS, KINDS } from './content/platforms.js';
-import { NICHES, ARCHETYPES, THEMES, SHOP, WHY_TAGS, PREFLIGHT, RARITY, SKILLS } from './content/game.js';
+import { NICHES, ARCHETYPES, THEMES, SHOP, WHY_TAGS, PREFLIGHT, RARITY, SKILLS, PRODUCTION, DAILY_CHEST, ENCORE_CHEST } from './content/game.js';
 import { ALL_CARDS, ANGLE_TEMPLATES } from './content/index.js';
-import { HOOK_TYPES, PACKAGE_FIELDS, classifyHook } from './engine/scoring.js';
+import * as SC from './engine/scoring.js';
+import { HOOK_TYPES, HOOK_TYPE_GUIDE, PACKAGE_FIELDS, classifyHook } from './engine/scoring.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
@@ -27,8 +28,8 @@ try { world = await import('./world/index.js'); } catch (e) {
 
 const META = {
   platforms: publicPlatforms(), kinds: KINDS, niches: NICHES, archetypes: ARCHETYPES, themes: THEMES, shop: SHOP, whyTags: WHY_TAGS,
-  preflight: PREFLIGHT, rarity: RARITY, skills: SKILLS, cards: ALL_CARDS, hookTypes: HOOK_TYPES, packageFields: PACKAGE_FIELDS,
-  angles: ANGLE_TEMPLATES, caps: world.CAPS, composeText: Object.fromEntries(Object.values(PLATFORMS).map((p) => [p.id, p.compose('__TEXT__')])),
+  preflight: PREFLIGHT, rarity: RARITY, skills: SKILLS, cards: ALL_CARDS, hookTypes: HOOK_TYPES, hookGuide: HOOK_TYPE_GUIDE, packageFields: PACKAGE_FIELDS,
+  angles: ANGLE_TEMPLATES, sprint: SPRINT, production: PRODUCTION, dailyChest: DAILY_CHEST, encoreChest: ENCORE_CHEST, grades: [['S', 91], ['A', 80], ['B', 68], ['C', 55]], caps: world.CAPS, composeText: Object.fromEntries(Object.values(PLATFORMS).map((p) => [p.id, p.compose('__TEXT__')])),
 };
 
 const uerr = (message, status = 400) => Object.assign(new Error(message), { user: true, status });
@@ -144,8 +145,9 @@ async function gutNext(S) {
   if (!q || !q.pairs.length) {
     const res = await world.getGutPairs({ niche: S.profile.niche, lang: langOf(S), count: 14 });
     if (!res.ok || !res.pairs?.length) throw uerr(`Couldn't load real data for Gut Check right now${res.error ? ` (${res.error})` : ''}. Try again in a moment.`, 503);
-    let pairs = res.pairs.filter((p) => !seen.has(p.id));
-    if (pairs.length < 3) { pairs = res.pairs; S.gut.seen = []; }
+    const clean = res.pairs.filter((p) => !grim(p.a.text) && !grim(p.b.text));
+    let pairs = clean.filter((p) => !seen.has(p.id));
+    if (pairs.length < 3) { pairs = clean.length ? clean : res.pairs; S.gut.seen = []; }
     q = { pairs, current: null }; gutQueues.set(S.id, q);
   }
   q.current = q.pairs.shift();
@@ -160,21 +162,45 @@ function gutAnswer(S, body, events) {
   const correct = choice === winner;
   q.current = null;
   S.gut.seen = [...(S.gut.seen || []), c.id].slice(-400);
-  const out = run(S, { type: 'gut.result', correct, source: c.source, pairId: c.id });
+  const out = run(S, { type: 'gut.result', correct, source: c.source, pairId: c.id, stake: body.stake });
   events.push(...out.events);
-  return { correct, winner, a: c.a, b: c.b, metricLabel: c.metricLabel, ratio: Math.round((Math.max(c.a.value, c.b.value) / Math.max(1, Math.min(c.a.value, c.b.value))) * 10) / 10, streak: S.gut.streak, typeA: classifyHook(c.a.text), typeB: classifyHook(c.b.text) };
+  return { correct, winner, save: out.result?.save || null, note: c.note || null, a: c.a, b: c.b, metricLabel: c.metricLabel, ratio: Math.round((Math.max(c.a.value, c.b.value) / Math.max(1, Math.min(c.a.value, c.b.value))) * 10) / 10, streak: S.gut.streak, typeA: classifyHook(c.a.text), typeB: classifyHook(c.b.text) };
 }
 
 // Real feeds are messy: drop emoji-only / shortcode-only junk and stop one author flooding a list.
+// Not a moderation system — just keeps the grimmest corners of live feeds out of a writing game.
+const GRIM = /\b(pedo\w*|pred'?s|predators?|rape[ds]?|rapist|murder\w*|kill(ed|ing|s)?|suicide|shooting|shot dead|massacre|genocide|nazi\w*|porn\w*|nsfw|molest\w*|trafficking|beheaded|terrorist\w*|war criminal|slur)\b|强奸|自杀|杀人|色情/i;
+const grim = (t) => GRIM.test(String(t || ''));
 function curate(items, perAuthor = 3) {
   const seen = new Map(); const out = [];
   for (const i of items) {
+    if (grim(i.title) || grim(i.blurb)) continue;
     const t = String(i.title || '').replace(/:[a-z0-9_]+:/gi, ' ').replace(/https?:\/\/\S+/g, ' ');
     if ((t.match(/[\p{L}\p{N}]/gu) || []).length < 12) continue;
     const who = String(i.author || i.sourceLabel || '').toLowerCase(); const n = seen.get(who) || 0;
     if (who && n >= perAuthor) continue; seen.set(who, n + 1); out.push(i);
   }
   return out;
+}
+
+// Hook Sprint: five real prompts (live hits + trends), each with a hook type to hit.
+async function sprintStart(S, a, events) {
+  const lang = langOf(S);
+  const [h, t] = await Promise.all([world.getHits({ niche: S.profile.niche, lang, limit: 60 }), world.getTrends({ niche: S.profile.niche, lang, limit: 40 })]);
+  const seen = new Set(S.sprint?.seen || []); const titles = new Set();
+  let pool = curate([...(h.ok ? h.items : []), ...(t.ok ? t.items : [])], 2).filter((i) => { const n = [...String(i.title)].length; if (n < 10 || n > 130 || titles.has(i.title)) return false; titles.add(i.title); return true; });
+  const calm = pool.filter((i) => !['bluesky', 'mastodon', 'wikipedia'].includes(i.source)); if (calm.length >= 8) pool = calm;   // open social feeds are too random for prompts
+  const fresh = pool.filter((i) => !seen.has(i.title)); if (fresh.length >= 5) pool = fresh;
+  const hard = a.mode === 'gauntlet'; const want = hard ? SPRINT.gauntlet.rounds : SPRINT.rounds;
+  if (pool.length < want) { const extra = curate([...(h.ok ? h.items : []), ...(t.ok ? t.items : [])], 4).filter((i) => !pool.includes(i) && [...String(i.title)].length >= 10 && [...String(i.title)].length <= 130); pool = [...pool, ...extra]; }
+  if (pool.length < want) throw uerr('Couldn\'t load enough live prompts right now. Try again in a moment.', 503);
+  const shuffle = (xs) => { const o = [...xs]; for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; } return o; };
+  const typePool = (SC.SPRINT_TYPES || Object.keys(HOOK_TYPES)).filter((k) => k !== 'plain' && HOOK_TYPE_GUIDE[k]);
+  const types = [...shuffle(typePool), ...shuffle(typePool)].slice(0, want);
+  const rounds = shuffle(pool).slice(0, want).map((i, k) => ({ title: i.title, source: i.sourceLabel || i.source, url: i.url, metric: i.metricValue != null ? `${Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(i.metricValue)} ${i.metricLabel || ''}`.trim() : '', type: types[k] }));
+  const out = run(S, { type: 'sprint.start', rounds, timed: a.timed !== false, mode: hard ? 'gauntlet' : 'sprint' });
+  events.push(...out.events);
+  return { result: out.result };
 }
 
 // ---------- routes ----------
@@ -189,11 +215,12 @@ const routes = {
     else if (a.type === 'platform.link') extra = await linkAccount(S, a, events);
     else if (a.type === 'rival.add') extra = await linkAccount(S, { ...a, rival: true }, events);
     else if (a.type === 'sync') extra = { report: await syncAll(S, events) };
+    else if (a.type === 'sprint.start') extra = await sprintStart(S, a, events);
     else if (['gut.result', 'rival.update', 'scout.suggest'].includes(a.type)) throw uerr('Not allowed from the client.');
     else { const out = run(S, a); events.push(...out.events); extra = { result: out.result }; }
     return pack(S, events, extra);
   },
-  'GET /api/world/trends': async (q) => { const S = getPlayer(q.pid); const r = await world.getTrends({ niche: S.profile.niche, lang: langOf(S), limit: 40 }); return r.ok ? { ok: true, items: r.items, errors: r.errors || [] } : { ok: false, error: r.error }; },
+  'GET /api/world/trends': async (q) => { const S = getPlayer(q.pid); const r = await world.getTrends({ niche: S.profile.niche, lang: langOf(S), limit: 40 }); return r.ok ? { ok: true, items: r.items.filter((i) => !grim(i.title) && !grim(i.blurb)), errors: r.errors || [] } : { ok: false, error: r.error }; },
   'GET /api/world/hits': async (q) => { const S = getPlayer(q.pid); const r = await world.getHits({ niche: S.profile.niche, lang: langOf(S), limit: 60 }); const done = new Set(S.teardowns.map((t) => t.key)); return r.ok ? { ok: true, items: curate(r.items.filter((i) => !done.has(i.url)), 3).slice(0, 30).map((i) => ({ ...i, labRead: classifyHook(i.title) })), errors: r.errors || [] } : { ok: false, error: r.error }; },
   'GET /api/world/suggest': async (q) => {
     const S = getPlayer(q.pid); const term = String(q.q || '').trim().slice(0, 80); if (term.length < 2) throw uerr('Type a topic first.');
@@ -210,7 +237,20 @@ const routes = {
     return { ok: true, item: { id: r.id, title: r.title || r.text, url: r.url, author: r.author?.name || r.author?.handle, source: r.platform, sourceLabel: PLATFORMS[r.platform]?.name || r.platform, metricLabel: metric[0], metricValue: metric[1], labRead: classifyHook(r.title || r.text || '') } };
   },
   'POST /api/gut/next': async (q, body) => { const S = getPlayer(body.pid); return { ok: true, pair: await gutNext(S) }; },
+  'POST /api/gut/skip': async (q, body) => {
+    const S = getPlayer(body.pid); const gq = gutQueues.get(S.id); const c = gq?.current;
+    if (!c) throw uerr('Nothing to skip — deal a round first.');
+    const out = run(S, { type: 'gut.skip' });
+    S.gut.seen = [...(S.gut.seen || []), c.id].slice(-400); gq.current = null;
+    return pack(S, out.events, { pair: await gutNext(S), free: out.result.free });
+  },
   'POST /api/gut/answer': async (q, body) => { const S = getPlayer(body.pid); const events = []; const reveal = gutAnswer(S, body, events); return pack(S, events, { reveal }); },
+  // Developer aid (off unless CREATORSIM_DEV=1): jump a test save forward to exercise late-game screens.
+  'POST /api/admin/grant': async (q, body) => {
+    if (process.env.CREATORSIM_DEV !== '1') throw uerr('No such endpoint.', 404);
+    const S = getPlayer(body.pid); S.xp += Math.max(0, Number(body.xp) || 0); S.coins += Math.max(0, Number(body.coins) || 0); S.packs += Math.max(0, Number(body.packs) || 0);
+    const out = run(S, { type: 'idea.add', text: `dev grant ${Date.now()}` }); return pack(S, out.events);
+  },
   'GET /api/admin/sessions': async () => {
     const rows = [];
     for (const id of store.list()) {

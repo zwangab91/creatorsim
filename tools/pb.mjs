@@ -30,6 +30,11 @@ const HELP = `pb — play a web page from the shell (persistent headless browser
   pb eval "<js>"               evaluate JS in the page, print JSON (debugging only)
   pb wait <ms>      pb status      pb stop [--all]
 
+Human-speed typing (optional): start the browser with PB_WPM=40 in the environment and
+"pb fill" takes as long as a person would need to type the NEW words (PB_CJK_CPM sets the
+pace for CJK characters, default 50/min). Long entries report progress; continue with
+  pb typing            keep typing (waits up to 90s per call)     pb typing --cancel
+
 Reading \`look\`:
   [12 button] Ship it              an element you can act on; 12 is its ref. A control keeps the same
   [14 input:text "Hook"] = "…"     ref all session, so you can reuse refs you have already seen.
@@ -65,6 +70,7 @@ for (let i = 0; i < raw.length; i++) {
   if (a === '--diff') { flags.diff = true; continue; }
   if (a === '--text') { flags.text = true; continue; }
   if (a === '--all') { flags.all = true; continue; }
+  if (a === '--cancel') { flags.cancel = true; continue; }
   if (a === '--in') { flags.within = raw[++i]; continue; }
   if (a === '--idle-min') { flags.idleMin = raw[++i]; continue; }
   pos.push(a);
@@ -150,7 +156,8 @@ async function readStdin() {
 }
 
 /* ── main ── */
-const hardStop = setTimeout(() => die('pb: timed out after 20s (browser busy or stuck — try `pb status`, `pb reload`, or `pb stop` then `pb start <url>`)', 2), 20_000);
+const PACED = Number(process.env.PB_WPM || 0) > 0 && ['fill', 'type', 'typing'].includes(cmd);
+const hardStop = setTimeout(() => die('pb: timed out (browser busy or stuck — try `pb status`, `pb reload`, or `pb stop` then `pb start <url>`)', 2), PACED ? 119_000 : 20_000);
 
 async function main() {
   if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') { console.log(HELP); return 0; }
@@ -202,7 +209,8 @@ async function main() {
     if (flags.fillText != null && cmd === 'fill') flags.fillText = flags.fillText.replace(/\r\n/g, '\n').replace(/\n$/, '');
   }
 
-  const r = await call(st, { cmd, args: pos, flags });
+  const slow = Number(process.env.PB_WPM || 0) > 0 && ['fill', 'type', 'typing'].includes(cmd);
+  const r = await call(st, { cmd, args: pos, flags }, slow ? 118_000 : undefined);
   (r.ok ? process.stdout : process.stderr).write(String(r.out) + '\n');
   return r.code || 0;
 }

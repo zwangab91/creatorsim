@@ -54,19 +54,24 @@ export const APPS = [
   { id: 'gut', name: 'Gut Check', icon: '⚡', level: 2, blurb: 'Two real posts. Which one won? Train your audience sense on live data.' },
   { id: 'cards', name: 'Cards', icon: '▚', level: 2, blurb: 'Hook formulas, formats and algorithm intel you collect.' },
   { id: 'scout', name: 'Scout', icon: '◎', level: 3, blurb: 'Live trend radar. Turn what the internet is talking about into your next piece.' },
+  { id: 'sprint', name: 'Sprint', icon: '⏱', level: 3, blurb: 'Five real trending prompts, 90 seconds each. Write a hook for every one and chase your best score.' },
   { id: 'teardown', name: 'Teardown', icon: '✂', level: 4, blurb: 'Dissect real hits and steal their structure.' },
   { id: 'shop', name: 'Shop', icon: '¤', level: 5, blurb: 'Spend coins on packs, streak freezes and CreatorOS themes.' },
+  { id: 'series', name: 'Series', icon: '▤', level: 6, blurb: 'Turn one idea into a show. Plan episodes, keep the run alive, earn episode bonuses.' },
   { id: 'inbox', name: 'Inbox', icon: '✉', level: 1 },
   { id: 'profile', name: 'You', icon: '☻', level: 1 },
 ];
 export const FEATURES = [
   { id: 'remix', name: 'Remix', level: 5, blurb: 'Re-cut a finished piece for a second platform in one tap.' },
-  { id: 'rivals', name: 'Rivals', level: 6, blurb: 'Pick real creators to chase. Their real numbers, on your leaderboard.' },
-  { id: 'analytics', name: 'Analytics', level: 6, blurb: 'Your craft grades next to your real results.' },
+  { id: 'rivals', name: 'Rivals', level: 6, blurb: 'Pick real creators to chase. Their real numbers, on your leaderboard (in Channels).' },
+  { id: 'analytics', name: 'Analytics', level: 7, blurb: 'Your own patterns: which hook moves you land, where your drafts lose points, how your gut is trending (in You).' },
   { id: 'bounty3', name: 'Third bounty slot', level: 7, blurb: 'One more contract on the board at all times.' },
-  { id: 'series', name: 'Series', level: 8, blurb: 'Turn a format into a repeatable show and earn series bonuses.' },
+  { id: 'gauntlet', name: 'Sprint Gauntlet', level: 8, blurb: 'Hard mode in Sprint: ten prompts, sixty seconds each, double loot.' },
+  { id: 'stakes', name: 'High Stakes', level: 9, blurb: 'Put coins on your Gut Check call. Right doubles it.' },
+  { id: 'encore2', name: 'Double Encore', level: 10, blurb: 'A second Encore board every day, with a rare chest.' },
 ];
-export const LEVEL_REWARDS = { 2: { packs: 1 }, 3: { coins: 50 }, 4: { packs: 1 }, 5: { coins: 100 }, 6: { packs: 1, rare: 1 }, 7: { coins: 150 }, 8: { packs: 1, rare: 1 }, 9: { coins: 200 }, 10: { packs: 2, rare: 1 } };
+export const LEVEL_REWARDS = { 2: { packs: 1 }, 3: { coins: 50 }, 4: { packs: 1 }, 5: { coins: 100 }, 6: { packs: 1, rare: 1 }, 7: { coins: 150, packs: 1 }, 8: { packs: 1, rare: 1 }, 9: { coins: 200, packs: 1 }, 10: { packs: 2, rare: 1 } };
+export function levelReward(level) { return LEVEL_REWARDS[level] || (level % 5 === 0 ? { coins: 150 + level * 10, packs: 1, rare: 1 } : level % 2 === 0 ? { coins: 100 + level * 10, packs: 1 } : { coins: 120 + level * 10 }); }
 
 export const FAME_TIERS = [[0, 'Unknown'], [100, 'Emerging'], [1000, 'Micro'], [10000, 'Mid-tier'], [100000, 'Macro'], [1000000, 'Mega']];
 export function fameTier(n) { let t = FAME_TIERS[0][1]; for (const [v, name] of FAME_TIERS) if (n >= v) t = name; return t; }
@@ -76,17 +81,17 @@ const step = (id, text, metric, goal, reward, extra = {}) => ({ id, text, metric
 // Story. Chapter 1 is sequential (guided). Later chapters are parallel checklists.
 export const CHAPTERS = [
   {
-    id: 'c1', name: 'Boot Sequence', sequential: true, intro: 'Mo will walk you through your first piece. Ten minutes, start to finish.',
+    id: 'c1', name: 'Boot Sequence', sequential: true, intro: 'Mo walks you through your first piece and every tool on the dock, one step at a time.',
     reward: { xp: 150, coins: 50, packs: 1, rare: 1, title: 'Rookie' },
     steps: [
       step('c1_hook', 'Write your first hook in the Studio', 'hooks', 1, { xp: 40, coins: 10 }, { go: 'studio', abs: true }),
-      step('c1_b', 'Rewrite it until it grades B or better', 'hooks_b', 1, { xp: 40, coins: 10 }, { go: 'studio', abs: true }),
+      step('c1_b', 'Get a hook to grade B or better (rewrite if you need to)', 'hooks_b', 1, { xp: 40, coins: 10 }, { go: 'studio', abs: true }),
       step('c1_draft', 'Draft the piece', 'drafts', 1, { xp: 50, coins: 10 }, { go: 'studio', abs: true }),
       step('c1_package', 'Package it (title, tags, the works)', 'packages', 1, { xp: 40, coins: 10 }, { go: 'studio', abs: true }),
       step('c1_done', 'Ship it for real — or bank it in the Vault', 'pieces_done', 1, { xp: 80, coins: 20, packs: 1 }, { go: 'studio', abs: true }),
       step('c1_pack', 'Open your first card pack', 'packs_opened', 1, { xp: 20, coins: 5 }, { go: 'cards', abs: true, unlock: 'cards' }),
       step('c1_gut', 'Play 5 rounds of Gut Check', 'gut_played', 5, { xp: 50, coins: 15 }, { go: 'gut', abs: true, unlock: 'gut' }),
-      step('c1_scout', 'Scout a real trend and save an angle to your Idea Bank', 'trend_ideas', 1, { xp: 40, coins: 10 }, { go: 'scout', abs: true, unlock: 'scout' }),
+      step('c1_scout', 'Scout the real internet: save a trend angle or a real search to your Idea Bank', 'trend_ideas', 1, { xp: 40, coins: 10 }, { go: 'scout', abs: true, unlock: 'scout' }),
       step('c1_teardown', 'Tear down a real hit', 'teardowns', 1, { xp: 60, coins: 15 }, { go: 'teardown', abs: true, unlock: 'teardown' }),
       step('c1_second', 'Finish a second piece', 'pieces_done', 2, { xp: 80, coins: 20, packs: 1 }, { go: 'studio', abs: true }),
     ],
@@ -95,13 +100,43 @@ export const CHAPTERS = [
     id: 'c2', name: 'Find Your Voice', after: 'c1', intro: 'Craft reps. No account needed — just you and the blank page.',
     reward: { xp: 300, coins: 100, packs: 1, rare: 1, title: 'Voice' },
     steps: [
-      step('c2_s', 'Land an S-rank hook', 'hooks_s', 1, { xp: 80, coins: 20 }, { go: 'studio', abs: true }),
+      step('c2_s', 'Land an S-rank hook (Studio or Sprint)', 'hooks_s', 1, { xp: 80, coins: 20 }, { go: 'studio', abs: true }),
+      step('c2_sprint', 'Finish 3 Hook Sprints', 'sprints', 3, { xp: 90, coins: 25 }, { go: 'sprint', abs: true }),
+      step('c2_notes', 'Clear 3 editor\'s notes on a draft', 'notes_fixed', 3, { xp: 80, coins: 20 }, { go: 'studio', abs: true }),
       step('c2_kinds', 'Finish pieces in 3 different formats', 'kinds_used', 3, { xp: 120, coins: 30, packs: 1 }, { go: 'studio', abs: true }),
       step('c2_teardowns', 'Tear down 3 real hits', 'teardowns', 3, { xp: 100, coins: 25 }, { go: 'teardown', abs: true }),
       step('c2_gut', 'Hit a 5-streak in Gut Check', 'gut_streak_best', 5, { xp: 80, coins: 20 }, { go: 'gut', abs: true }),
       step('c2_ideas', 'Stock your Idea Bank: 10 ideas captured', 'ideas', 10, { xp: 60, coins: 15 }, { go: 'studio', abs: true }),
       step('c2_five', 'Finish 5 pieces', 'pieces_done', 5, { xp: 150, coins: 40, packs: 1 }, { go: 'studio', abs: true }),
       step('c2_remix', 'Remix a finished piece for a second platform', 'remixes', 1, { xp: 80, coins: 20 }, { go: 'studio', abs: true, unlock: 'remix' }),
+    ],
+  },
+  {
+    id: 'c6', name: 'The Workshop', after: 'c2', intro: 'Volume with standards. This is where a voice turns into a body of work.',
+    reward: { xp: 600, coins: 250, packs: 2, rare: 1, title: 'Craftsperson' },
+    steps: [
+      step('c6_hooks', 'Write 25 hooks', 'hooks', 25, { xp: 120, coins: 30 }, { go: 'studio', abs: true }),
+      step('c6_s', 'Land 3 S-rank hooks', 'hooks_s', 3, { xp: 150, coins: 40, packs: 1 }, { go: 'studio', abs: true }),
+      step('c6_formulas', 'Write hooks with 5 different formula cards', 'formulas_used', 5, { xp: 120, coins: 30 }, { go: 'studio', abs: true }),
+      step('c6_words', 'Draft 3,000 words', 'words', 3000, { xp: 150, coins: 40 }, { go: 'studio', abs: true }),
+      step('c6_gut', 'Hit a 10-streak in Gut Check', 'gut_streak_best', 10, { xp: 150, coins: 40, packs: 1 }, { go: 'gut', abs: true }),
+      step('c6_teardowns', 'Tear down 8 real hits', 'teardowns', 8, { xp: 150, coins: 40 }, { go: 'teardown', abs: true }),
+      step('c6_notes', 'Clear 15 editor\'s notes on your drafts', 'notes_fixed', 15, { xp: 150, coins: 40 }, { go: 'studio', abs: true }),
+      step('c6_sprint', 'Score 425+ in a Hook Sprint (rank A)', 'sprint_best', 425, { xp: 150, coins: 40, packs: 1 }, { go: 'sprint', abs: true }),
+      step('c6_ten', 'Stock the Vault: finish 10 pieces', 'pieces_done', 10, { xp: 250, coins: 60, rare: 1 }, { go: 'studio', abs: true }),
+    ],
+  },
+  {
+    id: 'c7', name: 'Range', after: 'c6', intro: 'One idea, many rooms. Learn to say the same true thing in every format the internet has.',
+    reward: { xp: 900, coins: 400, packs: 2, rare: 2, title: 'Polymath' },
+    steps: [
+      step('c7_platforms', 'Make pieces for 4 different platforms', 'platforms_used', 4, { xp: 150, coins: 40 }, { go: 'studio', abs: true }),
+      step('c7_kinds', 'Finish pieces in 5 different formats', 'kinds_used', 5, { xp: 200, coins: 50, packs: 1 }, { go: 'studio', abs: true }),
+      step('c7_remix', 'Remix 5 finished pieces', 'remixes', 5, { xp: 200, coins: 50 }, { go: 'studio', abs: true }),
+      step('c7_drafts', 'Earn an A or better on 10 drafts', 'drafts_a', 10, { xp: 250, coins: 60, packs: 1 }, { go: 'studio', abs: true }),
+      step('c7_flow', 'Hold a 10-step flow chain', 'flow_best', 10, { xp: 150, coins: 40 }, { go: 'studio', abs: true }),
+      step('c7_series', 'Run a series to 5 episodes', 'series_best', 5, { xp: 250, coins: 60, packs: 1 }, { go: 'series', abs: true }),
+      step('c7_25', 'Finish 25 pieces', 'pieces_done', 25, { xp: 400, coins: 100, rare: 1 }, { go: 'studio', abs: true }),
     ],
   },
   {
@@ -143,9 +178,12 @@ export const CHAPTERS = [
 export const DAILY_POOL = [
   { id: 'd_hooks', text: 'Write 3 hooks graded B or better', metric: 'hooks_b', goal: 3, reward: { xp: 50, coins: 30 }, go: 'studio' },
   { id: 'd_piece', text: 'Finish a piece (ship or bank)', metric: 'pieces_done', goal: 1, reward: { xp: 60, coins: 40 }, go: 'studio' },
+  { id: 'd_progress', text: 'Move a long piece forward: write 400 words', metric: 'words', goal: 400, reward: { xp: 60, coins: 40 }, go: 'studio', longform: true },
+  { id: 'd_notes', text: 'Clear 2 editor\'s notes on a draft', metric: 'notes_fixed', goal: 2, reward: { xp: 45, coins: 25 }, go: 'studio' },
   { id: 'd_improve', text: 'Push a hook up a full grade by rewriting it', metric: 'hook_improve', goal: 1, reward: { xp: 40, coins: 25 }, go: 'studio' },
   { id: 'd_words', text: 'Write 300 words across your drafts', metric: 'words', goal: 300, reward: { xp: 60, coins: 30 }, go: 'studio' },
   { id: 'd_ideas', text: 'Capture 3 ideas in the Idea Bank', metric: 'ideas', goal: 3, reward: { xp: 30, coins: 20 }, go: 'studio' },
+  { id: 'd_sprint', text: 'Finish a Hook Sprint', metric: 'sprints', goal: 1, reward: { xp: 50, coins: 30 }, go: 'sprint', needs: 'sprint' },
   { id: 'd_gut', text: 'Call 5 Gut Checks correctly', metric: 'gut_correct', goal: 5, reward: { xp: 50, coins: 30 }, go: 'gut', needs: 'gut' },
   { id: 'd_teardown', text: 'Tear down a real hit', metric: 'teardowns', goal: 1, reward: { xp: 50, coins: 30 }, go: 'teardown', needs: 'teardown' },
   { id: 'd_trend', text: 'Save 2 trend angles from Scout', metric: 'trend_ideas', goal: 2, reward: { xp: 40, coins: 25 }, go: 'scout', needs: 'scout' },
@@ -156,16 +194,32 @@ export const DAILY_POOL = [
 ];
 export const DAILY_CHEST = { xp: 100, coins: 50, packs: 1 };
 
+// Encore: an optional second board that opens after the daily chest. Bigger asks, better chest.
+export const ENCORE_POOL = [
+  { id: 'e_sprint', text: 'Finish 2 Hook Sprints', metric: 'sprints', goal: 2, reward: { xp: 70, coins: 40 }, go: 'sprint', needs: 'sprint' },
+  { id: 'e_sprintb', text: 'Score 360+ in a Hook Sprint (rank B)', metric: 'sprint_b_runs', goal: 1, reward: { xp: 70, coins: 40 }, go: 'sprint', needs: 'sprint' },
+  { id: 'e_gut', text: 'Call 8 Gut Checks correctly', metric: 'gut_correct', goal: 8, reward: { xp: 70, coins: 40 }, go: 'gut', needs: 'gut' },
+  { id: 'e_gutrun', text: 'Reach a 5-streak in Gut Check from scratch', metric: 'gut_run5', goal: 1, reward: { xp: 80, coins: 45 }, go: 'gut', needs: 'gut' },
+  { id: 'e_hooka', text: 'Write 2 hooks graded A or better', metric: 'hooks_a', goal: 2, reward: { xp: 70, coins: 40 }, go: 'studio' },
+  { id: 'e_teardown', text: 'Tear down 2 real hits', metric: 'teardowns', goal: 2, reward: { xp: 80, coins: 45 }, go: 'teardown', needs: 'teardown' },
+  { id: 'e_notes', text: 'Clear 3 editor\'s notes on a draft', metric: 'notes_fixed', goal: 3, reward: { xp: 70, coins: 40 }, go: 'studio' },
+  { id: 'e_ideas', text: 'Bank 4 ideas (Scout, Sprint keeps, or your own)', metric: 'ideas', goal: 4, reward: { xp: 60, coins: 35 }, go: 'scout', needs: 'scout' },
+  { id: 'e_words', text: 'Write 250 more words', metric: 'words', goal: 250, reward: { xp: 70, coins: 40 }, go: 'studio' },
+  { id: 'e_remix', text: 'Remix a finished piece for another platform', metric: 'remixes', goal: 1, reward: { xp: 70, coins: 40 }, go: 'studio', needs: 'remix' },
+  { id: 'e_episode', text: 'Plan 3 episodes for a series', metric: 'series_plans', goal: 3, reward: { xp: 60, coins: 35 }, go: 'series', needs: 'series' },
+];
+export const ENCORE_CHEST = { xp: 120, coins: 80, rare: 1 };
+
 // Bounties: endless short contracts. Completing one draws another.
 export const BOUNTY_POOL = [
   { id: 'b_a', text: 'Score an A-grade hook', metric: 'hooks_a', goal: 1, reward: { xp: 30, coins: 20 }, go: 'studio' },
-  { id: 'b_b2', text: 'Write 2 hooks graded B+', metric: 'hooks_b', goal: 2, reward: { xp: 25, coins: 15 }, go: 'studio' },
-  { id: 'b_short', text: 'Write a B+ hook in 9 words or fewer', metric: 'hooks_short_b', goal: 1, reward: { xp: 30, coins: 20 }, go: 'studio' },
-  { id: 'b_type', text: 'Write a B+ hook that is a Question', metric: 'hooks_type_question', goal: 1, reward: { xp: 25, coins: 15 }, go: 'studio' },
-  { id: 'b_type2', text: 'Write a B+ Contrarian hook', metric: 'hooks_type_contrarian', goal: 1, reward: { xp: 30, coins: 20 }, go: 'studio' },
-  { id: 'b_type3', text: 'Write a B+ Story-open hook', metric: 'hooks_type_story', goal: 1, reward: { xp: 25, coins: 15 }, go: 'studio' },
-  { id: 'b_type4', text: 'Write a B+ Warning hook', metric: 'hooks_type_warning', goal: 1, reward: { xp: 25, coins: 15 }, go: 'studio' },
-  { id: 'b_type5', text: 'Write a B+ Number/List hook', metric: 'hooks_type_number_list', goal: 1, reward: { xp: 25, coins: 15 }, go: 'studio' },
+  { id: 'b_b2', text: 'Write 2 hooks graded B or better', metric: 'hooks_b', goal: 2, reward: { xp: 25, coins: 15 }, go: 'studio' },
+  { id: 'b_short', text: 'Write a B-or-better hook in 9 words or fewer', metric: 'hooks_short_b', goal: 1, reward: { xp: 30, coins: 20 }, go: 'studio' },
+  { id: 'b_type', text: 'Write a B-or-better hook that is a Question', metric: 'hooks_type_question', goal: 1, reward: { xp: 25, coins: 15 }, go: 'studio' },
+  { id: 'b_type2', text: 'Write a B-or-better Contrarian hook', metric: 'hooks_type_contrarian', goal: 1, reward: { xp: 30, coins: 20 }, go: 'studio' },
+  { id: 'b_type3', text: 'Write a B-or-better Story-open hook', metric: 'hooks_type_story', goal: 1, reward: { xp: 25, coins: 15 }, go: 'studio' },
+  { id: 'b_type4', text: 'Write a B-or-better Warning hook', metric: 'hooks_type_warning', goal: 1, reward: { xp: 25, coins: 15 }, go: 'studio' },
+  { id: 'b_type5', text: 'Write a B-or-better Number/List hook', metric: 'hooks_type_number_list', goal: 1, reward: { xp: 25, coins: 15 }, go: 'studio' },
   { id: 'b_draft', text: 'Complete a draft', metric: 'drafts', goal: 1, reward: { xp: 35, coins: 20 }, go: 'studio' },
   { id: 'b_drafta', text: 'Get a draft to grade A', metric: 'drafts_a', goal: 1, reward: { xp: 45, coins: 25 }, go: 'studio' },
   { id: 'b_piece', text: 'Finish a piece', metric: 'pieces_done', goal: 1, reward: { xp: 45, coins: 30 }, go: 'studio' },
@@ -178,6 +232,13 @@ export const BOUNTY_POOL = [
   { id: 'b_kw', text: 'Run a keyword through the demand radar', metric: 'suggests', goal: 1, reward: { xp: 20, coins: 10 }, go: 'scout', needs: 'scout' },
   { id: 'b_formula', text: 'Use a formula card on a hook', metric: 'formula_hooks', goal: 1, reward: { xp: 25, coins: 15 }, go: 'studio', needs: 'cards' },
   { id: 'b_remix', text: 'Remix a finished piece for another platform', metric: 'remixes', goal: 1, reward: { xp: 40, coins: 25 }, go: 'studio', needs: 'remix' },
+  { id: 'b_sprint', text: 'Finish a Hook Sprint', metric: 'sprints', goal: 1, reward: { xp: 40, coins: 25 }, go: 'sprint', needs: 'sprint' },
+  { id: 'b_sprinta', text: 'Finish a Hook Sprint at rank A or better', metric: 'sprint_a_runs', goal: 1, reward: { xp: 60, coins: 40 }, go: 'sprint', needs: 'sprint' },
+  { id: 'b_ontype', text: 'Hit the requested hook type 3 times in Sprints', metric: 'sprint_type_hits', goal: 3, reward: { xp: 35, coins: 20 }, go: 'sprint', needs: 'sprint' },
+  { id: 'b_notes', text: 'Clear an editor\'s note on a draft', metric: 'notes_fixed', goal: 1, reward: { xp: 25, coins: 15 }, go: 'studio' },
+  { id: 'b_plan', text: 'Plan an episode for a series', metric: 'series_plans', goal: 1, reward: { xp: 20, coins: 10 }, go: 'series', needs: 'series' },
+  { id: 'b_episode', text: 'Finish a series episode', metric: 'series_eps', goal: 1, reward: { xp: 50, coins: 30 }, go: 'series', needs: 'series' },
+  { id: 'b_gut5', text: 'Reach a 5-streak in Gut Check from scratch', metric: 'gut_run5', goal: 1, reward: { xp: 45, coins: 25 }, go: 'gut', needs: 'gut' },
   { id: 'b_engage', text: 'Leave a genuine comment on a real post', metric: 'engage', goal: 1, reward: { xp: 25, coins: 15 }, go: 'channels', real: true },
 ];
 
@@ -188,6 +249,9 @@ export const WEEKLY_POOL = [
   { id: 'w_teardowns', text: 'Tear down 5 real hits this week', metric: 'teardowns', goal: 5, reward: { xp: 180, coins: 90 }, go: 'teardown', needs: 'teardown' },
   { id: 'w_words', text: 'Write 2,000 words this week', metric: 'words', goal: 2000, reward: { xp: 200, coins: 100 }, go: 'studio' },
   { id: 'w_ship', text: 'Ship 3 pieces for real this week', metric: 'shipped', goal: 3, reward: { xp: 400, coins: 200, packs: 1, rare: 1 }, go: 'studio', real: true },
+  { id: 'w_sprints', text: 'Finish 5 Hook Sprints this week', metric: 'sprints', goal: 5, reward: { xp: 200, coins: 100, packs: 1 }, go: 'sprint', needs: 'sprint' },
+  { id: 'w_notes', text: 'Clear 10 editor\'s notes this week', metric: 'notes_fixed', goal: 10, reward: { xp: 180, coins: 90 }, go: 'studio' },
+  { id: 'w_episodes', text: 'Finish 3 series episodes this week', metric: 'series_eps', goal: 3, reward: { xp: 220, coins: 110, packs: 1 }, go: 'series', needs: 'series' },
   { id: 'w_days', text: 'Show up on 5 different days this week', metric: 'days_active', goal: 5, reward: { xp: 250, coins: 120, packs: 1 }, go: 'home' },
 ];
 
@@ -222,6 +286,16 @@ export const ACHIEVEMENTS = [
   ...tier('grind', 'Daily Grind', 'quests_daily', [3, 30, 100], 'Complete {n} daily quests'),
   ...tier('formula', 'Formula One', 'formulas_used', [3, 10, 25], 'Use {n} different formula cards'),
   ...tier('polish', 'Polisher', 'hook_improve', [5, 25, 100], 'Rewrite a hook up a grade {n} times'),
+  ...tier('sprinter', 'Sprinter', 'sprints', [1, 10, 50, 200], 'Finish {n} Hook Sprint run(s)'),
+  ...tier('sprintpb', 'Stopwatch', 'sprint_best', [360, 425, 475, 520], 'Score {n}+ in a single Hook Sprint', [20, 50, 120, 300]),
+  ...tier('ontype', 'On Type', 'sprint_type_hits', [5, 25, 100], 'Hit the requested hook type {n} times in Sprints'),
+  { id: 'sprint_clean', name: 'Clean Sheet', metric: 'sprint_perfect_type', goal: 1, blurb: 'Hit the requested hook type on all five rounds of one Sprint', coins: 80, secret: true },
+  ...tier('editor', 'Red Pen', 'notes_fixed', [5, 25, 100, 400], 'Clear {n} editor\'s notes'),
+  ...tier('showrunner', 'Showrunner', 'series_eps', [3, 10, 30], 'Finish {n} series episodes'),
+  ...tier('longrun', 'Long Runner', 'series_best', [3, 5, 10], 'Take one series to {n} episodes'),
+  ...tier('encore', 'Encore!', 'encores', [1, 7, 30], 'Clear the Encore board {n} time(s)'),
+  ...tier('gauntlet', 'Gauntlet Runner', 'gauntlets', [1, 10], 'Finish {n} Sprint Gauntlet run(s)'),
+  { id: 'highroller', name: 'High Roller', metric: 'stakes_won', goal: 5, blurb: 'Win 5 High Stakes Gut Checks', coins: 80, secret: true },
   ...tier('flow', 'In The Zone', 'flow_best', [8, 16], 'Reach a x{n} Flow chain'),
   { id: 'speedrun', name: 'Speedrun', metric: 'speedruns', goal: 1, blurb: 'Take a piece from spark to finished in under 6 minutes', coins: 80, secret: true },
   { id: 'perfection', name: 'Perfectionist', metric: 'rewrites_max', goal: 6, blurb: 'Rewrite the same hook 6 times', coins: 60, secret: true },
@@ -242,13 +316,13 @@ export const THEMES = [
   { id: 'gold', name: 'Gold Play Button', price: 1500, blurb: 'You know what you did.' },
 ];
 export const SHOP = [
-  { id: 'pack', name: 'Card Pack', price: 150, blurb: '3 cards. Hook formulas, formats, algorithm intel.' },
-  { id: 'rarepack', name: 'Rare Pack', price: 400, blurb: '3 cards, at least one Rare or better.' },
+  { id: 'pack', name: 'Card Pack', price: 120, blurb: '3 cards for your platforms. At least one is always new to you until your binder is nearly full.' },
+  { id: 'rarepack', name: 'Rare Pack', price: 320, blurb: '3 cards: one Rare or better guaranteed, and a real shot at Epic and Legendary.' },
   { id: 'freeze', name: 'Streak Freeze', price: 100, blurb: 'Protects your streak for one missed day. Hold up to 2.' },
   { id: 'reroll', name: 'Bounty Reroll', price: 20, blurb: 'Swap out the bounty board.' },
 ];
 
-export const RARITY = { common: { w: 70, dust: 5, label: 'Common' }, rare: { w: 22, dust: 15, label: 'Rare' }, epic: { w: 7, dust: 40, label: 'Epic' }, legendary: { w: 1.2, dust: 150, label: 'Legendary' } };
+export const RARITY = { common: { w: 70, dust: 12, label: 'Common' }, rare: { w: 22, dust: 35, label: 'Rare' }, epic: { w: 7, dust: 90, label: 'Epic' }, legendary: { w: 1.2, dust: 250, label: 'Legendary' } };
 
 export const WHY_TAGS = ['Specific number', 'Curiosity gap', 'Big name / authority', 'Controversy', 'Pure usefulness', 'Timely / newsy', 'Emotion / story', 'Simplicity'];
 
@@ -259,4 +333,14 @@ export const PREFLIGHT = {
   video: ['First 30 seconds scripted word-for-word', 'Title + thumbnail make sense together at phone size', 'I know the one moment people will rewatch', 'Captions / chapters planned'],
   short: ['Hook lands in the first second', 'Captions on, safe zones clear', 'It loops or ends on the payoff'],
   carousel: ['Cover readable at thumbnail size', 'Every slide has one idea', 'Last slide tells them what to do'],
+};
+
+// What still stands between a finished script and a live post. Ticked by the creator, on their honor.
+export const PRODUCTION = {
+  post: ['Proofread out loud', 'Scheduled or posted'],
+  thread: ['Each post fits the limit', 'Image or screenshot for post #1', 'Scheduled or posted'],
+  article: ['Edit pass done (cut 10%)', 'Headline tested on one real person', 'Cover image chosen', 'Scheduled or published'],
+  video: ['Shot list / B-roll list written', 'Recorded', 'Edited', 'Thumbnail made', 'Uploaded'],
+  short: ['Filmed', 'Edited with captions', 'Cover frame picked', 'Uploaded'],
+  carousel: ['Slides designed', 'Cover checked at thumbnail size', 'Uploaded'],
 };

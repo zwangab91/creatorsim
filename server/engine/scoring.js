@@ -55,6 +55,7 @@ function overlap(aSet, text) {
   return n;
 }
 
+const FUNCTION_WORDS = new Set('the a an to of in is are was i you my your we it this that and or for on with at by be not no how why what when who from as if so but do did has have had can will just than then they them their our me he she his her its'.split(' '));
 function looksGibberish(s) {
   if (s.isCJK) return /(.)\1{5,}/.test(s.t);
   if (!s.wordList.length) return true;
@@ -64,7 +65,11 @@ function looksGibberish(s) {
   const longRun = /(.)\1{4,}/.test(s.t);
   const consonantMash = alpha.filter((w) => /[bcdfghjklmnpqrstvwxz]{6,}/i.test(w)).length;
   const uniq = new Set(alpha.map((w) => w.toLowerCase())).size;
-  return noVowel / alpha.length > 0.4 || longRun || consonantMash / alpha.length > 0.3 || (alpha.length >= 6 && uniq / alpha.length < 0.34);
+  // keyboard mash: several "words" that are consonant runs, and not one ordinary function word among them
+  const odd = alpha.filter((w) => w.length > 2 && (!/[aeiouy]/i.test(w) || /[bcdfghjklmnpqrstvwxz]{4,}/i.test(w) || /q(?!u)/i.test(w))).length;
+  const plain = alpha.some((w) => FUNCTION_WORDS.has(w.toLowerCase()));
+  const mash = alpha.length >= 3 && !plain && odd / alpha.length >= 0.4;
+  return mash || noVowel / alpha.length > 0.4 || longRun || consonantMash / alpha.length > 0.3 || (alpha.length >= 6 && uniq / alpha.length < 0.34);
 }
 
 const count = (t, list) => list.reduce((n, p) => n + (p instanceof RegExp ? (t.match(p) || []).length : t.includes(p) ? 1 : 0), 0);
@@ -85,19 +90,46 @@ export const HOOK_TYPES = {
   callout: 'Audience callout', warning: 'Warning',
 };
 
+// One pattern per hook type, in the order the classifier tries them.
+const TYPE_RX = [
+  ['warning', (t) => /^\s*(stop|don'?t|never|warning|avoid|beware)\b/.test(t) || /(千万别|别再|避雷|警告|不要)/.test(t)],
+  ['how_to', (t) => /^\s*(how to|how i|the .{0,30}guide|a guide|step[- ]by[- ]step)/.test(t) || /(教程|怎么|如何|手把手|攻略)/.test(t)],
+  ['contrarian', (t) => /(unpopular opinion|hot take|actually|is overrated|is dead|are wrong|is wrong|myth|stop saying|nobody needs|you don'?t need|其实|没必要|智商税|被高估)/.test(t)],
+  ['number_list', (t) => /^\s*(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b[^.?!]{0,60}\b(ways|tips|things|lessons|mistakes|tools|rules|reasons|ideas|habits|steps|signs|books|apps|facts|secrets)\b/.test(t) || /(\d+个|\d+种|\d+条|\d+件|盘点)/.test(t)],
+  ['callout', (t) => /(if you|for (anyone|people|everyone|those)|to (every|all|the) |attention |dear |hey |calling all|如果你|致所有|打工人|学生党|新手)/.test(t)],
+  ['question', (t) => /\?\s*$|？\s*$|^\s*(why|what if|what|who|when|is|are|do|does|can|should|have you)\b/.test(t)],
+  ['result_first', (t) => /(\$\s?\d|\d+%|\d+x\b|\bfrom \S+ to \S+|→|in \d+ (days?|weeks?|months?|years?)|results?|grew|made|earned|涨粉|赚了|从\d+到)/.test(t)],
+  ['story', (t) => (/\b(i|my|we|me)\b/.test(t) && (/\b(was|were|did|got|quit|lost|spent|went|built|made|found|had|left|took|told|said|saw|ran|wrote|bought|sold|gave|broke|came|knew|thought|kept|met|paid|sent|slept|woke|ate|hit|cut|put|read)\b/.test(t) || /\b[a-z]{3,}ed\b/.test(t))) || /(我|那天|去年|上周|当时)/.test(t)],
+  ['bold_claim', (t) => /\b(best|worst|only|greatest|most|every|always|never|ultimate|everything|nothing|no one|nobody)\b|最|唯一|天花板/.test(t)],
+];
+const CURIOSITY_RX = /(here'?s (what|why|how)|nobody (tells|told|talks)|no one (tells|told|talks)|the (real |actual )?reason|(isn'?t|not) what you think|what happened|turns out|the truth about|secret|until (i|you|it|we)\b|you won'?t believe|\.\.\.|…|真相|原来|没想到|竟然|居然|秘密|结果)/;
+const norm = (text) => ' ' + String(text || '').toLowerCase().trim() + ' ';
+
 export function classifyHook(text) {
-  const t = ' ' + String(text || '').toLowerCase().trim() + ' ';
-  if (/^\s*(stop|don'?t|never|warning|avoid|beware)\b/.test(t) || /(千万别|别再|避雷|警告|不要)/.test(t)) return 'warning';
-  if (/^\s*(how to|how i|the .{0,30}guide|a guide|step[- ]by[- ]step)/.test(t) || /(教程|怎么|如何|手把手|攻略)/.test(t)) return 'how_to';
-  if (/(unpopular opinion|hot take|actually|is overrated|is dead|are wrong|is wrong|myth|stop saying|nobody needs|you don'?t need|其实|没必要|智商税|被高估)/.test(t)) return 'contrarian';
-  if (/^\s*(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b[^.?!]{0,60}\b(ways|tips|things|lessons|mistakes|tools|rules|reasons|ideas|habits|steps|signs|books|apps|facts|secrets)\b/.test(t) || /(\d+个|\d+种|\d+条|\d+件|盘点)/.test(t)) return 'number_list';
-  if (/(if you|for (anyone|people|everyone|those)|to (every|all|the) |attention |dear |hey |calling all|如果你|致所有|打工人|学生党|新手)/.test(t)) return 'callout';
-  if (/\?\s*$|？\s*$|^\s*(why|what if|what|who|when|is|are|do|does|can|should|have you)\b/.test(t)) return 'question';
-  if (/(\$\s?\d|\d+%|\d+x\b|\bfrom \S+ to \S+|→|in \d+ (days?|weeks?|months?|years?)|results?|grew|made|earned|涨粉|赚了|从\d+到)/.test(t)) return 'result_first';
-  if (/\b(i|my|we|me)\b/.test(t) && /\b(was|were|did|got|quit|lost|spent|tried|went|started|built|made|moved|failed|learned|posted|found|had|left|took)\b/.test(t) || /(我|那天|去年|上周|当时)/.test(t)) return 'story';
-  if (/\b(best|worst|only|greatest|most|every|always|never|ultimate|everything|nothing|no one|nobody|最|唯一|天花板)\b/.test(t)) return 'bold_claim';
+  const t = norm(text);
+  for (const [id, test] of TYPE_RX) if (test(t)) return id;
   return 'curiosity';
 }
+// Does this text use the named move at all (regardless of which type it would be filed under)?
+export function hookTypeMatches(text, type) {
+  const t = norm(text);
+  if (type === 'curiosity') return CURIOSITY_RX.test(t) || classifyHook(text) === 'curiosity';
+  const rx = TYPE_RX.find(([id]) => id === type);
+  return rx ? rx[1](t) : false;
+}
+// What the lab looks for, in plain words — shown wherever a hook type is requested.
+export const HOOK_TYPE_GUIDE = {
+  curiosity: { how: 'Open a loop and leave it open: “here\'s what…”, “the real reason…”, “turns out…”, a trailing “…”.', example: 'I tracked every dollar for a year. Here\'s what the spreadsheet didn\'t show.' },
+  bold_claim: { how: 'Plant a flag with an absolute: best, worst, only, every, never, nobody.', example: 'This is the only budgeting rule that survives a bad month.' },
+  story: { how: 'Start inside a moment, first person, past tense: “I quit…”, “We lost…”, “Last week I…”.', example: 'I deleted the app at 2 a.m. and slept for the first time in a week.' },
+  number_list: { how: 'Lead with a number and a noun: “5 mistakes…”, “3 tools…”, “7 lessons…”.', example: '5 mistakes I made in my first year of freelancing.' },
+  how_to: { how: 'Start with “How to…” or “How I…”, or promise a guide / step-by-step.', example: 'How I plan a week of meals in 12 minutes.' },
+  contrarian: { how: 'Push against the consensus: “unpopular opinion”, “hot take”, “X is overrated”, “you don\'t need…”, “actually…”.', example: 'Hot take: your morning routine is overrated.' },
+  question: { how: 'Ask it — end on a question mark, or open with why / what / is / can / should.', example: 'Why does every productivity system collapse in week three?' },
+  result_first: { how: 'Open with the outcome in numbers: $, %, 10x, “from A to B”, “in 30 days”.', example: 'From 0 to 1,000 subscribers in 30 days — with one format.' },
+  callout: { how: 'Name who it\'s for: “If you…”, “For anyone who…”, “Hey, new runners…”.', example: 'If you freeze every time you open a blank doc, this is for you.' },
+  warning: { how: 'Start with a stop sign: Stop / Don\'t / Never / Avoid / Warning.', example: 'Stop proofing your dough overnight.' },
+};
 
 function fitScore(elen, ideal, max) {
   const [lo, hi] = ideal;

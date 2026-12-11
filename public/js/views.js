@@ -30,9 +30,10 @@ export function shell(inner) {
     <div class="brand" data-act="nav" data-to="home">▶ Creator<span>OS</span></div>
     <div class="who"><b>${esc(S.profile.name)}</b><span class="title">${esc(V.level.title)}</span></div>
     <div class="lvl"><span class="lvl-n">Lv ${V.level.level}</span>${meter('XP', V.level.into, V.level.need, 'xp')}</div>
+    <div class="stat" title="Time in this session" aria-label="Session time ${V.session?.minutes ?? 0} minutes">⏱ <b id="sessclock" data-start="${V.session?.start || Date.now()}">${V.session?.minutes ?? 0}m</b></div>
     <div class="stat" title="Creation streak" aria-label="Streak ${S.streak.current} days">🔥 <b>${S.streak.current}</b></div>
     <div class="stat coins" title="Coins" aria-label="${S.coins} coins">¢ <b>${num(S.coins)}</b></div>
-    <div class="stat flow ${f.chain > 1 ? 'on' : ''}" title="Flow: keep creating within 4 minutes to grow the XP multiplier" aria-label="Flow multiplier ${f.mult}">Flow <b>×${f.mult.toFixed(2).replace(/0$/, '')}</b><span class="flowbar" data-pb="skip"><i id="flowbar" data-left="${f.msLeft}" data-window="${f.window}" style="width:${f.window ? (f.msLeft / f.window) * 100 : 0}%"></i></span></div>
+    <div class="stat flow ${f.chain > 1 ? 'on' : ''}" title="Flow: every creative action within 4 minutes of the last adds +5% XP (max ×1.5). The bar is the time you have left." aria-label="Flow multiplier ${f.mult}">Flow <b>×${f.mult.toFixed(2).replace(/0$/, '')}</b><span class="flowbar" data-pb="skip"><i id="flowbar" data-left="${f.msLeft}" data-window="${f.window}" style="width:${f.window ? (f.msLeft / f.window) * 100 : 0}%"></i></span></div>
     ${btn('Log off', 'logoffAsk', '', 'ghost small')}
   </header>
   <nav class="dock" aria-label="Apps">${apps}</nav>
@@ -40,6 +41,16 @@ export function shell(inner) {
   ${rail()}`;
 }
 
+function lootBar(wide) {
+  const L = G.V.loot; if (!L || (!L.chests.length && !L.packs && !L.rarePacks)) return '';
+  return `<section class="loot ${wide ? 'panel' : ''}" aria-label="Loot waiting"><div class="eyebrow">Loot waiting</div><div class="loot-btns">
+    ${L.chests.map((c) => btn(`🎁 Open ${esc(c.name)}`, 'openChest', `data-id="${c.id}"`, 'small primary')).join('')}
+    ${L.packs ? btn(`▚ Open a pack (${L.packs})`, 'openPack', '', 'small') : ''}${L.rarePacks ? btn(`▚ Open a RARE pack (${L.rarePacks})`, 'openPack', 'data-rare="1"', 'small rare') : ''}</div></section>`;
+}
+function encoreBlock(en) {
+  if (!en) return '';
+  return `<section aria-label="Encore board"><div class="eyebrow">Encore${en.n > 1 ? ' ×2' : ''} ${en.chest === 'ready' ? '· chest ready!' : en.chest === 'opened' ? '· cleared ✓' : `· chest: ${esc(rewardText(en.reward))}`}</div>${en.quests.map((q) => quest(q, 'encore')).join('')}</section>`;
+}
 function rail() {
   const { S, V } = G; const o = V.objective;
   const lastMo = [...S.inbox].reverse().find((m) => m.from === 'mo');
@@ -52,8 +63,10 @@ function rail() {
       ${o.sub ? `<div class="next-sub">${esc(o.sub)}</div>` : ''}${o.hint ? `<div class="next-sub">${esc(o.hint)}</div>` : ''}
       ${btn(esc(o.cta || 'Go') + ' →', 'go', `data-to="${o.go}" ${o.pieceId ? `data-piece="${o.pieceId}"` : ''}`, 'primary wide')}
     </section>
+    ${lootBar()}
     ${V.nextUnlock ? `<section class="unlock" aria-label="Next unlock"><div class="eyebrow">Next unlock · Lv ${V.nextUnlock.level}</div><b>${esc(V.nextUnlock.name)}</b> in ${num(V.nextUnlock.xpLeft)} XP<div class="dim">${esc(V.nextUnlock.blurb || '')}</div></section>` : ''}
     <section aria-label="Daily quests"><div class="eyebrow">Today ${V.daily?.chest === 'ready' ? '· chest ready!' : V.daily?.chest === 'opened' ? '· chest opened ✓' : ''}</div>${dailies}</section>
+    ${encoreBlock(V.daily?.encore)}
     <section aria-label="Bounties"><div class="eyebrow">Bounties ${V.bountyHeat > 1 ? `· heat ×${V.bountyHeat}` : ''}</div>${bounties || '<div class="dim">No contracts right now.</div>'}</section>
     ${lastMo ? `<section class="mo-last" aria-label="Mo"><div class="eyebrow">Mo</div><div class="bubble">${esc(lastMo.text)}</div></section>` : ''}
   </aside>`;
@@ -112,11 +125,12 @@ export function home() {
     <p>${esc([o.sub, o.hint].filter(Boolean).join(' · '))}</p>
     ${btn(esc(o.cta || 'Go') + ' →', 'go', `data-to="${o.go}" ${o.pieceId ? `data-piece="${o.pieceId}"` : ''}`, 'primary big')}
   </section>
+  ${lootBar(true)}
   <div class="grid4">
     <section class="tile" aria-label="Level"><div class="eyebrow">Level ${V.level.level}</div><div class="big">${esc(V.level.rank)}</div>${meter('XP to next level', V.level.into, V.level.need, 'xp')}${V.nextUnlock ? `<div class="dim small">Next unlock: <b>${esc(V.nextUnlock.name)}</b> at Lv ${V.nextUnlock.level}</div>` : ''}</section>
     <section class="tile" aria-label="Streak"><div class="eyebrow">Creation streak</div><div class="big">🔥 ${S.streak.current} <small>day${S.streak.current === 1 ? '' : 's'}</small></div><div class="dim small">Best ${S.streak.best} · ${S.streak.lastDay === V.today ? 'today is safe ✓' : 'write one hook today to keep it'}${S.streak.freezes ? ` · ❄ ${S.streak.freezes}` : ''}</div></section>
     <section class="tile" aria-label="Real fame"><div class="eyebrow">Real followers</div>${linked.length ? `<div class="big">${compact(V.fame.total)}</div><div class="dim small">${esc(V.fame.tier)} · +${num(V.fame.gain)} since you joined</div>` : `<div class="big">—</div><div class="dim small">Not linked yet. ${btn('Link a real account', 'nav', 'data-to="channels"', 'link')}</div>`}</section>
-    <section class="tile" aria-label="Session"><div class="eyebrow">This session</div><div class="big">+${num(V.session?.xp || 0)} <small>XP</small></div><div class="dim small">${num(S.counters.words || 0)} words written all-time · ${num(S.counters.pieces_done || 0)} pieces finished</div></section>
+    <section class="tile" aria-label="Session"><div class="eyebrow">This session</div><div class="big">+${num(V.session?.xp || 0)} <small>XP</small></div><div class="dim small">${V.session?.minutes ?? 0} min in · ${num(S.counters.words || 0)} words written all-time · ${num(S.counters.pieces_done || 0)} piece${(S.counters.pieces_done || 0) === 1 ? '' : 's'} finished</div></section>
   </div>
   <div class="grid2">
     <section class="panel" aria-label="Story"><h2>Story</h2>${storyBlock(true)}</section>
@@ -149,9 +163,9 @@ export function studio() {
   const vault = S.pieces.filter((x) => x.status === 'banked');
   const shipped = S.pieces.filter((x) => x.status === 'shipped');
   const row = (x) => `<div class="piece-row" data-card>
-    <div>${platChip(x.platform, x.kind)} <b>${esc(clip(x.topic, 70))}</b>${x.remixOf ? ' ' + chip('remix') : ''}</div>
+    <div>${platChip(x.platform, x.kind)} <b>${esc(clip(x.topic, 70))}</b>${x.remixOf ? ' ' + chip('remix') : ''}${seriesChip(x)}</div>
     <div class="dim small">${x.hook ? `“${esc(clip(x.hook, 90))}”` : 'No hook yet'}${x.craft ? ` · craft ${x.craft.grade}` : ''}${x.status === 'shipped' ? ` · ${x.verified ? 'verified live ✓' : 'on your honor'}${lastStats(x)}` : ''}</div>
-    <div class="piece-actions">${btn(x.status === 'wip' ? `Continue → ${esc(STAGES.find((s) => s[0] === stageOf(x))?.[1] || '')}` : x.status === 'banked' ? 'Open / Ship' : 'Open / log numbers', 'openPiece', `data-id="${x.id}"`, x.status === 'wip' ? 'primary small' : 'small')}${x.status === 'wip' ? btn('Delete', 'delPiece', `data-id="${x.id}"`, 'ghost small') : ''}</div></div>`;
+    <div class="piece-actions">${btn(x.status === 'wip' ? `Continue → ${esc(STAGES.find((s) => s[0] === stageOf(x))?.[1] || '')}` : x.status === 'banked' ? 'Open — polish, produce or ship' : 'Open / log numbers', 'openPiece', `data-id="${x.id}"`, x.status === 'wip' ? 'primary small' : 'small')}${x.status === 'wip' ? btn('Delete', 'delPiece', `data-id="${x.id}"`, 'ghost small') : ''}</div></div>`;
   return `
   <h1>Studio</h1>
   ${newPieceForm(!S.pieces.length || G.ui.studio.newOpen)}
@@ -163,6 +177,7 @@ export function studio() {
   ${vault.length ? `<section class="panel" aria-label="Vault"><h2>Vault — ready to ship (${vault.length})</h2>${vault.map(row).join('')}</section>` : ''}
   ${shipped.length ? `<section class="panel" aria-label="Shipped"><h2>Shipped on the real internet (${shipped.length})</h2>${shipped.map(row).join('')}</section>` : ''}`;
 }
+function seriesChip(x) { const sr = x.seriesId ? (G.S.series || []).find((z) => z.id === x.seriesId) : null; return sr ? ' ' + chip(`▤ ${clip(sr.name, 24)}${x.episode ? ` · Ep ${x.episode}` : ''}`, 'fmt') : ''; }
 function lastStats(x) {
   const s = x.stats[x.stats.length - 1]; if (!s) return '';
   return ' · ' + ['views', 'likes', 'comments', 'shares'].filter((k) => s[k] != null).map((k) => `${compact(s[k])} ${k}`).join(', ');
@@ -177,7 +192,8 @@ function newPieceForm(open) {
   const kind = P.kinds.includes(keep('np:kind')) ? keep('np:kind') : P.kinds[0];
   const formats = Object.keys(S.cards).map(card).filter((c) => c && c.deck === 'format' && c.kinds?.includes(kind));
   const prompt = G.ui.studio.prompt;
-  return `<section class="panel newpiece" aria-label="New piece" data-form="newPiece"><h2>New piece</h2>
+  const fromSeries = G.ui.studio.fromIdea?.seriesId ? (S.series || []).find((z) => z.id === G.ui.studio.fromIdea.seriesId) : null;
+  return `<section class="panel newpiece" aria-label="New piece" data-form="newPiece"><h2>New piece${fromSeries ? ` — next episode of “${esc(fromSeries.name)}”` : ''}</h2>
     <div class="row3">
       <label>Platform<select name="platform" data-keep="np:platform" data-rerender>${order.map((id) => `<option value="${id}" ${pf === id ? 'selected' : ''}>${esc(plat(id).name)}${mains.includes(id) ? '' : ' (not a main)'}</option>`).join('')}</select></label>
       <label>Format<select name="kind" data-keep="np:kind" data-rerender>${P.kinds.map((k) => `<option value="${k}" ${kind === k ? 'selected' : ''}>${esc(m.kinds[k].name)} — ${esc(m.kinds[k].blurb)}</option>`).join('')}</select></label>
@@ -197,19 +213,26 @@ function stepper(p, active) {
     return `<button type="button" class="stage ${active === id ? 'active' : ''} ${done ? 'done' : ''}" ${reach ? `data-act="stage" data-stage="${id}"` : 'disabled'} aria-label="${name}${done ? ' (done)' : ''}"${active === id ? ' aria-current="step"' : ''}><span class="stage-n">${done ? '✓' : i + 1}</span>${name}</button>`;
   }).join('')}</nav>`;
 }
-function resultPanel(r, title) {
+function gradeLine(score) {
+  const g = G.meta.grades || []; const up = [...g].reverse().find(([, n]) => score < n);
+  return `<div class="dim small">${g.map(([k, n]) => `${k} ${n}+`).join(' · ')}${up ? ` — <b>${up[1] - score} point${up[1] - score === 1 ? '' : 's'} to ${up[0]}</b>` : ' — top grade'}</div>`;
+}
+function resultPanel(r, title, extra = '') {
   if (!r) return '';
-  const dims = r.dims ? Object.entries(r.dims).map(([k, v]) => meter(k, v, 100, 'dim-' + (v >= 80 ? 'hi' : v >= 60 ? 'mid' : 'lo'))).join('') : (r.checks || []).map((c) => meter(clip(c.label.split('(')[0].split('—')[0], 28), c.score, 100, 'dim-' + (c.score >= 80 ? 'hi' : c.score >= 60 ? 'mid' : 'lo'))).join('');
+  const why = r.why || {}; const cls = (v) => 'dim-' + (v >= 80 ? 'hi' : v >= 60 ? 'mid' : 'lo');
+  const dims = r.dims ? Object.entries(r.dims).map(([k, v]) => `${meter(k, v, 100, cls(v))}${why[k] ? `<div class="why-line">${esc(why[k])}</div>` : ''}`).join('')
+    : (r.checks || []).map((c) => `${meter(clip(c.label.split('(')[0].split('—')[0], 28), c.score, 100, cls(c.score))}${c.why ? `<div class="why-line">${esc(c.why)}</div>` : ''}`).join('');
   return `<div class="result" aria-label="${esc(title)}" data-card>
-    <div class="result-head">${gradeBadge(r.grade, 'xl')}<div><div class="eyebrow">${esc(title)}</div><div class="score">${r.score}<small>/100</small></div></div></div>
+    <div class="result-head">${gradeBadge(r.grade, 'xl')}<div><div class="eyebrow">${esc(title)}</div><div class="score">${r.score}<small>/100</small></div>${gradeLine(r.score)}</div></div>
     <div class="dims">${dims}</div>
+    ${extra}
     <ul class="tips">${(r.tips || []).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
-    <div class="dim small">Craft checks, not a view prediction. Only the real platform knows how it lands.</div></div>`;
+    <div class="dim small">${esc(r.calibration || 'Craft checks, not a view prediction. Only the real platform knows how it lands.')}</div></div>`;
 }
 
 function pieceEditor(p) {
   const cur = stageOf(p);
-  let active = G.ui.studio.stage && p.status === 'wip' ? G.ui.studio.stage : cur;
+  let active = G.ui.studio.stage && p.status !== 'shipped' ? G.ui.studio.stage : cur;
   const order = STAGES.map((s) => s[0]);
   if (cur !== 'shipped' && order.indexOf(active) > order.indexOf(cur)) active = cur;
   const spec = plat(p.platform).specs[p.kind] || {};
@@ -223,26 +246,30 @@ function pieceEditor(p) {
   return `
   <div class="crumbs">${btn('← Studio', 'nav', 'data-to="studio"', 'link')}</div>
   <h1>${esc(p.topic)}</h1>
-  <div class="piece-meta">${platChip(p.platform, p.kind)}${p.promise ? ` <span class="dim">Promise: ${esc(p.promise)}</span>` : ''}${p.formatId && card(p.formatId) ? ' ' + chip(card(p.formatId).name, 'fmt') : ''}</div>
+  <div class="piece-meta">${platChip(p.platform, p.kind)}${seriesChip(p)}${p.promise ? ` <span class="dim">Promise: ${esc(p.promise)}</span>` : ''}${p.formatId && card(p.formatId) ? ' ' + chip(card(p.formatId).name, 'fmt') : ''}</div>
   ${p.status === 'shipped' ? '' : stepper(p, active === 'shipped' ? 'ship' : active)}
+  ${p.status === 'banked' && active !== 'ship' ? '<div class="note">This piece is in the Vault. Polish it all you like — the craft score updates as you go.</div>' : ''}
   ${body}`;
 }
 
 function hookPanel(p, spec) {
   const { S } = G;
-  const owned = Object.keys(S.cards).map(card).filter((c) => c && c.deck === 'hook');
+  const mains = S.profile.mains;
+  const owned = Object.keys(S.cards).map(card).filter((c) => c && c.deck === 'hook').sort((a, b) => (a.bestFor?.some((x) => mains.includes(x)) ? 0 : 1) - (b.bestFor?.some((x) => mains.includes(x)) ? 0 : 1));
   const fid = keep(`formula:${p.id}`, ''); const f = fid ? card(fid) : null;
   const last = p.hooks[p.hooks.length - 1];
-  const text = keep(`hook:${p.id}`, p.hooks.length ? '' : (p.seedHook || ''));
+  const text = keep(`hook:${p.id}`, last ? last.text : (p.seedHook || ''));
+  const onF = last && last.formula ? (last.onFormula === false ? chip('formula move not detected — the +20% still applied', '') : last.onFormula ? chip('formula move landed', 'ok') : '') : '';
   return `<section class="panel stagepanel" aria-label="Hook Lab" data-form="hook">
     <h2>Hook Lab</h2>
     <p class="help"><b>${esc(spec.hookLabel || 'Hook')}</b> — ${esc(spec.hookHelp || '')} Aim for ${spec.hookIdeal?.[0]}–${spec.hookIdeal?.[1]} characters.</p>
     ${p.seedHook && !p.hooks.length ? `<p class="dim small">Starting point from your idea — rewrite it for this platform.</p>` : ''}
+    ${last?.carried && p.hooks.length === 1 ? `<p class="dim small">Carried over from the original and re-scored for ${esc(plat(p.platform).name)}. Keep it, or write a better one for this room.</p>` : ''}
     <label>Formula card (optional — +20% hook XP)<select name="formulaId" data-keep="formula:${p.id}" data-rerender><option value="">No formula — freestyle</option>${owned.map((c) => `<option value="${c.id}" ${fid === c.id ? 'selected' : ''}>${esc(c.name)} · ${esc(G.meta.hookTypes[c.type] || c.type)}</option>`).join('')}</select></label>
     ${f ? `<div class="formula" data-card><div><span class="eyebrow">Template</span> ${esc(f.template)}</div><div><span class="eyebrow">Example</span> ${esc(f.example)}</div><div class="dim small">${esc(f.why)}</div></div>` : ''}
     <label>Your hook<textarea name="text" rows="3" data-keep="hook:${p.id}" data-count="c" maxlength="320" placeholder="Write the line that stops the scroll…">${esc(text)}</textarea></label>
-    <div class="bar"><span class="count" data-count-for="hook:${p.id}" data-pb="skip"></span>${btn('Score hook', 'scoreHook', `data-id="${p.id}"`, 'primary')}${p.hooks.length ? btn('Lock it in → Draft', 'stage', 'data-stage="draft"', '') : ''}</div>
-    ${last ? resultPanel(last, `Latest hook · ${G.meta.hookTypes[last.type] || last.type}`) : ''}
+    <div class="bar"><span class="count" data-count-for="hook:${p.id}" data-pb="skip"></span>${btn('Score hook', 'scoreHook', `data-id="${p.id}"`, 'primary')}${p.hooks.length ? btn(p.draftDone ? 'Back to draft →' : 'Lock it in → Draft', 'stage', 'data-stage="draft"', '') : ''}</div>
+    ${last ? resultPanel(last, `Latest hook · ${G.meta.hookTypes[last.type] || last.type}`, onF) : ''}
     ${p.hooks.length ? `<div class="variants" aria-label="Your scored hooks"><div class="eyebrow">Your attempts (${p.hooks.length}) — best one is used unless you pick another</div>${p.hooks.map((h, i) => `<div class="variant ${p.hook === h.text ? 'on' : ''}" data-card>${gradeBadge(h.grade)}<span class="variant-text">${esc(h.text)}</span><span class="dim small">${h.score}</span>${p.hook === h.text ? chip('in use', 'ok') : btn('Use this one', 'pickHook', `data-id="${p.id}" data-idx="${i}"`, 'small')}</div>`).reverse().join('')}</div>` : ''}
   </section>`;
 }
@@ -254,29 +281,38 @@ function intelFor(p, n = 2) {
   return `<div class="intel" aria-label="Intel from your cards"><div class="eyebrow">Intel from your cards</div>${pickd.map((c) => `<div class="intel-line"><b>${esc(c.name)}:</b> ${esc(c.action)}</div>`).join('')}</div>`;
 }
 
+function notesBlock(ds) {
+  if (!ds) return ''; const notes = ds.notes || [];
+  if (!notes.length) return ds.complete ? '<div class="notes clean" aria-label="Editor\'s notes"><div class="eyebrow">Editor\'s notes</div><div class="dim small">Nothing flagged. Clean draft.</div></div>' : '';
+  return `<div class="notes" aria-label="Editor's notes"><div class="eyebrow">Editor's notes (${notes.length}) — fix one, score again, +7 XP for each note you clear</div>${notes.map((n) => `<div class="note-row sev-${esc(n.severity || 'mid')}" data-card>${n.quote ? `<div class="note-quote">“${esc(clip(n.quote, 160))}”</div>` : ''}<div class="note-text">${esc(n.note || '')}</div>${n.fix ? `<div class="dim small">Try: ${esc(n.fix)}</div>` : ''}</div>`).join('')}</div>`;
+}
+
 function draftPanel(p, spec) {
   const starters = { post: `${p.hook}\n\n`, thread: `${p.hook}\n\n`, short: `${p.hook}\n`, article: '', video: `[HOOK] ${p.hook}\n\n`, carousel: `${p.hook}\n` };
   const text = keep(`body:${p.id}`, p.body || starters[p.kind] || '');
   const fmt = p.formatId ? card(p.formatId) : null;
-  const unit = { c: 'characters', w: 'words', posts: 'posts', lines: 'lines' }[spec.bodyUnit] || 'words';
+  const zh = /[\u4e00-\u9fff]/.test(p.hook || '');
+  const unit = { c: 'characters', w: zh ? '字 (counted as words)' : 'words', posts: 'posts', lines: 'lines' }[spec.bodyUnit] || 'words';
   return `<section class="panel stagepanel" aria-label="Draft" data-form="draft">
     <h2>Draft</h2>
     <div class="hookline">${gradeBadge(p.hookScore?.grade)} <span>“${esc(p.hook)}”</span> ${btn('change', 'stage', 'data-stage="hook"', 'link')}</div>
-    <p class="help"><b>${esc(spec.bodyLabel || 'Draft')}</b> — aim for ${spec.bodyIdeal?.[0]}–${spec.bodyIdeal?.[1]} ${unit} (minimum ${spec.bodyMin}${spec.bodyMax ? `, max ${spec.bodyMax}` : ''}).${p.kind === 'thread' ? ' Separate posts with a blank line.' : ''}${p.kind === 'carousel' ? ' One slide per line, then a blank line and “Caption: …”.' : ''}${p.kind === 'video' || p.kind === 'short' ? ' Mark beats like [HOOK], [1], [CTA].' : ''}</p>
-    ${fmt ? `<div class="formula" data-card><span class="eyebrow">${esc(fmt.name)} structure</span><ol>${fmt.structure.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>${btn('Insert as skeleton', 'insertSkeleton', `data-id="${p.id}"`, 'small')}</div>` : ''}
+    ${p.remixOf && !p.draftScore ? '<p class="dim small">Remix head start: your original, re-cut for this format. Rewrite it for this room — only new writing counts toward word quests.</p>' : ''}
+    <p class="help"><b>${esc(spec.bodyLabel || 'Draft')}</b> — aim for ${spec.bodyIdeal?.[0]}–${spec.bodyIdeal?.[1]} ${unit} (minimum ${spec.bodyMin}${spec.bodyMax ? `, max ${spec.bodyMax}` : ''}).${p.kind === 'thread' ? ' Separate posts with a blank line.' : ''}${p.kind === 'carousel' ? ' One slide per line. The caption comes next, in Package.' : ''}${p.kind === 'video' || p.kind === 'short' ? ' Mark beats like [HOOK], [1], [CTA].' : ''}</p>
+    ${fmt ? `<div class="formula" data-card><span class="eyebrow">${esc(fmt.name)} structure</span><ol>${fmt.structure.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>${btn('Add skeleton below my text', 'insertSkeleton', `data-id="${p.id}"`, 'small')}</div>` : ''}
     ${intelFor(p)}
     <label>${esc(spec.bodyLabel || 'Draft')}<textarea name="body" rows="${p.kind === 'article' || p.kind === 'video' ? 18 : 10}" data-keep="body:${p.id}" data-count="${spec.bodyUnit || 'w'}" placeholder="Ugly first drafts welcome.">${esc(text)}</textarea></label>
-    <div class="bar"><span class="count" data-count-for="body:${p.id}" data-pb="skip"></span>${btn('Save & score draft', 'scoreDraft', `data-id="${p.id}"`, 'primary')}${p.draftDone ? btn('Continue → Package', 'stage', 'data-stage="package"', '') : ''}</div>
-    ${p.draftScore ? resultPanel(p.draftScore, `Draft · ${p.draftScore.measure?.n} ${p.draftScore.measure?.unit}${p.draftDone ? ' · complete ✓' : ' · not complete yet'}`) : ''}
+    <div class="bar"><span class="count" data-count-for="body:${p.id}" data-pb="skip"></span>${btn('Save & score draft', 'scoreDraft', `data-id="${p.id}"`, 'primary')}${p.draftDone ? btn(p.status === 'banked' ? 'Back to the Vault →' : p.packageDone ? 'Continue →' : 'Continue → Package', 'stage', `data-stage="${p.status === 'banked' ? 'ship' : p.packageDone ? (p.preflight ? 'ship' : 'preflight') : 'package'}"`, '') : ''}</div>
+    ${p.draftScore ? resultPanel(p.draftScore, `Draft · ${p.draftScore.measure?.n} ${p.draftScore.measure?.unit}${p.draftDone ? ' · complete ✓' : ' · not complete yet'}`, notesBlock(p.draftScore)) : ''}
   </section>`;
 }
 
 function packagePanel(p) {
   const fields = G.meta.packageFields[p.kind] || [];
-  const val = (f) => keep(`pkg:${p.id}:${f.id}`, p.pkg?.[f.id] ?? (f.from === 'hook' ? p.hook : (f.options ? '' : '')));
+  const capLine = (String(p.body || '').split('\n').find((x) => /^\s*caption\s*[:：]/i.test(x)) || '').replace(/^\s*caption\s*[:：]\s*/i, '');
+  const val = (f) => keep(`pkg:${p.id}:${f.id}`, p.pkg?.[f.id] ?? (f.from === 'hook' ? p.hook : (f.id === 'caption' ? capLine : '')));
   return `<section class="panel stagepanel" aria-label="Package" data-form="package">
     <h2>Package</h2>
-    <p class="help">The wrapping decides whether the work gets opened. Fields marked * are required.</p>
+    <p class="help">The wrapping decides whether the work gets opened. Fields marked * are required.${p.remixOf && Object.keys(p.pkg || {}).length && !p.packageScore ? ' Carried over from the original — adjust for this platform.' : ''}</p>
     ${fields.map((f) => {
       const k = `pkg:${p.id}:${f.id}`; const v = val(f); const label = `${esc(f.label)}${f.required ? ' *' : ''}`;
       if (f.options) return `<label>${label}<select name="${f.id}" data-keep="${k}"><option value="">Choose…</option>${f.options.map((o) => `<option value="${o}" ${v === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>`;
@@ -284,7 +320,7 @@ function packagePanel(p) {
       return `<label>${label}<input name="${f.id}" data-keep="${k}" value="${esc(v)}"${f.tags ? ' placeholder="#one #two"' : ''}></label>`;
     }).join('')}
     ${intelFor(p, 1)}
-    <div class="bar">${btn('Save & score package', 'scorePackage', `data-id="${p.id}"`, 'primary')}${p.packageDone ? btn('Continue → Pre-flight', 'stage', 'data-stage="preflight"', '') : ''}</div>
+    <div class="bar">${btn('Save & score package', 'scorePackage', `data-id="${p.id}"`, 'primary')}${p.packageDone ? btn(p.preflight ? 'Continue →' : 'Continue → Pre-flight', 'stage', `data-stage="${p.preflight ? 'ship' : 'preflight'}"`, '') : ''}</div>
     ${p.packageScore ? resultPanel(p.packageScore, `Package${p.packageDone ? ' · complete ✓' : ''}`) : ''}
   </section>`;
 }
@@ -294,8 +330,8 @@ function preflightPanel(p) {
   const proj = Math.round((p.hookScore?.score || 0) * 0.4 + (p.draftScore?.score || 0) * 0.4 + (p.packageScore?.score || 0) * 0.2);
   return `<section class="panel stagepanel" aria-label="Pre-flight" data-form="preflight">
     <h2>Pre-flight</h2>
-    <div class="scoreline"><div>${gradeBadge(p.hookScore?.grade)} Hook ${p.hookScore?.score ?? '–'}</div><div>${gradeBadge(p.draftScore?.grade)} Draft ${p.draftScore?.score ?? '–'}</div><div>${gradeBadge(p.packageScore?.grade)} Package ${p.packageScore?.score ?? '–'}</div><div class="proj">Craft score <b>${proj}</b></div></div>
-    <p class="help">Last look before it meets the world. Tick each one honestly.</p>
+    <div class="scoreline"><div>${gradeBadge(p.hookScore?.grade)} Hook ${p.hookScore?.score ?? '–'}</div><div>${gradeBadge(p.draftScore?.grade)} Draft ${p.draftScore?.score ?? '–'}</div><div>${gradeBadge(p.packageScore?.grade)} Package ${p.packageScore?.score ?? '–'}</div><div class="proj">Craft score <b>${p.craft?.score ?? proj}</b></div></div>
+    <p class="help">Last look before it meets the world. Tick only what is true right now — anything you leave open goes on your to-do list for posting day. No points for ticking.</p>
     ${checks.map((c, i) => `<label class="check"><input type="checkbox" name="pf${i}" data-keep="pf:${p.id}:${i}" ${keep(`pf:${p.id}:${i}`, false) ? 'checked' : ''}> ${esc(c)}</label>`).join('')}
     ${intelFor(p, 3)}
     <div class="bar">${btn('Clear for launch →', 'preflight', `data-id="${p.id}" data-n="${checks.length}"`, 'primary')}</div>
@@ -310,31 +346,48 @@ function shipText(p) {
 }
 export { shipText };
 
+function productionBoard(p) {
+  const list = G.V.production?.[p.kind] || []; if (!list.length) return ''; const done = p.prod || [];
+  return `<div class="prod" aria-label="Production board"><div class="eyebrow">Production — from script to live (${done.length}/${list.length})</div>
+    ${list.map((t, i) => `<label class="check"><input type="checkbox" data-act-change="prod" data-id="${p.id}" data-i="${i}" ${done.includes(i) ? 'checked' : ''}> ${esc(t)}</label>`).join('')}
+    <div class="dim small">Tick these as you really do them. A few XP each, and it keeps your streak alive on days when the work is filming or editing, not writing.</div></div>`;
+}
 function shipPanel(p) {
   const P = plat(p.platform); const caps = G.meta.caps[p.platform] || {};
   const text = shipText(p);
   const compose = (G.meta.composeText[p.platform] || '').replace('__TEXT__', encodeURIComponent(p.kind === 'post' ? text : ''));
   const linked = G.S.platforms[p.platform];
+  const needsMaking = ['video', 'short', 'carousel'].includes(p.kind);
   return `<section class="panel stagepanel shipit" aria-label="Ship" data-form="ship">
     <h2>${p.status === 'banked' ? 'In the Vault — ship it when you\'re ready' : 'Ship it'}</h2>
     <div class="scoreline">${gradeBadge(p.craft?.grade, 'xl')}<div><div class="eyebrow">Craft score</div><div class="score">${p.craft?.score ?? '–'}<small>/100</small></div></div></div>
+    ${p.todo?.length ? `<div class="note">Still open from pre-flight: ${p.todo.map(esc).join(' · ')}</div>` : ''}
+    ${needsMaking ? productionBoard(p) : ''}
     <ol class="shipsteps">
-      <li><b>Copy your work.</b> ${btn('Copy text', 'copy', `data-id="${p.id}"`, 'small')}</li>
-      <li><b>Publish it on ${esc(P.name)} — for real.</b> <a class="btn small" href="${esc(compose)}" target="_blank" rel="noopener">Open ${esc(P.name)} ↗</a></li>
+      <li><b>${needsMaking ? 'Copy your script and packaging.' : 'Copy your work.'}</b> ${btn('Copy text', 'copy', `data-id="${p.id}"`, 'small')}</li>
+      <li><b>${needsMaking ? `Make it, then publish it on ${esc(P.name)} — for real.` : `Publish it on ${esc(P.name)} — for real.`}</b> <a class="btn small" href="${esc(compose)}" target="_blank" rel="noopener">Open ${esc(P.name)} ↗</a></li>
       <li><b>Paste the live link here.</b>
         <div class="inline"><input name="url" data-keep="ship:${p.id}" value="${esc(keep(`ship:${p.id}`))}" placeholder="https://…" aria-label="Live post URL">${btn('Verify & ship', 'ship', `data-id="${p.id}"`, 'primary')}</div>
         <div class="dim small">${caps.verifyPost ? `CreatorSim checks the post is really live${caps.postStats ? ' and pulls its real numbers' : ''}.` : `${esc(P.name)} can't be read from outside, so this one is on your honor.`}${linked ? ` Linked as ${esc(linked.handle)}.` : ' Your account gets linked automatically on first ship.'}</div></li>
     </ol>
+    ${needsMaking ? '' : productionBoard(p)}
     <details class="preview"><summary>Preview what you're shipping</summary><pre>${esc(text)}</pre></details>
     ${p.status === 'wip' ? `<div class="or">not posting right now?</div>
-    <div class="bar">${btn('Bank it in the Vault', 'bank', `data-id="${p.id}"`, '')}<span class="dim small">Counts as finished for quests and streaks. Ship loot waits until it's live.</span></div>` : `<div class="bar">${remixBar(p)}</div>`}
+    <div class="bar">${btn('Bank it in the Vault', 'bank', `data-id="${p.id}"`, '')}<span class="dim small">Counts as finished for quests and streaks. Ship loot waits until it's live.</span></div>` : `<div class="bar">${remixBar(p)}${seriesBar(p)}</div>`}
   </section>`;
 }
 
+function seriesBar(p) {
+  if (!unlocked('series') || !p.finishedAt || p.seriesId) return '';
+  return btn('▤ Make this episode 1 of a series', 'seriesFrom', `data-id="${p.id}"`, 'small');
+}
 function remixBar(p) {
   if (!unlocked('remix')) return `<span class="dim small">🔒 Remix (re-cut this for another platform) unlocks at Lv 5.</span>`;
-  const opts = []; for (const P of Object.values(G.meta.platforms)) for (const k of P.kinds) if (!(P.id === p.platform && k === p.kind)) opts.push([`${P.id}:${k}`, `${P.name} · ${G.meta.kinds[k].name}`]);
-  return `<span class="inline" data-form="remix"><select name="target" data-keep="remix:${p.id}" aria-label="Remix target">${opts.map(([v, l]) => `<option value="${v}" ${keep(`remix:${p.id}`) === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>${btn('⟳ Remix for this', 'remix', `data-id="${p.id}"`, 'small')}</span>`;
+  const mains = G.S.profile.mains; const opts = [];
+  const all = Object.values(G.meta.platforms).sort((a, b) => (mains.includes(a.id) ? 0 : 1) - (mains.includes(b.id) ? 0 : 1));
+  for (const P of all) for (const k of P.kinds) if (!(P.id === p.platform && k === p.kind)) opts.push([`${P.id}:${k}`, `${P.name} · ${G.meta.kinds[k].name}${mains.includes(P.id) ? '' : ' (not one of your platforms)'}`]);
+  const cur = keep(`remix:${p.id}`, opts[0]?.[0]);
+  return `<span class="inline" data-form="remix"><select name="target" data-keep="remix:${p.id}" aria-label="Remix target">${opts.map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>${btn('⟳ Remix for this', 'remix', `data-id="${p.id}"`, 'small')}</span>`;
 }
 
 function shippedPanel(p) {
@@ -349,7 +402,7 @@ function shippedPanel(p) {
       ${['views', 'likes', 'comments', 'shares'].map((k) => `<input name="${k}" type="number" min="0" placeholder="${k}" aria-label="${k}" data-keep="st:${p.id}:${k}" value="${esc(keep(`st:${p.id}:${k}`))}">`).join('')}
       ${btn('Log real numbers', 'logStats', `data-id="${p.id}"`, 'primary small')}</div>
     <details class="preview"><summary>What you shipped</summary><pre>${esc(shipText(p))}</pre></details>
-    <div class="bar">${remixBar(p)}</div>
+    <div class="bar">${remixBar(p)}${seriesBar(p)}</div>
   </section>`;
 }
 
@@ -367,7 +420,8 @@ export function quests() {
   <div class="grid2">
     <section class="panel" aria-label="Story"><h2>Story</h2>${storyBlock(false)}</section>
     <div>
-      <section class="panel" aria-label="Daily quests"><h2>Daily quests</h2>${V.daily.quests.map((q) => quest(q)).join('')}<div class="dim small">Finish all three for the daily chest (${esc(rewardText({ xp: 100, coins: 50, packs: 1 }))}). ${V.daily.chest === 'opened' ? 'Opened today ✓ — new dailies tomorrow.' : ''}</div></section>
+      <section class="panel" aria-label="Daily quests"><h2>Daily quests</h2>${V.daily.quests.map((q) => quest(q)).join('')}<div class="dim small">Finish all three for the daily chest (${esc(rewardText(G.meta.dailyChest))}). ${V.daily.chest === 'opened' ? 'Opened today ✓ — new dailies tomorrow.' : 'Opening it unlocks tonight\'s Encore board.'}</div></section>
+      ${V.daily.encore ? `<section class="panel" aria-label="Encore board"><h2>Encore${V.daily.encore.n > 1 ? ' ×2' : ''}</h2>${V.daily.encore.quests.map((q) => quest(q, 'encore')).join('')}<div class="dim small">Three bigger asks. Clear them all for the Encore chest (${esc(rewardText(V.daily.encore.reward))}).${V.daily.encore.chest === 'opened' ? ' Cleared ✓' : ''}</div></section>` : ''}
       <section class="panel" aria-label="Bounty board"><h2>Bounty board</h2>${V.bounties.map((q) => quest(q, 'bounty')).join('')}<div class="dim small">Endless contracts. Each one you finish today heats the board (+10% reward, now ×${V.bountyHeat}); every 5th drops a card pack. Done today: ${S.bountyHeat?.n || 0}.</div></section>
       <section class="panel" aria-label="Weekly quests"><h2>This week</h2>${V.weekly.map((q) => quest(q)).join('')}</section>
     </div>
@@ -417,10 +471,10 @@ export function channels() {
   </section>
   <section class="panel" aria-label="Rivals"><h2>Rivals ${rivalsOpen ? '' : '🔒'}</h2>
     ${rivalsOpen ? `
-    <p class="help">Pick real creators a step or two ahead of you. Their real numbers sit next to yours.</p>
+    <p class="help">Pick real creators a step or two ahead of you. Their real numbers sit next to yours. YouTube, Bluesky and Bilibili are read live; for the rest, type the number you see on their profile.</p>
     ${board.length ? `<table class="board"><thead><tr><th>#</th><th>Creator</th><th>Platform</th><th>Followers</th><th></th></tr></thead><tbody>${board.map((r, i) => `<tr class="${r.you ? 'you' : ''}"><td>${i + 1}</td><td>${esc(r.name)}</td><td>${esc(plat(r.platform).name)}</td><td>${r.followers != null ? num(r.followers) : '—'}</td><td>${r.you ? '' : btn('Drop', 'delRival', `data-id="${r.id}"`, 'ghost small')}</td></tr>`).join('')}</tbody></table>` : ''}
     ${S.rivals.filter((r) => r.recent?.length).map((r) => `<details><summary>${esc(r.name)} — latest real posts</summary>${r.recent.map((c) => `<div class="cat"><a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(clip(c.title || c.url, 80))}</a> <span class="dim small">${Object.entries(c.stats || {}).map(([k, v]) => `${compact(v)} ${k}`).join(' · ')}</span> ${unlocked('teardown') ? btn('Tear down', 'teardownRival', `data-title="${esc(c.title)}" data-url="${esc(c.url)}" data-source="${esc(plat(r.platform).name)}" data-metric="${c.stats?.views ?? c.stats?.likes ?? ''}" data-label="${c.stats?.views != null ? 'views' : 'likes'}"`, 'small') : ''}</div>`).join('')}</details>`).join('')}
-    <div class="inline" data-form="rival"><select name="platform" data-keep="rv:platform" aria-label="Rival platform">${Object.values(m.platforms).map((p) => `<option value="${p.id}" ${keep('rv:platform', 'youtube') === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select><input name="handle" data-keep="rv:handle" value="${esc(keep('rv:handle'))}" placeholder="their handle or profile URL" aria-label="Rival handle">${btn(ui.addingRival ? 'Looking them up…' : 'Add rival', 'addRival', ui.addingRival ? 'disabled' : '', 'small primary')}</div>` : '<div class="dim">Unlocks at level 6 — or when the Go Live chapter asks for it.</div>'}
+    <div class="inline" data-form="rival"><select name="platform" data-keep="rv:platform" aria-label="Rival platform">${Object.values(m.platforms).map((p) => `<option value="${p.id}" ${keep('rv:platform', S.profile.mains[0] || 'youtube') === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select><input name="handle" data-keep="rv:handle" value="${esc(keep('rv:handle'))}" placeholder="their handle or profile URL" aria-label="Rival handle"><input name="followers" type="number" min="0" data-keep="rv:followers" value="${esc(keep('rv:followers', ''))}" placeholder="followers (only if we can't read it)" aria-label="Rival follower count, if the platform can't be read">${btn(ui.addingRival ? 'Looking them up…' : 'Add rival', 'addRival', ui.addingRival ? 'disabled' : '', 'small primary')}</div>` : '<div class="dim">Unlocks at level 6 — or when the Go Live chapter asks for it.</div>'}
   </section>
   <div class="grid2">
     <section class="panel" aria-label="Engage log" data-form="engage"><h2>Engage</h2>
@@ -432,7 +486,7 @@ export function channels() {
     </section>
     <section class="panel" aria-label="Revenue" data-form="revenue"><h2>Revenue</h2>
       <p class="help">Log real money your content earned: ads, sponsors, subscriptions, affiliate, products.</p>
-      <div class="row3"><label>Amount<input name="amount" type="number" min="0" step="0.01" data-keep="rev:amount" value="${esc(keep('rev:amount'))}"></label><label>Currency<input name="currency" data-keep="rev:cur" value="${esc(keep('rev:cur', 'USD'))}" maxlength="6"></label><label>Source<select name="source" data-keep="rev:src">${['ads', 'sponsor', 'subscriptions', 'affiliate', 'product', 'tips', 'other'].map((o) => `<option ${keep('rev:src') === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label></div>
+      <div class="row3"><label>Amount<input name="amount" type="number" min="0" step="0.01" data-keep="rev:amount" value="${esc(keep('rev:amount'))}"></label><label>Currency<input name="currency" data-keep="rev:cur" value="${esc(keep('rev:cur', S.profile.lang === 'zh' ? 'CNY' : 'USD'))}" maxlength="6"></label><label>Source<select name="source" data-keep="rev:src">${['ads', 'sponsor', 'subscriptions', 'affiliate', 'product', 'tips', 'other'].map((o) => `<option ${keep('rev:src') === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label></div>
       <div class="bar">${btn('Log revenue', 'revenue', '', 'primary small')}</div>
       ${S.revenue.slice(0, 5).map((r) => `<div class="cat dim small">${ago(r.ts)} — ${num(r.amount)} ${esc(r.currency)} · ${esc(r.source)}</div>`).join('')}
     </section>
@@ -440,30 +494,119 @@ export function channels() {
 }
 
 // ---------------- gut check ----------------
+const agoDays = (x) => (x?.ageDays != null ? (x.ageDays < 1 ? 'today' : x.ageDays < 60 ? `${Math.round(x.ageDays)}d ago` : x.ageDays < 730 ? `${Math.round(x.ageDays / 30)}mo ago` : `${Math.round(x.ageDays / 365)}y ago`) : (x?.publishedAt ? ago(Date.parse(x.publishedAt)) : ''));
+function labRead(text, type) {
+  const t = String(text || ''); const cjk = (t.match(/[\u4e00-\u9fff]/g) || []).length;
+  const n = cjk > t.length / 3 ? `${[...t].length} 字` : `${t.trim().split(/\s+/).length} words`;
+  const bits = [G.meta.hookTypes[type] || 'Plain statement', n];
+  if (/\d/.test(t)) bits.push('has a number'); if (/[?？]/.test(t)) bits.push('asks a question'); if (/\b(I|my|me|we)\b|我/.test(t)) bits.push('first person');
+  return bits.join(' · ');
+}
 export function gut() {
   const { S } = G; const ui = G.ui.gut; const m = G.meta;
   const played = S.counters.gut_played || 0; const acc = played ? Math.round(((S.counters.gut_correct || 0) / played) * 100) : 0;
+  const stakes = unlocked('stakes'); const free = ui.free ?? Math.max(0, 3 - (S.caps?.gutskip?.day === G.V.today ? S.caps.gutskip.n : 0));
   let body;
   if (ui.error) body = `<div class="note bad">${esc(ui.error)}</div><div class="bar">${btn('Try again', 'gutNext', '', 'primary')}</div>`;
   else if (ui.loading || !ui.pair) body = `<div class="loading">Pulling two real posts off the live internet…</div>`;
   else if (ui.reveal) {
-    const r = ui.reveal; const side = (k) => { const x = r[k]; const win = r.winner === k; const mine = ui.choice === k;
-      return `<div class="gut-card revealed ${win ? 'win' : 'lose'} ${mine ? 'mine' : ''}" data-card aria-label="Option ${k.toUpperCase()}${win ? ' — winner' : ''}"><div class="gut-tag">${k.toUpperCase()}${mine ? ' · your pick' : ''}${win ? ' · WINNER' : ''}</div><div class="gut-text">${esc(x.text)}</div><div class="gut-num">${num(x.value)} <small>${esc(r.metricLabel)}</small></div><div class="dim small">${esc(m.hookTypes[k === 'a' ? r.typeA : r.typeB] || '')}${x.author ? ` · ${esc(x.author)}` : ''} ${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">open ↗</a>` : ''}</div></div>`; };
-    body = `<div class="gut-verdict ${r.correct ? 'ok' : 'bad'}" role="status">${r.correct ? `✓ Correct — streak ${r.streak}` : '✗ Missed it — streak reset'} · the winner did ${r.ratio}× better</div>
+    const r = ui.reveal; const side = (k) => { const x = r[k]; const win = r.winner === k; const mine = ui.choice === k; const when = agoDays(x);
+      return `<div class="gut-card revealed ${win ? 'win' : 'lose'} ${mine ? 'mine' : ''}" data-card aria-label="Option ${k.toUpperCase()}${win ? ' — winner' : ''}"><div class="gut-tag">${k.toUpperCase()}${mine ? ' · your pick' : ''}${win ? ' · WINNER' : ''}</div><div class="gut-text">${esc(x.text)}</div><div class="gut-num">${num(x.value)} <small>${esc(r.metricLabel)}</small></div><div class="dim small">${esc(labRead(x.text, k === 'a' ? r.typeA : r.typeB))}</div><div class="dim small">${x.author ? `${esc(x.author)}` : ''}${when ? ` · posted ${esc(when)}` : ''} ${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">open ↗</a>` : ''}</div></div>`; };
+    const save = r.save && !ui.saved ? r.save : null;
+    body = `<div class="gut-verdict ${r.correct ? 'ok' : 'bad'}" role="status">${r.correct ? `✓ Correct — streak ${S.gut.streak}` : ui.saved ? `✗ Missed it — second wind used, streak ${S.gut.streak} still alive` : '✗ Missed it — streak reset'} · the winner did ${r.ratio}× better${r.ratio < 1.5 ? ' (a close one)' : ''}</div>
       <div class="gut-pair">${side('a')}${side('b')}</div>
+      ${r.note ? `<div class="dim small">${esc(r.note)}</div>` : ''}
+      ${save ? `<div class="note">${btn(`Second wind — keep your ${save.streak}-streak for ${save.cost}¢`, 'gutSave', '', 'small primary')} <span class="dim small">Once per run. You have ¢${num(S.coins)}.</span></div>` : ''}
       <div class="why" aria-label="Why did the winner win?"><div class="eyebrow">Why do you think the winner won? (logs a theory, +2 XP)</div>${m.whyTags.map((t) => `<button type="button" class="chipbtn ${ui.why === t ? 'on' : ''}" data-act="gutWhy" data-tag="${esc(t)}" ${ui.why ? 'disabled' : ''}>${esc(t)}</button>`).join('')}</div>
       <div class="bar">${btn('Next round →', 'gutNext', '', 'primary big')}${unlocked('teardown') ? btn('Tear down the winner', 'teardownGut', '', 'small') : ''}</div>`;
   } else {
     const p = ui.pair; const side = (k) => `<button type="button" class="gut-card pick" data-act="gutPick" data-choice="${k}" aria-label="Pick ${k.toUpperCase()}: ${esc(p[k].text)}"><div class="gut-tag">${k.toUpperCase()}</div><div class="gut-text">${esc(p[k].text)}</div>${p[k].author && !p.context ? `<div class="dim small">${esc(p[k].author)}</div>` : ''}</button>`;
-    body = `<div class="gut-q">Two real posts from <b>${esc(p.sourceLabel)}</b>${p.context ? ` — ${esc(p.context)}` : ''}. Which one got more <b>${esc(p.metricLabel)}</b>?</div><div class="gut-pair">${side('a')}${side('b')}</div><div class="dim small">Real data, pulled live. Your pick is locked the moment you click.</div>`;
+    body = `<div class="gut-q">Two real posts from <b>${esc(p.sourceLabel)}</b>${p.context ? ` — ${esc(p.context)}` : ''}. Which one got more <b>${esc(p.metricLabel)}</b>?</div><div class="gut-pair">${side('a')}${side('b')}</div>
+      <div class="bar" data-form="gutbar">${stakes ? `<label class="inline">Stake <select name="stake" data-keep="gut:stake" aria-label="Coins staked on this call">${[0, 10, 25, 50, 100].map((n) => `<option value="${n}" ${String(keep('gut:stake', '0')) === String(n) ? 'selected' : ''}>${n ? n + '¢' : 'nothing'}</option>`).join('')}</select></label>` : ''}${btn(`Skip — not my world ${free > 0 ? `(${free} free today)` : '(10¢)'}`, 'gutSkip', '', 'ghost small')}<span class="dim small">Real data, pulled live. Your pick is locked the moment you click. A skip never breaks a streak.</span></div>`;
   }
   return `<h1>Gut Check</h1>
-  <div class="grid4"><section class="tile"><div class="eyebrow">Streak</div><div class="big">⚡ ${S.gut.streak}</div></section><section class="tile"><div class="eyebrow">Best streak</div><div class="big">${S.counters.gut_streak_best || 0}</div></section><section class="tile"><div class="eyebrow">Accuracy</div><div class="big">${played ? acc + '%' : '—'}</div><div class="dim small">${num(S.counters.gut_correct || 0)}/${num(played)} calls</div></section><section class="tile"><div class="eyebrow">Streak loot</div><div class="dim small">Every 5 in a row: coins. Every 10: a card pack. XP grows with the streak.</div></section></div>
+  <div class="grid4"><section class="tile"><div class="eyebrow">Streak</div><div class="big">⚡ ${S.gut.streak}</div></section><section class="tile"><div class="eyebrow">Best streak</div><div class="big">${S.counters.gut_streak_best || 0}</div></section><section class="tile"><div class="eyebrow">Accuracy</div><div class="big">${played ? acc + '%' : '—'}</div><div class="dim small">${num(S.counters.gut_correct || 0)}/${num(played)} calls</div></section><section class="tile"><div class="eyebrow">Streak loot</div><div class="dim small">Every 5 in a row: +25¢. Every 10: a card pack + 30¢. XP per call grows with the streak.</div></section></div>
   <section class="panel gut" aria-label="Round">${body}</section>
   ${Object.keys(S.gut.tags || {}).length ? `<section class="panel" aria-label="Your theories"><h2>Your theory log</h2><div class="dim small">What you think makes winners win — ${Object.entries(S.gut.tags).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${esc(t)} ×${n}`).join(' · ')}</div></section>` : ''}`;
 }
 
+// ---------------- sprint ----------------
+export function sprint() {
+  const { S } = G; const m = G.meta; const sp = S.sprint || {}; const run = sp.run; const cfg = m.sprint; const ui = G.ui.sprint;
+  const n = run?.rounds.length || cfg.rounds; const lim = run?.limitMs || cfg.limitMs; const max = n * 120; const hard = run?.mode === 'gauntlet';
+  const ranksFor = (k) => cfg.ranks.map(([g, v]) => `${g} ${Math.round((v * k) / cfg.rounds)}`).join(' · ');
+  const tiles = `<div class="grid4"><section class="tile"><div class="eyebrow">Personal best</div><div class="big">⏱ ${num(sp.best || 0)}</div><div class="dim small">out of ${cfg.rounds * 120}${sp.gbest ? ` · Gauntlet best ${num(sp.gbest)}` : ''}</div></section><section class="tile"><div class="eyebrow">Runs</div><div class="big">${num(sp.runs || 0)}</div></section><section class="tile"><div class="eyebrow">Last run</div><div class="big">${sp.last ? `${sp.last.total} · ${sp.last.rank}` : '—'}</div></section><section class="tile"><div class="eyebrow">Ranks</div><div class="dim small">${ranksFor(run && !run.done ? run.rounds.length : cfg.rounds)}<br>Per hook: craft 0–100, +10 on the requested move, up to +10 for speed.</div></section></div>`;
+  const hist = (sp.history || []).length > 1 ? `<div class="spark" aria-label="Your last runs">${sp.history.map((t) => `<span class="spark-bar" style="height:${Math.max(6, Math.round((t / (cfg.rounds * 120)) * 56))}px" title="${t}"></span>`).join('')}<span class="dim small"> last ${sp.history.length} runs: ${sp.history.join(' → ')}</span></div>` : '';
+  const guide = (type) => { const g = m.hookGuide[type] || {}; return `<div class="formula" data-card aria-label="Requested move"><div><span class="eyebrow">Your move</span> <b>${esc(m.hookTypes[type])}</b> <span class="dim small">(+10 if you land it)</span></div><div>${esc(g.how || '')}</div><div class="dim small">e.g. ${esc(g.example || '')}</div></div>`; };
+  const roundRow = (r, i, keepable) => `<div class="variant" data-card>${gradeBadge(r.grade)}<span class="variant-text"><span class="dim small">${esc(clip(r.title, 60))} → ${esc(m.hookTypes[r.type])}${r.typeHit ? ' ✓' : ''}</span><br>${r.text ? esc(r.text) : '<i class="dim">(blank)</i>'}</span><span class="pts">${r.pts}</span>${keepable && r.text && r.text.length >= 6 ? (r.kept ? chip('in Idea Bank', 'ok') : btn('Keep', 'sprintKeep', `data-i="${i}"`, 'small')) : ''}</div>`;
+  let body;
+  if (ui.loading) body = `<div class="loading">Pulling real prompts off the live internet…</div>`;
+  else if (!run || (run.done && ui.dismissed === run.id)) {
+    body = `${ui.error ? `<div class="note bad">${esc(ui.error)}</div>` : ''}
+      <p class="help">Five rounds. Each one shows you something real people are watching, searching or arguing about <b>right now</b> and asks for one hook — your niche, your voice — using a specific move. Good ones go straight into your Idea Bank. Hooks you write here count for every hook quest.</p>
+      <div class="bar">${btn(`Start a sprint — ${Math.round(cfg.limitMs / 1000)}s per hook`, 'sprintStart', 'data-timed="1"', 'primary big')}${btn('No clock (no speed bonus)', 'sprintStart', 'data-timed="0"', '')}${unlocked('gauntlet') ? btn(`Gauntlet — ${cfg.gauntlet.rounds} prompts, ${cfg.gauntlet.limitMs / 1000}s each, double loot`, 'sprintStart', 'data-mode="gauntlet"', 'rare') : '<span class="dim small">🔒 Gauntlet (hard mode) at Lv 8</span>'}</div>${hist}`;
+  } else if (run.done) {
+    const rank = sp.last?.rank || 'D'; const best = hard ? sp.gbest : sp.best; const pb = run.total >= (best || 0) && (sp.runs || 0) > 1;
+    body = `<div class="result" aria-label="Sprint result" data-card><div class="result-head">${gradeBadge(rank, 'xl')}<div><div class="eyebrow">${hard ? 'Gauntlet' : 'Run'} complete${pb ? ' · personal best' : ''}</div><div class="score">${run.total}<small>/${max}</small></div></div></div>
+      <div class="dim small">Best ${num(best || 0)} · ${ranksFor(n)}</div></div>
+      <div class="variants" aria-label="Your sprint hooks"><div class="eyebrow">Your hooks — keep the ones worth making</div>${run.rounds.map((r, i) => roundRow(r, i, true)).join('')}</div>
+      <div class="bar">${btn('Run it back →', 'sprintStart', hard ? 'data-mode="gauntlet"' : `data-timed="${run.timed ? 1 : 0}"`, 'primary big')}${btn('Done', 'sprintDismiss', '', '')}</div>${hist}`;
+  } else {
+    const r = run.rounds[run.idx]; const k = `sprint:${run.id}:${run.idx}`;
+    const head = `<div class="sprint-head"><span class="eyebrow">${hard ? 'Gauntlet · ' : ''}Round ${run.idx + 1} of ${n}</span><span class="pts">${run.total} pts so far</span></div>`;
+    const prompt = `<div class="gut-card sprint-prompt" data-card aria-label="Real prompt"><div class="gut-tag">${esc(r.source)}${r.metric ? ` · ${esc(r.metric)}` : ''} · LIVE</div><div class="gut-text">${esc(r.title)}</div>${r.url ? `<div class="dim small"><a href="${esc(r.url)}" target="_blank" rel="noopener">open ↗</a></div>` : ''}</div>`;
+    if (r.pts == null) {
+      body = `${head}${prompt}${guide(r.type)}
+        <div data-form="sprint">${run.timed ? `<div class="sprint-clock" aria-label="Time left"><div class="sprint-clock-bar"><i id="sprintbar"></i></div><span id="sprintclock" class="pts">…</span></div><div class="dim small">${Math.round(lim / 1000)} seconds per hook. The clock starts when the round appears.</div>` : ''}
+        <label>Your hook — riff on it for your niche<textarea name="text" rows="3" data-keep="${k}" data-count="c" maxlength="320" placeholder="Don't polish. Land the move.">${esc(keep(k, ''))}</textarea></label>
+        <div class="bar"><span class="count" data-count-for="${k}" data-pb="skip"></span>${btn('Submit hook', 'sprintSubmit', '', 'primary')}${btn('Quit run', 'sprintQuit', '', 'ghost small')}</div></div>`;
+    } else {
+      const last = run.idx >= n - 1;
+      body = `${head}${prompt}<div class="result" aria-label="Round result" data-card><div class="result-head">${gradeBadge(r.grade, 'xl')}<div><div class="eyebrow">+${r.pts} points</div><div class="score">${r.craft}<small> craft</small></div></div></div>
+        <div class="dim">“${esc(r.text || '(blank)')}”</div>
+        <div class="sprint-break">${chip(`craft ${r.craft}`)} ${chip(r.typeHit ? `${m.hookTypes[r.type]} landed +10` : `${m.hookTypes[r.type]} missed${r.got ? ` — read as ${m.hookTypes[r.got] || r.got}` : ''}`, r.typeHit ? 'ok' : '')} ${run.timed ? chip(r.late ? 'over time — craft halved' : `speed +${r.speed}`, r.late ? '' : 'ok') : ''}</div>
+        <ul class="tips">${(r.tips || []).map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>
+        <div class="bar">${last ? '' : btn('Next round →', 'sprintNext', '', 'primary big')}${r.text && r.text.length >= 6 ? (r.kept ? chip('in Idea Bank', 'ok') : btn('Keep in Idea Bank', 'sprintKeep', `data-i="${run.idx}"`, 'small')) : ''}</div>`;
+    }
+  }
+  return `<h1>Hook Sprint</h1>${tiles}<section class="panel sprint" aria-label="Sprint">${body}</section>`;
+}
+
+// ---------------- series ----------------
+export function series() {
+  const { S } = G; const m = G.meta; const ui = G.ui.series || (G.ui.series = {});
+  const list = S.series || []; const mains = S.profile.mains.filter((p) => m.platforms[p]);
+  const from = ui.fromPiece ? S.pieces.find((p) => p.id === ui.fromPiece) : null;
+  const pf = keep('sr:platform', from?.platform || mains[0] || 'youtube'); const P = plat(pf);
+  const order = [...mains, ...Object.keys(m.platforms).filter((p) => !mains.includes(p))];
+  const form = `<section class="panel" aria-label="New series" data-form="series"><h2>${from ? `Start a series from “${esc(clip(from.topic, 50))}”` : 'Start a series'}</h2>
+    <p class="help">A series is one repeatable idea: same premise, new episode each time. Audiences follow shows, not posts.</p>
+    <div class="row3"><label>Series name<input name="name" data-keep="sr:name" value="${esc(keep('sr:name', ''))}" maxlength="60" placeholder="e.g. Worst Jokers Only"></label>
+    ${from ? '<div></div><div></div>' : `<label>Platform<select name="platform" data-keep="sr:platform" data-rerender>${order.map((id) => `<option value="${id}" ${pf === id ? 'selected' : ''}>${esc(plat(id).name)}</option>`).join('')}</select></label>
+    <label>Format<select name="kind" data-keep="sr:kind">${P.kinds.map((k) => `<option value="${k}" ${keep('sr:kind') === k ? 'selected' : ''}>${esc(m.kinds[k].name)}</option>`).join('')}</select></label>`}</div>
+    <label>Premise — the rule every episode follows<input name="premise" data-keep="sr:premise" value="${esc(keep('sr:premise', ''))}" maxlength="200" placeholder="e.g. I try to win a run using only the cards everyone skips"></label>
+    <div class="bar">${btn('Create series', 'seriesNew', '', 'primary')}${from ? btn('Cancel', 'seriesCancel', '', 'ghost small') : ''}</div></section>`;
+  const one = (sr) => {
+    const eps = sr.eps.map((id) => S.pieces.find((p) => p.id === id)).filter(Boolean);
+    const open = S.pieces.filter((p) => p.seriesId === sr.id && !p.finishedAt);
+    const plans = sr.plans.filter((x) => !x.used); const nextN = sr.eps.length + 1;
+    return `<section class="panel series" aria-label="Series: ${esc(sr.name)}" data-card data-form="plan-${sr.id}">
+      <h2>▤ ${esc(sr.name)} <span class="dim small">${platChip(sr.platform, sr.kind)} · ${sr.eps.length} episode${sr.eps.length === 1 ? '' : 's'}</span></h2>
+      ${sr.premise ? `<div class="dim">${esc(sr.premise)}</div>` : ''}
+      <div class="dim small">Episode ${nextN} pays +${20 + 10 * Math.min(nextN, 8)} bonus XP when you finish it${nextN % 3 === 0 ? ' — and drops a card pack' : `; every 3rd episode drops a card pack (next at Ep ${Math.ceil(nextN / 3) * 3})`}.</div>
+      ${open.map((p) => `<div class="piece-row" data-card><div>${chip('in progress', 'src')} <b>${esc(clip(p.topic, 70))}</b></div><div class="piece-actions">${btn('Continue →', 'openPiece', `data-id="${p.id}"`, 'primary small')}</div></div>`).join('')}
+      <div class="eyebrow">Episode board (${plans.length} planned)</div>
+      ${plans.map((x) => `<div class="idea" data-card><span class="idea-text">${esc(x.text)}</span><span class="piece-actions">${btn('Start this episode →', 'seriesStart', `data-id="${sr.id}" data-plan="${x.id}"`, 'small primary')}${btn('✕', 'seriesUnplan', `data-id="${sr.id}" data-plan="${x.id}" aria-label="Remove planned episode"`, 'ghost small')}</span></div>`).join('') || '<div class="dim small">Nothing planned. Three working titles now saves three blank pages later.</div>'}
+      <div class="inline"><input name="text" data-keep="plan:${sr.id}" value="${esc(keep(`plan:${sr.id}`, ''))}" maxlength="160" placeholder="Working title for a future episode…" aria-label="Plan an episode for ${esc(sr.name)}">${btn('Plan episode', 'seriesPlan', `data-id="${sr.id}"`, 'small')}${btn('Start a blank episode', 'seriesStart', `data-id="${sr.id}"`, 'small')}</div>
+      ${eps.length ? `<details ${eps.length <= 4 ? 'open' : ''}><summary>Episodes so far</summary>${eps.map((p, i) => `<div class="cat">Ep ${i + 1} · ${btn(esc(clip(p.topic, 70)), 'openPiece', `data-id="${p.id}"`, 'link')} ${gradeBadge(p.craft?.grade)} <span class="dim small">${p.status === 'shipped' ? 'shipped' : 'in the Vault'}</span></div>`).join('')}</details>` : ''}
+      <div class="bar">${btn('End this series', 'seriesDel', `data-id="${sr.id}"`, 'ghost small')}</div>
+    </section>`;
+  };
+  return `<h1>Series</h1>${from || !list.length || ui.newOpen ? form : `<div class="bar">${btn('+ New series', 'seriesToggle', '', 'primary')}</div>`}${list.map(one).join('')}`;
+}
+
 // ---------------- scout ----------------
+const ZH_ANGLES = ['「{trend}」刷屏了，做{niche}的人该怎么看？', '从{niche}的角度聊聊「{trend}」：三个没人提的点', '「{trend}」火了，但大家可能都理解错了', '如果你也关心{niche}，「{trend}」里只有这一点值得看', '借「{trend}」聊一个{niche}的老问题', '我用{niche}的思路拆了一下「{trend}」', '「{trend}」给{niche}新手的一个提醒', '「{trend}」之后，{niche}会有什么变化？', '关于「{trend}」，我想说点不一样的'];
 export function scout() {
   const { S } = G; const ui = G.ui.scout; const m = G.meta;
   const nicheName = (m.niches.find((n) => n.id === S.profile.niche)?.name || 'your niche').split('&')[0].trim().toLowerCase();
@@ -471,7 +614,8 @@ export function scout() {
   const niche = head && head.split(/\s+/).length <= 3 ? head : nicheName;
   const item = (t) => {
     const open = ui.angleFor === t.id;
-    const angles = open ? m.angles.slice(ui.angleSeed % Math.max(1, m.angles.length - 4), (ui.angleSeed % Math.max(1, m.angles.length - 4)) + 5).map((a) => a.replaceAll('{trend}', `“${clip(t.title, 70)}”`).replaceAll('{niche}', niche)) : [];
+    const zh = S.profile.lang === 'zh'; const tpl = zh ? ZH_ANGLES : m.angles; const at = ui.angleSeed % Math.max(1, tpl.length - 4);
+    const angles = open ? tpl.slice(at, at + 5).map((a) => a.replaceAll('{trend}', zh ? clip(t.title, 28) : `“${clip(t.title, 70)}”`).replaceAll('{niche}', zh ? (S.profile.nicheLabel || '我这个领域') : niche)) : [];
     return `<div class="trend ${open ? 'open' : ''}" data-card>
       <div class="trend-head">${chip(t.sourceLabel, 'src')} <b>${esc(clip(t.title, 120))}</b>${t.metricValue != null ? ` <span class="dim small">${compact(t.metricValue)} ${esc(t.metricLabel || '')}</span>` : ''}</div>
       ${t.blurb ? `<div class="dim small">${esc(clip(t.blurb, 160))}</div>` : ''}
@@ -489,7 +633,7 @@ export function scout() {
     ${ui.suggestions ? `<div class="suggestions" aria-label="Real searches">${ui.suggestions.length ? ui.suggestions.map((s) => `<div class="sugg"><span>${esc(s)}</span>${btn('Save as idea', 'suggSave', `data-text="${esc(s)}"`, 'small')}</div>`).join('') : '<div class="dim">No suggestions came back for that. Try a broader word.</div>'}</div>` : ''}
   </section>
   <section class="panel" aria-label="Trend radar"><h2>Trend radar</h2>
-    <div class="bar">${btn(ui.loading ? 'Scanning…' : '⟳ Rescan', 'scoutLoad', ui.loading ? 'disabled' : '', 'small')}<span class="dim small">${ui.at ? `Scanned ${ago(ui.at)} · live from Google Trends, Wikipedia, Hacker News, Bluesky, Mastodon and more` : ''}</span></div>
+    <div class="bar">${btn(ui.loading ? 'Scanning…' : '⟳ Rescan', 'scoutLoad', ui.loading ? 'disabled' : '', 'small')}<span class="dim small">${ui.at ? `Scanned ${ago(ui.at)} · live from the real web, your niche first` : ''}</span></div>
     ${ui.error ? `<div class="note bad">${esc(ui.error)}</div>` : ''}
     ${ui.loading && !ui.items ? '<div class="loading">Scanning the live internet…</div>' : ''}
     ${(ui.items || []).slice(0, ui.more ? 40 : 14).map(item).join('')}
@@ -515,8 +659,17 @@ export function teardown() {
       <div class="bar">${btn('Submit teardown', 'tdSubmit', '', 'primary')}</div>
     </section>`;
   }
+  const L = ui.last; const rs = L?.remixScore; const fb = L?.feedback;
+  const lastPanel = L ? `<section class="panel td-fb" aria-label="Teardown feedback" data-card><h2>Teardown filed</h2>
+    <div class="dim small">The hit: “${esc(clip(L.title, 110))}”</div>
+    ${fb?.lines?.length ? `<ul class="tips">${fb.lines.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    <div class="hookline">${gradeBadge(rs?.grade)} <span>Your version: “${esc(L.remix)}”</span> <span class="dim small">${rs?.score ?? ''}</span></div>
+    ${rs?.tips?.length ? `<ul class="tips">${rs.tips.slice(0, 2).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${L.card ? `<div class="dim small">Card drop: <b>${esc(L.card.name)}</b> (${esc(L.card.rarity)})</div>` : ''}
+    <div class="bar"><span class="dim small">Saved to your Idea Bank as a ready-made hook.</span>${btn('Next hit', 'tdDismiss', '', 'small primary')}</div></section>` : '';
   return `<h1>Teardown Lab</h1>
   <p class="help">Real hits, pulled live. Pick one, work out why it worked, then steal the structure — never the sentence.</p>
+  ${lastPanel}
   <section class="panel" aria-label="Bring your own" data-form="tdUrl"><h2>Bring your own</h2>
     <div class="inline"><input name="url" data-keep="td:url" value="${esc(keep('td:url'))}" placeholder="Paste a link to a post that stopped your scroll (YouTube, Bluesky, Bilibili, X, TikTok, Substack, Medium)" aria-label="Post URL">${btn(ui.fetching ? 'Fetching…' : 'Fetch', 'tdFetch', ui.fetching ? 'disabled' : '', 'small primary')}</div>
     <div class="inline"><input name="title" data-keep="td:manual" value="${esc(keep('td:manual'))}" placeholder="…or type the hook / title you saw" aria-label="Hook text" maxlength="300">${btn('Tear this down', 'tdManual', '', 'small')}</div>
@@ -575,10 +728,26 @@ export function shop() {
 // ---------------- inbox ----------------
 export function inbox() {
   const { S } = G;
-  return `<h1>Inbox</h1><section class="panel chat" aria-label="Messages">${[...S.inbox].reverse().slice(0, 60).map((m) => `<div class="msg ${m.from}" data-card><div class="msg-from">${m.from === 'algo' ? 'the algorithm' : 'Mo'} <span class="dim">${ago(m.ts)}</span></div><div class="bubble">${esc(m.text)}</div></div>`).join('') || '<div class="dim">Quiet in here.</div>'}</section>`;
+  return `<h1>Inbox</h1><section class="panel chat" aria-label="Messages">${[...S.inbox].reverse().slice(0, 60).map((m) => `<div class="msg ${m.from} ${m.letter ? 'letter' : ''}" data-card><div class="msg-from">${m.from === 'algo' ? 'the algorithm' : 'Mo'}${m.letter ? ' · note' : ''} <span class="dim">${ago(m.ts)}</span></div><div class="bubble">${esc(m.text)}</div></div>`).join('') || '<div class="dim">Quiet in here.</div>'}</section>`;
 }
 
 // ---------------- profile ----------------
+function craftAnalytics() {
+  const { S } = G; const m = G.meta; const L = S.log || {}; const hooks = L.hooks || []; const drafts = L.drafts || [];
+  if (hooks.length < 3) return '<div class="dim small">Write a few more hooks and your patterns show up here.</div>';
+  const by = {}; for (const h of hooks) { const b = (by[h.t || 'plain'] ||= { n: 0, sum: 0 }); b.n++; b.sum += h.s; }
+  const rows = Object.entries(by).map(([t, b]) => ({ t, n: b.n, avg: Math.round(b.sum / b.n) })).sort((a, b) => b.avg - a.avg);
+  const avg = (xs) => (xs.length ? Math.round(xs.reduce((a, x) => a + x.s, 0) / xs.length) : null);
+  const recent = avg(hooks.slice(-10)); const prev = hooks.slice(-20, -10); const before = prev.length >= 5 ? avg(prev) : null;
+  const best = rows.find((r) => r.n >= 2) || null; const least = rows.length > 2 ? [...rows].filter((r) => r !== best).sort((a, b) => a.n - b.n)[0] : null;
+  const dims = {}; for (const d of drafts) for (const [k, v] of Object.entries(d.d || {})) { const b = (dims[k] ||= { n: 0, sum: 0 }); b.n++; b.sum += v; }
+  const drow = Object.entries(dims).map(([k, b]) => ({ k, avg: Math.round(b.sum / b.n) })).sort((a, b) => a.avg - b.avg);
+  const src = Object.entries(S.gut?.bySource || {}).filter(([, v]) => v.n >= 3).map(([k, v]) => `${esc(k)} ${Math.round((v.ok / v.n) * 100)}% (${v.n})`).join(' · ');
+  return `<div class="grid2"><div><div class="eyebrow">Your hook moves (last ${hooks.length})</div><table class="board"><thead><tr><th>Move</th><th>Hooks</th><th>Avg score</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(m.hookTypes[r.t] || 'Plain statement')}</td><td>${r.n}</td><td>${r.avg}</td></tr>`).join('')}</tbody></table>
+    <div class="dim small">Last ${Math.min(10, hooks.length)} hooks average <b>${recent}</b>${before != null ? ` — the 10 before that: ${before} (${recent >= before ? '+' : ''}${recent - before})` : ''}.${best ? ` Best move so far: ${esc(m.hookTypes[best.t] || 'Plain statement')}.` : ''}${least ? ` Least practiced: ${esc(m.hookTypes[least.t] || 'Plain statement')}.` : ''}</div></div>
+    <div><div class="eyebrow">Where your drafts lose points (${drafts.length} scored)</div>${drow.length ? drow.map((r) => meter(r.k, r.avg, 100, 'dim-' + (r.avg >= 80 ? 'hi' : r.avg >= 60 ? 'mid' : 'lo'))).join('') : '<div class="dim small">Score a draft to see this.</div>'}
+    ${src ? `<div class="eyebrow">Gut Check accuracy by source</div><div class="dim small">${src}</div>` : ''}</div></div>`;
+}
 export function profile() {
   const { S, V } = G; const m = G.meta; const c = S.counters;
   const done = S.pieces.filter((p) => p.finishedAt);
@@ -590,7 +759,7 @@ export function profile() {
     <section class="panel" aria-label="Skills"><h2>Skills</h2>${V.skills.map((s) => `<div class="skill"><div class="skill-name"><b>${esc(s.name)}</b> Lv ${s.level} <span class="dim small">${esc(s.blurb)} · +${(s.level - 1) * 2}% XP</span></div>${meter(s.name, s.into, s.need, 'slim')}</div>`).join('')}</section>
     <section class="panel" aria-label="Career stats"><h2>Career</h2>
       <table class="board"><tbody>
-        <tr><td>Hooks written</td><td>${num(c.hooks || 0)} <span class="dim small">(${num(c.hooks_s || 0)} S · ${num(c.hooks_a || 0)} A+)</span></td></tr>
+        <tr><td>Hooks written</td><td>${num(c.hooks || 0)} <span class="dim small">(${num(c.hooks_s || 0)} S · ${num(c.hooks_a || 0)} A or better)</span></td></tr>
         <tr><td>Words drafted</td><td>${num(c.words || 0)}</td></tr>
         <tr><td>Pieces finished</td><td>${num(c.pieces_done || 0)} <span class="dim small">(${num(c.shipped || 0)} shipped for real)</span></td></tr>
         <tr><td>Teardowns</td><td>${num(c.teardowns || 0)}</td></tr>
@@ -602,17 +771,18 @@ export function profile() {
       </tbody></table></section>
   </div>
   <section class="panel" aria-label="Analytics"><h2>Analytics ${analytics ? '' : '🔒'}</h2>
-    ${analytics ? (done.length ? `<p class="help">Your craft grades next to what really happened. Patterns here are yours alone.</p><table class="board"><thead><tr><th>Piece</th><th>Platform</th><th>Hook</th><th>Craft</th><th>Real views</th><th>Real likes</th></tr></thead><tbody>${done.slice(0, 30).map((p) => { const s = p.stats[p.stats.length - 1] || {}; return `<tr><td>${esc(clip(p.topic, 44))}</td><td>${esc(plat(p.platform).short)}</td><td>${gradeBadge(p.hookScore?.grade)}</td><td>${gradeBadge(p.craft?.grade)}</td><td>${s.views != null ? compact(s.views) : p.status === 'shipped' ? 'log it' : 'not shipped'}</td><td>${s.likes != null ? compact(s.likes) : '—'}</td></tr>`; }).join('')}</tbody></table>` : '<div class="dim">Finish a piece to see it here.</div>') : '<div class="dim">Unlocks at level 6: your craft grades side by side with your real results.</div>'}
+    ${analytics ? craftAnalytics() : ''}
+    ${analytics ? (done.length ? `<p class="help">Your craft grades next to what really happened. Patterns here are yours alone.</p><table class="board"><thead><tr><th>Piece</th><th>Platform</th><th>Hook</th><th>Craft</th><th>Real views</th><th>Real likes</th></tr></thead><tbody>${done.slice(0, 30).map((p) => { const s = p.stats[p.stats.length - 1] || {}; return `<tr><td>${esc(clip(p.topic, 44))}</td><td>${esc(plat(p.platform).short)}</td><td>${gradeBadge(p.hookScore?.grade)}</td><td>${gradeBadge(p.craft?.grade)}</td><td>${s.views != null ? compact(s.views) : p.status === 'shipped' ? 'log it' : 'not shipped'}</td><td>${s.likes != null ? compact(s.likes) : '—'}</td></tr>`; }).join('')}</tbody></table>` : '<div class="dim">Finish a piece to see it here.</div>') : '<div class="dim">Unlocks at level 7: your own patterns — which hook moves you land, where your drafts lose points — and your craft grades next to real results.</div>'}
   </section>
   <section class="panel" aria-label="Settings" data-form="profile"><h2>Settings</h2>
     <div class="row3"><label>Creator name<input name="name" value="${esc(S.profile.name)}" maxlength="40"></label>
     <label>Niche<select name="niche">${m.niches.map((n) => `<option value="${n.id}" ${S.profile.niche === n.id ? 'selected' : ''}>${esc(n.name)}</option>`).join('')}</select></label>
     <label>Niche, in your words<input name="nicheLabel" value="${esc(S.profile.nicheLabel || '')}" maxlength="60"></label></div>
-    <div class="row3"><label>Title<select name="title"><option value="">${esc(V.level.rank)} (level rank)</option>${S.titles.map((t) => `<option ${S.title === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+    <div class="row3"><label>Title shown next to your name<select name="title"><option value="">${esc(V.level.rank)} (your level rank)</option>${S.titles.map((t) => `<option ${S.title === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
     <label>Content language<select name="lang"><option value="en" ${S.profile.lang !== 'zh' ? 'selected' : ''}>English</option><option value="zh" ${S.profile.lang === 'zh' ? 'selected' : ''}>中文</option></select></label>
     <label class="check"><input type="checkbox" name="sound" ${S.settings.sound ? 'checked' : ''}> Sound effects</label></div>
     <div class="bar">${btn('Save settings', 'saveProfile', '', 'primary small')}${btn('Export my save', 'exportSave', '', 'small')}${btn('Start over (new game)', 'newGame', '', 'ghost small')}</div>
   </section>`;
 }
 
-export const VIEWS = { home, studio, quests, channels, gut, cards, scout, teardown, shop, inbox, profile };
+export const VIEWS = { home, studio, quests, channels, gut, sprint, series, cards, scout, teardown, shop, inbox, profile };

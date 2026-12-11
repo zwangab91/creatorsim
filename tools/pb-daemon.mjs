@@ -28,6 +28,41 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 class PbError extends Error {}
 
+/* ───────────────────────── human-speed typing (optional) ─────────────────────────
+   Set PB_WPM (e.g. 40) and text entry takes as long as it would take a person:
+   only the words that are new compared with what the field already held are charged.
+   PB_CJK_CPM sets the pace for Chinese/Japanese/Korean characters (default 50 a minute).
+   A long entry is typed in slices so no single command blocks for more than ~90 s. */
+const WPM = Number(process.env.PB_WPM || 0);
+const CJK_CPM = Number(process.env.PB_CJK_CPM || 50);
+const SLICE_MS = 90_000;
+const TYPING_FILE = path.join(DIR, `${NAME}.typing.json`);
+const typed = { fills: 0, chars: 0, ms: 0 };
+let pending = null; // { loc, item, text, flags, totalMs, startedAt, chars }
+const CJK_RX = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/;
+const tokens = (t) => String(t || '').match(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]|[^\s\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]+|\s+/g) || [];
+// Characters a person would actually have to type to turn oldText into newText (token-level LCS).
+function typingCost(oldText, newText) {
+  const a = tokens(oldText); const b = tokens(newText);
+  let fresh;
+  if (a.length * b.length > 6_000_000) {
+    let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
+    let j = 0; while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+    fresh = b.slice(i, b.length - j);
+  } else {
+    const n = a.length; const m = b.length; const w = m + 1; const dp = new Uint16Array((n + 1) * w);
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i * w + j] = a[i] === b[j] ? dp[(i + 1) * w + j + 1] + 1 : Math.max(dp[(i + 1) * w + j], dp[i * w + j + 1]);
+    fresh = []; let i = 0; let j = 0;
+    while (j < m) { if (i < n && a[i] === b[j]) { i++; j++; } else if (i < n && dp[(i + 1) * w + j] >= dp[i * w + j + 1]) i++; else fresh.push(b[j++]); }
+  }
+  let latin = 0; let cjk = 0;
+  for (const t of fresh) { if (CJK_RX.test(t)) cjk += [...t].length; else if (/\S/.test(t)) latin += [...t].length + 1; }
+  const ms = Math.round((latin * 60_000) / (WPM * 5) + (cjk * 60_000) / CJK_CPM);
+  return { chars: latin + cjk, ms };
+}
+const fmtLeft = (ms) => (ms >= 60_000 ? `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s` : `${Math.ceil(ms / 1000)}s`);
+function saveTyped() { try { fs.writeFileSync(TYPING_FILE, JSON.stringify({ name: NAME, wpm: WPM, cjkCpm: CJK_CPM, ...typed, minutes: Math.round(typed.ms / 6000) / 10 })); } catch { /* best effort */ } }
+
 /* ───────────────────────── in-page scripts (self-contained) ───────────────────────── */
 
 // Injected before any page script on every navigation: records transient UI
@@ -861,7 +896,30 @@ function pbScroll(how) {
 
 /* ───────────────────────────────── commands ───────────────────────────────── */
 
+// Wait out (a slice of) the typing time, then put the text in the field.
+async function keepTyping() {
+  const p = pending; const left = () => p.totalMs - (Date.now() - p.startedAt);
+  const until = Date.now() + SLICE_MS;
+  while (left() > 0 && Date.now() < until) {
+    await sleep(Math.min(5000, left(), until - Date.now()));
+    // a person typing touches the keyboard: keep the page's idle timers honest
+    await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Unidentified', bubbles: true }))).catch(() => {});
+  }
+  if (left() > 0) {
+    const pct = Math.round(((Date.now() - p.startedAt) / p.totalMs) * 100);
+    return `TYPING… ${pct}% of ${p.chars} new characters into ${p.label} (about ${fmtLeft(left())} left at ${WPM} wpm).\nNothing else can happen while you type. Keep going with:  pb typing      (or give up on this text:  pb typing --cancel)`;
+  }
+  pending = null; typed.fills++; typed.chars += p.chars; typed.ms += p.totalMs; saveTyped();
+  const out = await run('fill', [p.ref], p.flags);
+  return String(out).replace(/^OK filled/, `OK typed for ${fmtLeft(p.totalMs)} and filled`);
+}
+
+
 async function run(cmd, args, flags) {
+  if (pending && !flags._paid && cmd !== 'typing' && cmd !== 'status') {
+    const left = pending.totalMs - (Date.now() - pending.startedAt);
+    throw new PbError(`You are mid-sentence: still typing into ${pending.label} (about ${fmtLeft(Math.max(0, left))} left). Run \`pb typing\` to keep typing, or \`pb typing --cancel\` to abandon that text.`);
+  }
   const lk = (head, extra = {}) => (flags.quiet ? head : look({ full: flags.full, diff: flags.diff, within: flags.within || '', head, mutating: true, ...extra }));
   switch (cmd) {
     case 'look':
@@ -908,6 +966,14 @@ async function run(cmd, args, flags) {
       if (info.ro) throw new PbError(`${desc(item)} is read-only.`);
       if (info.tag === 'SELECT') return run('select', [String(item.ref), text], flags);
       if (info.type === 'checkbox' || info.type === 'radio') throw new PbError(`${desc(item)} is a ${info.type} — use \`pb check ${item.ref}\` / \`pb click ${item.ref}\`.`);
+      if (WPM > 0 && !flags._paid) {
+        const old = await loc.evaluate((el) => ('value' in el ? String(el.value) : '')).catch(() => '');
+        const cost = typingCost(old, text);
+        if (cost.ms >= 1500) {
+          pending = { ref: args[0], text, flags: { ...flags, fillText: text, _paid: true }, totalMs: cost.ms, startedAt: Date.now(), chars: cost.chars, label: desc(item) };
+          return keepTyping();
+        }
+      }
       try { await loc.fill(text, { timeout: 3000 }); }
       catch (e) {
         // range/colour/odd inputs: set through the native setter and fire the events ourselves
@@ -929,8 +995,14 @@ async function run(cmd, args, flags) {
       await settle();
       return lk(`OK filled ${desc(item)} (${[...text].length} chars)`);
     }
+    case 'typing': {
+      if (!pending) return 'Nothing is being typed right now.';
+      if (flags.cancel) { const p = pending; pending = null; return `Stopped typing into ${p.label}. The field keeps what it had before.`; }
+      return keepTyping();
+    }
     case 'type': {
       const text = flags.fillText != null ? flags.fillText : args.join(' ');
+      if (WPM > 0) { const cost = typingCost('', text); if (cost.ms >= 1500) { await sleep(Math.min(cost.ms, 60_000)); typed.fills++; typed.chars += cost.chars; typed.ms += Math.min(cost.ms, 60_000); saveTyped(); } }
       await page.keyboard.type(text, { delay: 0 });
       await settle();
       return lk(`OK typed ${[...text].length} chars into the focused element`);
@@ -971,12 +1043,13 @@ async function run(cmd, args, flags) {
         if (c) return !!c.checked;
         const a = el.getAttribute('aria-checked') ?? el.getAttribute('aria-pressed');
         return a == null ? null : a === 'true';
-      });
+      }, undefined, { timeout: 1500 });
       const before = await read();
       if (before === null) throw new PbError(`${desc(item)} is not a checkbox/radio/switch — use \`pb click\`.`);
       if (before !== wantOn) {
         try { await loc.click({ timeout: 3000 }); } catch (e) { throw new PbError(await explainClickFailure(loc, item, e)); }
         await settle();
+        await snapshot(false).catch(() => {}); // the app may have re-rendered the control: re-tag so the same ref points at the new one
       }
       const after = await read().catch(() => null);
       return lk(`OK ${desc(item)} is now ${after === null ? '(gone after re-render)' : after ? 'checked' : 'unchecked'}`);
@@ -1026,7 +1099,7 @@ async function run(cmd, args, flags) {
     }
     case 'status': {
       const title = await page.title().catch(() => '');
-      return `pb "${NAME}" running · pid ${process.pid} · up ${Math.round((Date.now() - STARTED) / 1000)}s · ${page.url()} · "${title}"`;
+      return `pb "${NAME}" running · pid ${process.pid} · up ${Math.round((Date.now() - STARTED) / 1000)}s · ${page.url()} · "${title}"` + (WPM > 0 ? ` · typing pace ${WPM} wpm (${typed.fills} entries, ${Math.round(typed.ms / 1000)}s typed)` : '') + (pending ? ' · TYPING in progress' : '');
     }
     default:
       throw new PbError(`unknown command "${cmd}" — run \`pb help\``);
@@ -1065,7 +1138,7 @@ const server = http.createServer((req, res) => {
       try {
         const out = await Promise.race([
           run(cmd, args.map(String), flags),
-          new Promise((_, rej) => { timer = setTimeout(() => rej(new PbError(`"${cmd}" took longer than 18s — the page may be stuck. Try \`pb look\` or \`pb reload\`.`)), 18_000); }),
+          new Promise((_, rej) => { timer = setTimeout(() => rej(new PbError(`"${cmd}" took longer than 18s — the page may be stuck. Try \`pb look\` or \`pb reload\`.`)), WPM > 0 && ['fill', 'type', 'typing'].includes(cmd) ? SLICE_MS + 25_000 : 18_000); }),
         ]);
         send({ ok: true, out, code: 0 });
       } catch (e) {

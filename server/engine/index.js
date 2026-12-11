@@ -3,11 +3,13 @@
 // invents an audience.
 import {
   APPS, FEATURES, CHAPTERS, DAILY_POOL, DAILY_CHEST, BOUNTY_POOL, WEEKLY_POOL, ACHIEVEMENTS, THEMES, SHOP, RARITY,
-  LEVEL_REWARDS, SKILLS, skillLevel, SKILL_XP, levelFromXp, xpToNext, titleFor, fameTier, PREFLIGHT, ARCHETYPES, NICHES,
+  SKILLS, skillLevel, SKILL_XP, levelFromXp, xpToNext, titleFor, fameTier, PREFLIGHT, ARCHETYPES, NICHES,
+  ENCORE_POOL, ENCORE_CHEST, levelReward, PRODUCTION,
 } from '../content/game.js';
 import { PLATFORMS, specFor, KINDS } from '../content/platforms.js';
 import { ALL_CARDS, CARD_BY_ID, HOOK_CARDS, FORMAT_CARDS, INTEL_CARDS, PROMPT_CARDS, MO_LINES, ALGO_LINES } from '../content/index.js';
-import { scoreHook, scoreDraft, scorePackage, craftScore, gradeRank, textStats, HOOK_TYPES } from './scoring.js';
+import * as SC from './scoring.js';
+import { scoreHook, scoreDraft, scorePackage, craftScore, gradeRank, grade as gradeOf, textStats, HOOK_TYPES, hookTypeMatches, PACKAGE_FIELDS } from './scoring.js';
 
 export const SESSION_RESUME_MS = 5 * 60000;
 export const FLOW_WINDOW_MS = 4 * 60 * 1000;
@@ -44,6 +46,7 @@ function localHour(now, tzMin = 0) { return new Date(now - tzMin * 60000).getUTC
 function hash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 function seeded(seed) { let a = seed >>> 0; return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const pick = (arr, rng) => arr[Math.floor(rng() * arr.length)];
+function pickWeighted(arr, w, rng) { const ws = arr.map(w); const total = ws.reduce((a, b) => a + b, 0); if (!(total > 0)) return pick(arr, rng); let r = rng() * total; for (let i = 0; i < arr.length; i++) { r -= ws[i]; if (r <= 0) return arr[i]; } return arr[arr.length - 1]; }
 const fill = (s, vars = {}) => String(s).replace(/\{(\w+)\}/g, (m, k) => (vars[k] !== undefined ? vars[k] : m));
 const clip = (s, n) => { const a = [...String(s || '')]; return a.length > n ? a.slice(0, n - 1).join('') + '…' : a.join(''); };
 const err = (message) => { const e = new Error(message); e.user = true; return e; };
@@ -63,6 +66,8 @@ export function newPlayer({ id, now }) {
     story: {}, daily: null, weekly: null, bounties: [], bountyHeat: { day: null, n: 0 }, chests: [],
     achievements: {}, unlocked: {},
     inbox: [], feed: [], gut: { streak: 0, tags: {} },
+    sprint: { best: 0, runs: 0, run: null, last: null, recent: [], history: [], seen: [] },
+    series: [], log: { hooks: [], drafts: [] }, pity: { epic: 0, legendary: 0 },
     shop: { themes: ['neon'], theme: 'neon', rerolls: 0 },
     settings: { sound: true },
     sessions: [], caps: {},
@@ -93,20 +98,31 @@ function touchFlow(S, E, ctx) {
   const alive = S.flow.chain && ctx.now - S.flow.last <= FLOW_WINDOW_MS;
   S.flow.chain = alive ? S.flow.chain + 1 : 1; S.flow.last = ctx.now;
   setMax(S, 'flow_best', S.flow.chain);
+  if (S.flow.chain === 3 && !S._flowTold) { S._flowTold = true; say(S, E, ctx, 'See “Flow” in the top bar? Every creative action within 4 minutes of the last one adds +5% XP, up to ×1.5. Let the bar run out and it resets. That is the whole trick: keep making things.', 'mo', true); }
   if (S.flow.chain === 6 || S.flow.chain === 11) mo(S, E, ctx, 'flowHigh');
 }
 
+// Moments Mo always speaks for. Everything else is chatter: rate-limited and never repeated back to back.
+const MO_ALWAYS = new Set(['welcome', 'firstHook', 'firstShipReal', 'shippedReal', 'streakLost', 'comeback', 'revenueFirst', 'unlockApp', 'levelUp', 'dailyAllDone', 'logoff', 'idleNudge']);
+const MO_GAP_MS = 45000;
+export function shortName(S) { const n = String(S.profile.name || '').split(/\s+[—–|:·-]\s+|[,(]/)[0].trim(); const w = n.split(/\s+/); return (w.length > 2 ? w[0] : n) || 'you'; }
 function mo(S, E, ctx, key, vars = {}, from = 'mo') {
   const pool = (MO_LINES[key] && MO_LINES[key].length ? MO_LINES[key] : FALLBACK_MO[key]) || [];
   if (!pool.length) return;
-  let line = pick(pool, ctx.rng); if (pool.length > 1 && line === S._lastMo) line = pick(pool, ctx.rng);
-  S._lastMo = line;
-  say(S, E, ctx, fill(line, { name: S.profile.name || 'you', ...vars }), from);
+  const always = MO_ALWAYS.has(key);
+  if (!always && ctx.now - (S._moAt || 0) < MO_GAP_MS) return;
+  const recent = S._moRecent || [];
+  const fresh = pool.filter((l) => !recent.includes(l));
+  if (!fresh.length && !always) return;
+  const line = pick(fresh.length ? fresh : pool, ctx.rng);
+  S._moRecent = [...recent, line].slice(-24); S._moAt = ctx.now;
+  say(S, E, ctx, fill(line, { name: shortName(S), ...vars }), from);
 }
-function say(S, E, ctx, text, from = 'mo') {
-  const msg = { id: uid(S, 'm'), from, text, ts: ctx.now, read: false };
+// A "letter" is worth opening the Inbox for; chatter is shown once as a toast and filed as read.
+function say(S, E, ctx, text, from = 'mo', letter = false) {
+  const msg = { id: uid(S, 'm'), from, text, ts: ctx.now, read: !letter, letter: !!letter };
   S.inbox.push(msg); if (S.inbox.length > 120) S.inbox.splice(0, S.inbox.length - 120);
-  E.push({ type: 'mo', from, text });
+  E.push({ type: 'mo', from, text, letter: !!letter });
 }
 
 function grantXp(S, E, ctx, amount, reason, opts = {}) {
@@ -126,7 +142,7 @@ function grantXp(S, E, ctx, amount, reason, opts = {}) {
   while (S.level < lv) {
     S.level++;
     const unlocks = [...APPS, ...FEATURES].filter((a) => a.level === S.level && !S.unlocked[a.id]);
-    const rw = LEVEL_REWARDS[S.level] || { coins: 100 + S.level * 10 };
+    const rw = levelReward(S.level);
     giveLoot(S, E, ctx, rw, null);
     E.push({ type: 'levelup', level: S.level, title: titleFor(S.level), unlocks: unlocks.map((u) => ({ id: u.id, name: u.name, blurb: u.blurb })), reward: rw });
     feed(S, ctx, '⬆', `Reached level ${S.level} — ${titleFor(S.level)}`);
@@ -141,7 +157,7 @@ function giveLoot(S, E, ctx, rw, reason) {
   if (rw.coins) { S.coins += rw.coins; bump(S, 'coins_earned', rw.coins); }
   if (rw.packs) S.packs += rw.packs;
   if (rw.rare) { S.rarePacks += rw.rare; }
-  if (rw.title && !S.titles.includes(rw.title)) { S.titles.push(rw.title); S.title = rw.title; }
+  if (rw.title && !S.titles.includes(rw.title)) S.titles.push(rw.title);
   if (reason !== null) E.push({ type: 'loot', coins: rw.coins || 0, packs: (rw.packs || 0), rare: rw.rare || 0, title: rw.title || null, reason });
   if (rw.xp) grantXp(S, E, ctx, rw.xp, reason || 'reward');
 }
@@ -176,7 +192,16 @@ function checkStreakOnReturn(S, E, ctx) {
 }
 
 // ---------- quests ----------
+function isLongform(S) { const P = PLATFORMS[S.profile.mains[0]]; return !!P && ['article', 'video'].includes(P.kinds[0]); }
+function dealEncore(S, ctx, n) {
+  const avail = ENCORE_POOL.filter((q) => questAvailable(S, q)); const chosen = []; const gos = new Set();
+  const bag = [...avail].sort(() => ctx.rng() - 0.5);
+  for (const q of bag) { if (chosen.length >= 3) break; if (gos.has(q.go) && bag.length - bag.indexOf(q) > 3 - chosen.length) continue; chosen.push(q); gos.add(q.go); }
+  for (const q of bag) { if (chosen.length >= 3) break; if (!chosen.includes(q)) chosen.push(q); }
+  S.daily.encore = { n, quests: chosen.map((d) => mkQuest(S, d)), chest: 'locked' };
+}
 function questAvailable(S, q) {
+  if (q.longform && !isLongform(S)) return false;
   if (q.needs && !isUnlocked(S, q.needs)) return false;
   if (q.real && !Object.keys(S.platforms).length) return false;
   return true;
@@ -189,9 +214,10 @@ function ensurePeriodic(S, ctx) {
   if (!S.daily || S.daily.day !== today) {
     const rng = seeded(hash(S.id + today));
     const avail = DAILY_POOL.filter((q) => questAvailable(S, q));
-    const studio = avail.filter((q) => ['d_hooks', 'd_improve', 'd_words', 'd_ideas'].includes(q.id));
-    const finish = avail.filter((q) => q.id === 'd_piece');
-    const other = avail.filter((q) => !studio.includes(q) && !finish.includes(q));
+    const long = isLongform(S);
+    const studio = avail.filter((q) => ['d_hooks', 'd_improve', 'd_ideas', ...(long ? [] : ['d_words']), ...((S.counters.drafts || 0) > 0 ? ['d_notes'] : [])].includes(q.id));
+    const finish = avail.filter((q) => q.id === (long ? 'd_progress' : 'd_piece'));
+    const other = avail.filter((q) => !studio.includes(q) && !finish.includes(q) && !['d_piece', 'd_progress', 'd_words', 'd_notes'].includes(q.id));
     const chosen = [pick(studio, rng), ...finish];
     const pool = other.length ? other : studio.filter((q) => !chosen.includes(q));
     const real = pool.filter((q) => q.real);
@@ -199,7 +225,7 @@ function ensurePeriodic(S, ctx) {
     const third = real.length && rng() < 0.7 ? pick(real, rng) : pick(pool, rng);
     if (third && !chosen.includes(third)) chosen.push(third);
     while (chosen.length < 3) { const q = pick(avail.filter((x) => !chosen.includes(x)), rng); if (!q) break; chosen.push(q); }
-    S.daily = { day: today, quests: chosen.map((d) => mkQuest(S, d)), chest: 'locked' };
+    S.daily = { day: today, quests: chosen.map((d) => mkQuest(S, d)), chest: 'locked', encore: null };
   }
   const wk = weekKey(ctx.now, S.profile.tz);
   if (!S.weekly || S.weekly.week !== wk) {
@@ -285,6 +311,19 @@ function settle(S, E, ctx) {
         }
       }
     }
+    for (const q of S.daily.encore?.quests || []) {
+      const def = ENCORE_POOL.find((d) => d.id === q.id); if (!def || q.done) continue;
+      if (questProgress(S, def, q) >= def.goal) {
+        q.done = true; changed = true;
+        E.push({ type: 'quest', kind: 'encore', text: def.text, reward: def.reward });
+        feed(S, ctx, '✦', `Encore: ${def.text}`);
+        giveLoot(S, E, ctx, def.reward, 'Encore quest');
+        if (S.daily.encore.quests.every((x) => x.done) && S.daily.encore.chest === 'locked') {
+          S.daily.encore.chest = 'ready'; bump(S, 'encores');
+          S.chests.push({ id: uid(S, 'c'), kind: 'encore', name: S.daily.encore.n > 1 ? 'Double Encore chest' : 'Encore chest', reward: ENCORE_CHEST });
+        }
+      }
+    }
     for (const q of S.weekly.quests) {
       const def = WEEKLY_POOL.find((d) => d.id === q.id); if (!def || q.done) continue;
       if (questProgress(S, def, q) >= def.goal) {
@@ -324,17 +363,34 @@ function settle(S, E, ctx) {
 }
 
 // ---------- cards ----------
-function drawCard(S, ctx, minRarity) {
+// How much a card belongs in this player's packs (0 = never).
+export function cardFit(S, c) {
+  const mains = S.profile.mains || []; const zh = S.profile.lang === 'zh';
+  if ((c.lang || 'en') === 'zh' && !zh) return 0;
+  const kinds = new Set(mains.flatMap((m) => PLATFORMS[m]?.kinds || []));
+  if (c.deck === 'intel') return c.platform === 'general' || mains.includes(c.platform) ? 1 : 0.06;
+  if (c.deck === 'format') return !c.kinds || c.kinds.some((k) => kinds.has(k)) ? 1 : 0.15;
+  let w = 1;
+  if (c.bestFor?.length) w = c.bestFor.some((p) => mains.includes(p)) ? 1.3 : 0.6;
+  if (zh) w *= (c.lang || 'en') === 'zh' ? 3 : 0.8;
+  return w;
+}
+const RARE_SLOT_W = { rare: 60, epic: 32, legendary: 8 };
+function drawCard(S, ctx, minRarity, opts = {}) {
   const order = ['common', 'rare', 'epic', 'legendary'];
-  const allowed = order.slice(order.indexOf(minRarity || 'common'));
-  const total = allowed.reduce((a, r) => a + RARITY[r].w, 0);
+  const allowed = order.slice(order.indexOf(opts.force || minRarity || 'common'));
+  const wOf = (r) => (minRarity === 'rare' ? RARE_SLOT_W[r] : RARITY[r].w);
+  const total = allowed.reduce((a, r) => a + wOf(r), 0);
   let roll = ctx.rng() * total; let rar = allowed[0];
-  for (const r of allowed) { roll -= RARITY[r].w; if (roll <= 0) { rar = r; break; } }
-  let pool = ALL_CARDS.filter((c) => c.rarity === rar);
-  if (!pool.length) pool = ALL_CARDS;
-  const fresh = pool.filter((c) => !S.cards[c.id]);
-  const from = fresh.length && ctx.rng() < 0.65 ? fresh : pool;
-  return pick(from, ctx.rng);
+  for (const r of allowed) { roll -= wOf(r); if (roll <= 0) { rar = r; break; } }
+  if (opts.force) rar = opts.force;
+  const fits = ALL_CARDS.filter((c) => cardFit(S, c) > 0 && !opts.skip?.has(c.id));
+  let pool = fits.filter((c) => c.rarity === rar);
+  if (!pool.length) pool = fits.length ? fits : ALL_CARDS;
+  const fresh = pool.filter((c) => !S.cards[c.id] && cardFit(S, c) >= 0.5);
+  if (opts.wantNew && !fresh.length) { const anyNew = fits.filter((c) => !S.cards[c.id] && cardFit(S, c) >= 0.5 && order.indexOf(c.rarity) >= order.indexOf(minRarity || 'common')); if (anyNew.length) return pickWeighted(anyNew, (c) => cardFit(S, c) * RARITY[c.rarity].w, ctx.rng); }
+  const from = fresh.length && (opts.wantNew || ctx.rng() < 0.65) ? fresh : pool;
+  return pickWeighted(from, (c) => cardFit(S, c), ctx.rng);
 }
 function addCard(S, E, ctx, card, silent) {
   const isNew = !S.cards[card.id];
@@ -355,22 +411,50 @@ function finishPiece(S, E, ctx, p) {
   addToSet(S, 'kinds_used', p.kind); addToSet(S, 'platforms_used', p.platform);
   const c = craftScore(p); p.craft = c;
   if (c.grade === 'S') bump(S, 'all_s_pieces');
-  if (ctx.now - p.createdAt < 6 * 60000) bump(S, 'speedruns');
+  if (ctx.now - p.createdAt < 6 * 60000 && !p.remixOf) bump(S, 'speedruns');
   touchStreak(S, E, ctx);
+  const sr = p.seriesId ? (S.series || []).find((x) => x.id === p.seriesId) : null;
+  if (sr && !sr.eps.includes(p.id)) {
+    sr.eps.push(p.id); sr.lastEpAt = ctx.now; const n = sr.eps.length; p.episode = n;
+    bump(S, 'series_eps'); setMax(S, 'series_best', n);
+    grantXp(S, E, ctx, 20 + 10 * Math.min(n, 8), `${clip(sr.name, 30)} — episode ${n}`, { skill: 'consistency' });
+    if (n % 3 === 0) giveLoot(S, E, ctx, { packs: 1 }, `${clip(sr.name, 30)}: ${n} episodes`);
+    E.push({ type: 'episode', series: sr.name, n });
+    feed(S, ctx, '▤', `${sr.name}: episode ${n} done`);
+  }
   return true;
 }
+const MARK = /^\s*(?:\[[^\]]{1,40}\]\s*)+|^\s*#{1,3}\s+|^\s*\d{1,2}[\/.)]\s+/;
+const unmark = (line) => String(line).replace(MARK, '').trim();
+function bodyLines(text) { return String(text || '').split('\n').map(unmark).filter((x) => x && !/^(caption|标题|文案)\s*[:：]/i.test(x) && !/^[…. ]+$/.test(x)); }
+function firstLineIs(body, hook) { const first = String(body || '').split('\n').find((x) => x.trim()); return !!first && !!hook && unmark(first).toLowerCase() === hook.trim().toLowerCase(); }
+// When the hook changes, the draft's opening line changes with it (if it was still the old hook).
+function swapHook(p, oldHook, newHook) {
+  if (!p.body || !oldHook || oldHook === newHook || !firstLineIs(p.body, oldHook)) return false;
+  const lines = p.body.split('\n'); const i = lines.findIndex((x) => x.trim());
+  const m = lines[i].match(MARK); lines[i] = (m ? m[0] : '') + newHook; p.body = lines.join('\n'); return true;
+}
+function wordBag(text) { const bag = new Map(); for (const w of String(text || '').toLowerCase().match(/[\p{L}\p{N}']+/gu) || []) bag.set(w, (bag.get(w) || 0) + 1); return bag; }
+// Words in `body` that were not already in `base` (so a remix only earns credit for new writing).
+function newWords(body, base, total) { if (!base) return total; const a = wordBag(body); const b = wordBag(base); let all = 0; let kept = 0; for (const [w, n] of a) { all += n; kept += Math.min(n, b.get(w) || 0); } return all ? Math.round(total * (1 - kept / all)) : 0; }
+function setHook(p, h) { const old = p.hook; p.hook = h.text; p.hookScore = { score: h.score, grade: h.grade, type: h.type }; return swapHook(p, old, h.text); }
+function recraft(p) { if (p.preflight) p.craft = craftScore(p); }
+function logPush(S, key, row, max) { const L = (S.log ||= { hooks: [], drafts: [] }); (L[key] ||= []).push(row); if (L[key].length > max) L[key].shift(); }
 function adaptBody(orig, kind, limit) {
-  const s = textStats(orig.body || '');
-  const sents = s.sentences.length ? s.sentences : [orig.hook || orig.topic];
-  const hook = orig.hook || sents[0];
-  const rest = sents.filter((x) => x !== hook).slice(0, 14);
+  const hook = orig.hook || orig.topic;
+  const raw = String(orig.body || '').split('\n');
+  const ctaLine = raw.find((x) => /^\s*\[(cta|call to action)[^\]]*\]/i.test(x)); const cta = ctaLine ? unmark(ctaLine) : '';
+  let lines = bodyLines(orig.body).filter((x) => x.toLowerCase() !== hook.toLowerCase() && x !== cta);
+  if (lines.length < 3) { const st = textStats(lines.join(' ')); if (st.sentences.length > lines.length) lines = st.sentences.filter((x) => x.toLowerCase() !== hook.toLowerCase()); }
+  const rest = lines.slice(0, 16); const end = rest.length > 2 ? rest[rest.length - 1] : '';
+  const mid = end ? rest.slice(0, -1) : rest;
+  if (kind === 'short') return [`[HOOK] ${hook}`, ...mid.slice(0, 6).map((x, i) => `[BEAT ${i + 1}] ${x}`), `[PAYOFF] ${end}`, `[CTA] ${cta}`].join('\n');
+  if (kind === 'video') return [`[HOOK — first 30s] ${hook}`, '[SETUP] ', ...mid.slice(0, 10).map((x, i) => `[${i + 1}] ${x}`), `[PAYOFF] ${end}`, `[CTA] ${cta}`].join('\n\n');
+  if (kind === 'carousel') return [clip(hook, 80), ...mid.slice(0, 7).map((x) => clip(x, 110)), clip(end || cta || 'Save this for later →', 110)].join('\n');
   if (kind === 'post') return [hook, '', ...rest.slice(0, 3)].join('\n');
-  if (kind === 'thread') { const out = [hook]; for (const x of rest) out.push(clip(x, limit || 280)); out.push('Recap + question for the reader goes here.'); return out.join('\n\n'); }
-  if (kind === 'short') return [`[HOOK] ${hook}`, ...rest.slice(0, 4).map((x, i) => `[BEAT ${i + 1}] ${x}`), '[PAYOFF] …', '[CTA] …'].join('\n');
-  if (kind === 'video') return [`[HOOK — first 30s] ${hook}`, '[SETUP] Why this matters to the viewer…', ...rest.slice(0, 6).map((x, i) => `[${i + 1}] ${x}`), '[PAYOFF] …', '[CTA] …'].join('\n\n');
+  if (kind === 'thread') { const out = [hook]; for (const x of rest) out.push(clip(x, limit || 280)); if (cta) out.push(clip(cta, limit || 280)); return out.join('\n\n'); }
   if (kind === 'article') return [`# ${hook}`, '', rest.slice(0, 3).join(' '), '', '## The setup', '', '## What actually happened', '', rest.slice(3, 8).join(' '), '', '## What to do with this', ''].join('\n');
-  if (kind === 'carousel') return [clip(hook, 80), ...rest.slice(0, 6).map((x) => clip(x, 110)), 'Save this for later →', '', 'Caption: '].join('\n');
-  return orig.body || '';
+  return rest.join('\n');
 }
 
 // ---------- actions ----------
@@ -444,7 +528,8 @@ A['idea.add'] = (S, E, ctx, a) => {
   const idea = { id: uid(S, 'i'), text, source: a.source || 'me', ref: a.ref ? { title: clip(a.ref.title, 160), url: clip(a.ref.url, 400), source: a.ref.source } : null, hook: a.hook ? clip(a.hook, 280) : null, ts: ctx.now, used: false };
   S.ideas.unshift(idea); if (S.ideas.length > 300) S.ideas.length = 300;
   bump(S, 'ideas');
-  if (idea.source === 'trend') { bump(S, 'trend_ideas'); grantXp(S, E, ctx, 12, 'Trend angle saved', { skill: 'analytics', flow: true }); touchFlow(S, E, ctx); if (ctx.rng() < 0.4) mo(S, E, ctx, 'trendSaved'); }
+  if (idea.source === 'search') { bump(S, 'trend_ideas'); if (capOk(S, ctx, 'searchidea', 10)) grantXp(S, E, ctx, 8, 'Real search saved', { skill: 'analytics' }); }
+  else if (idea.source === 'trend') { bump(S, 'trend_ideas'); grantXp(S, E, ctx, 12, 'Trend angle saved', { skill: 'analytics', flow: true }); touchFlow(S, E, ctx); if (ctx.rng() < 0.4) mo(S, E, ctx, 'trendSaved'); }
   else if (capOk(S, ctx, 'idea', 12)) { grantXp(S, E, ctx, 5, 'Idea captured'); if ((S.counters.ideas || 0) === 1) mo(S, E, ctx, 'ideaSaved'); }
   feed(S, ctx, '💡', `Idea: ${clip(text, 70)}`);
   return { ideaId: idea.id };
@@ -464,6 +549,8 @@ A['piece.new'] = (S, E, ctx, a) => {
   };
   if (a.ideaId) { const idea = S.ideas.find((i) => i.id === a.ideaId); if (idea) { idea.used = true; p.source = idea.source; if (idea.hook && !p.hook) p.seedHook = idea.hook; } }
   if (a.seedHook) p.seedHook = clip(a.seedHook, 300);
+  const sr = a.seriesId && isUnlocked(S, 'series') ? (S.series || []).find((x) => x.id === a.seriesId) : null;
+  if (sr) { p.seriesId = sr.id; p.source = 'series'; const plan = sr.plans.find((x) => x.id === a.planId); if (plan) plan.used = true; }
   S.pieces.unshift(p);
   grantXp(S, E, ctx, 5, 'New piece sparked');
   feed(S, ctx, '✎', `Started: ${clip(topic, 60)} (${P.name} ${KINDS[kind].name})`);
@@ -482,7 +569,9 @@ A['piece.hook'] = (S, E, ctx, a) => {
   p.hooks.push(v); if (p.hooks.length > 14) p.hooks.shift();
   p.updatedAt = ctx.now;
   const best = p.hooks.reduce((m, h) => (h.score > m.score ? h : m), p.hooks[0]);
-  if (!p.hookLocked) { p.hook = best.text; p.hookScore = { score: best.score, grade: best.grade, type: best.type }; }
+  let swapped = false;
+  if (!p.hookLocked || !p.hook) swapped = setHook(p, best);
+  recraft(p); logPush(S, 'hooks', { s: r.score, t: r.type, ts: ctx.now }, 80);
   touchFlow(S, E, ctx);
   const first = !(S.counters.hooks > 0);
   bump(S, 'hooks');
@@ -506,11 +595,13 @@ A['piece.hook'] = (S, E, ctx, a) => {
   else if (improved) mo(S, E, ctx, 'improved', improved);
   else if (r.grade === 'S' || ctx.rng() < 0.3) mo(S, E, ctx, `grade${r.grade}`);
   if (r.grade === 'S') feed(S, ctx, '✪', `S-rank hook: “${clip(text, 70)}”`);
+  if (swapped) E.push({ type: 'toast', tone: 'info', text: 'Your draft\'s first line was updated to the new hook.' });
   return { hook: v, improved, best: p.hook };
 };
 A['piece.pickHook'] = (S, E, ctx, a) => {
   const p = getPiece(S, a.id); const h = p.hooks[a.idx]; if (!h) throw err('Pick one of your scored hooks.');
-  p.hook = h.text; p.hookScore = { score: h.score, grade: h.grade, type: h.type }; p.hookLocked = true; p.updatedAt = ctx.now;
+  const swapped = setHook(p, h); p.hookLocked = true; p.updatedAt = ctx.now; recraft(p);
+  if (swapped) E.push({ type: 'toast', tone: 'info', text: 'Your draft\'s first line was updated to match.' });
 };
 
 A['piece.draft'] = (S, E, ctx, a) => {
@@ -520,10 +611,22 @@ A['piece.draft'] = (S, E, ctx, a) => {
   const spec = specFor(p.platform, p.kind);
   const r = scoreDraft(body, pctx(S, p));
   const prev = p.draftScore; const wasDone = p.draftDone;
-  p.body = body; p.draftScore = { score: r.score, grade: r.grade, dims: r.dims, tips: r.tips, measure: r.measure, complete: r.complete }; p.updatedAt = ctx.now;
-  if (r.words > p.wordsCounted && !/(.)\1{9,}/.test(body)) { bump(S, 'words', r.words - p.wordsCounted); p.wordsCounted = r.words; }
+  const notes = (r.notes || []).slice(0, 12);
+  p.body = body; p.draftScore = { score: r.score, grade: r.grade, dims: r.dims, why: r.why || null, tips: r.tips, notes, measure: r.measure, complete: r.complete, calibration: r.calibration || null }; p.updatedAt = ctx.now;
+  const credit = newWords(body, p.prefill, r.words);
+  if (credit > p.wordsCounted && !/(.)\1{9,}/.test(body)) { bump(S, 'words', credit - p.wordsCounted); p.wordsCounted = credit; }
   if (a.silent) return { draft: p.draftScore };
   touchFlow(S, E, ctx);
+  // Notes cleared since the last score: each one pays once per piece, and only if the draft did not get worse.
+  const before = new Map((prev?.notes || []).map((n) => [n.id, n])); const nowIds = new Set(notes.map((n) => n.id));
+  const credited = (p.notesCredited ||= []); const cleared = [];
+  if (prev && r.score >= prev.score - 2) for (const [id, n] of before) if (!nowIds.has(id) && !credited.includes(id)) { credited.push(id); cleared.push(n); }
+  if (cleared.length) {
+    bump(S, 'notes_fixed', cleared.length);
+    grantXp(S, E, ctx, 7 * cleared.length, `${cleared.length} editor's note${cleared.length > 1 ? 's' : ''} cleared`, { skill: 'story', flow: true });
+    E.push({ type: 'notesFixed', n: cleared.length, notes: cleared.map((n) => clip(n.note || n.kind || '', 80)) });
+  }
+  recraft(p); logPush(S, 'drafts', { s: r.score, d: r.dims, k: p.kind, ts: ctx.now }, 40);
   if (r.complete && !wasDone) {
     p.draftDone = true; bump(S, 'drafts'); if (gradeRank(r.grade) >= 3) { bump(S, 'drafts_a'); p.draftA = true; }
     grantXp(S, E, ctx, DRAFT_XP[r.grade], `Draft complete (${r.grade})`, { skill: 'story', flow: true });
@@ -536,7 +639,7 @@ A['piece.draft'] = (S, E, ctx, a) => {
     E.push({ type: 'toast', tone: 'info', text: r.measure.n < spec.bodyMin ? `Saved. ${spec.bodyMin - r.measure.n} more ${r.measure.unit} to reach the minimum.` : 'Saved. Not quite complete yet — check the tips.' });
   }
   if (r.complete) p.draftBest = ['D', 'C', 'B', 'A', 'S'][Math.max(gradeRank(p.draftBest || 'D'), gradeRank(r.grade))];
-  return { draft: p.draftScore };
+  return { draft: p.draftScore, cleared: cleared.length };
 };
 
 A['piece.package'] = (S, E, ctx, a) => {
@@ -545,7 +648,7 @@ A['piece.package'] = (S, E, ctx, a) => {
   const pkg = {}; for (const [k, v] of Object.entries(a.pkg || {})) pkg[k] = clip(String(v ?? ''), 5000);
   const r = scorePackage(pkg, pctx(S, p));
   const wasDone = p.packageDone;
-  p.pkg = pkg; p.packageScore = r; p.updatedAt = ctx.now;
+  p.pkg = pkg; p.packageScore = r; p.updatedAt = ctx.now; recraft(p);
   touchFlow(S, E, ctx);
   if (r.complete && !wasDone) {
     p.packageDone = true; bump(S, 'packages');
@@ -557,9 +660,9 @@ A['piece.package'] = (S, E, ctx, a) => {
 
 A['piece.preflight'] = (S, E, ctx, a) => {
   const p = getPiece(S, a.id); if (!p.packageDone) throw err('Package the piece first.');
-  const need = (PREFLIGHT[p.kind] || []).length; const got = (a.checks || []).filter(Boolean).length;
-  if (got < need) throw err(`Tick all ${need} pre-flight checks — they take ten seconds and save you from the obvious mistake.`);
-  if (p.preflight) return {};
+  const list = PREFLIGHT[p.kind] || [];
+  p.todo = list.filter((_, i) => !(a.checks || [])[i]);
+  if (p.preflight) return { craft: p.craft };
   p.preflight = true; p.craft = craftScore(p); p.updatedAt = ctx.now;
   touchFlow(S, E, ctx);
   grantXp(S, E, ctx, 10, 'Pre-flight clear', { flow: true });
@@ -576,6 +679,16 @@ A['piece.bank'] = (S, E, ctx, a) => {
   E.push({ type: 'finished', pieceId: p.id, mode: 'banked', craft: p.craft, topic: p.topic });
   feed(S, ctx, '▣', `Banked “${clip(p.topic, 50)}” — craft ${p.craft.grade}`);
   mo(S, E, ctx, 'banked');
+};
+
+A['piece.prod'] = (S, E, ctx, a) => {
+  const p = getPiece(S, a.id); if (!p.preflight) throw err('Finish the piece first.');
+  const list = PRODUCTION[p.kind] || []; const i = Number(a.i); if (!(i >= 0 && i < list.length)) throw err('No such step.');
+  const done = (p.prod ||= []); const at = done.indexOf(i);
+  if (at >= 0) { done.splice(at, 1); return {}; }
+  done.push(i); p.updatedAt = ctx.now;
+  if (!(p.prodPaid ||= []).includes(i)) { p.prodPaid.push(i); bump(S, 'prod_steps'); if (capOk(S, ctx, 'prod', 8)) grantXp(S, E, ctx, 6, `Production: ${clip(list[i], 40)}`, { skill: 'consistency' }); touchStreak(S, E, ctx); }
+  return {};
 };
 
 // a.post = verified real post from server (or null when platform can't be read); a.honor = accepted on honor
@@ -622,11 +735,17 @@ A['piece.remix'] = (S, E, ctx, a) => {
   const kind = P.kinds.includes(a.kind) ? a.kind : P.kinds[0];
   if (P.id === o.platform && kind === o.kind) throw err('Remix it into a different platform or format.');
   const spec = specFor(P.id, kind);
+  const body = adaptBody(o, kind, spec.perPostMax);
+  const fields = new Set((PACKAGE_FIELDS[kind] || []).map((f) => f.id)); const pkg = {};
+  for (const [k, v] of Object.entries(o.pkg || {})) if (fields.has(k) && v) pkg[k] = v;
+  if (fields.has('caption') && !pkg.caption) pkg.caption = o.pkg?.caption || o.pkg?.description || '';
   const p = {
-    id: uid(S, 'p'), createdAt: ctx.now, updatedAt: ctx.now, platform: P.id, kind, topic: o.topic, promise: o.promise, formatId: o.formatId, source: 'remix', remixOf: o.id,
-    hooks: [], hook: '', seedHook: o.hook, hookScore: null, body: adaptBody(o, kind, spec.perPostMax), draftScore: null, draftDone: false, pkg: {}, packageScore: null, packageDone: false,
-    preflight: false, craft: null, status: 'wip', url: null, verified: false, stats: [], wordsCounted: textStats(o.body).words,
+    id: uid(S, 'p'), createdAt: ctx.now, updatedAt: ctx.now, platform: P.id, kind, topic: o.topic, promise: o.promise, formatId: null, source: 'remix', remixOf: o.id,
+    hooks: [], hook: '', seedHook: o.hook, hookScore: null, body, prefill: body, draftScore: null, draftDone: false, pkg, packageScore: null, packageDone: false,
+    preflight: false, craft: null, status: 'wip', url: null, verified: false, stats: [], wordsCounted: 0, seriesId: null,
   };
+  // The hook comes across already scored for the new platform, so the remix opens on the draft.
+  if (o.hook) { const hr = scoreHook(o.hook, pctx(S, p)); const v = { text: o.hook, score: hr.score, grade: hr.grade, dims: hr.dims, why: hr.why || null, tips: hr.tips, type: hr.type, formula: null, ts: ctx.now, carried: true }; p.hooks.push(v); p.hook = v.text; p.hookScore = { score: v.score, grade: v.grade, type: v.type }; }
   S.pieces.unshift(p); bump(S, 'remixes'); touchFlow(S, E, ctx);
   grantXp(S, E, ctx, 15, 'Remix started', { skill: 'consistency', flow: true });
   feed(S, ctx, '⟳', `Remixing “${clip(o.topic, 40)}” for ${P.name}`);
@@ -636,18 +755,36 @@ A['piece.remix'] = (S, E, ctx, a) => {
 A['gut.result'] = (S, E, ctx, a) => {
   if (!isUnlocked(S, 'gut')) throw err('Gut Check unlocks at level 2.');
   bump(S, 'gut_played'); touchFlow(S, E, ctx);
+  const src = (S.gut.bySource ||= {}); const row = (src[a.source || 'web'] ||= { n: 0, ok: 0 }); row.n++; if (a.correct) row.ok++;
+  const stake = isUnlocked(S, 'stakes') ? Math.max(0, Math.min(100, S.coins, Math.floor(Number(a.stake) || 0))) : 0;
+  if (stake) { if (a.correct) { S.coins += stake; bump(S, 'coins_earned', stake); bump(S, 'stakes_won'); } else S.coins -= stake; E.push({ type: 'stake', won: !!a.correct, amount: stake }); }
+  S.gut.lost = null;
   if (a.correct) {
     S.gut.streak++; bump(S, 'gut_correct'); setMax(S, 'gut_streak_best', S.gut.streak);
     if (S.gut.streak % 3 === 0) bump(S, 'gut_run3');
+    if (S.gut.streak === 5) bump(S, 'gut_run5');
     grantXp(S, E, ctx, 8 + Math.min(10, S.gut.streak), `Gut Check ✓ (streak ${S.gut.streak})`, { skill: 'analytics', flow: true });
     if (S.gut.streak % 5 === 0) { giveLoot(S, E, ctx, S.gut.streak % 10 === 0 ? { packs: 1, coins: 30 } : { coins: 25 }, `Gut streak ×${S.gut.streak}`); mo(S, E, ctx, 'gutStreak', { n: S.gut.streak }); }
     else if (ctx.rng() < 0.2) mo(S, E, ctx, 'gutWin');
   } else {
     const lost = S.gut.streak; S.gut.streak = 0;
+    // Second wind: once per run, a streak of 3+ can be bought back.
+    if (lost >= 3 && !S.gut.saved) S.gut.lost = { streak: lost, cost: 15 + lost * 5, ts: ctx.now }; else S.gut.saved = false;
     grantXp(S, E, ctx, 2, 'Gut Check ✗ — lesson logged', { skill: 'analytics' });
     if (lost >= 3 || ctx.rng() < 0.25) mo(S, E, ctx, 'gutLose');
   }
+  return { streak: S.gut.streak, save: S.gut.lost };
+};
+A['gut.save'] = (S, E, ctx) => {
+  const L = S.gut.lost; if (!L || ctx.now - L.ts > 120000) throw err('That streak is gone. Start a new one.');
+  if (S.coins < L.cost) throw err(`Second wind costs ${L.cost}¢ — you have ${S.coins}¢.`);
+  S.coins -= L.cost; bump(S, 'coins_spent', L.cost); S.gut.streak = L.streak; S.gut.lost = null; S.gut.saved = true; bump(S, 'gut_saves');
+  E.push({ type: 'toast', tone: 'info', text: `Second wind: your ${L.streak}-streak is alive. One per run — the next miss is final.` });
   return { streak: S.gut.streak };
+};
+A['gut.skip'] = (S, E, ctx) => {
+  if (!capOk(S, ctx, 'gutskip', 3)) { if (S.coins < 10) throw err('No free skips left today, and a skip costs 10¢.'); S.coins -= 10; bump(S, 'coins_spent', 10); }
+  bump(S, 'gut_skips'); return { free: Math.max(0, 3 - (S.caps.gutskip?.n || 0)) };
 };
 A['gut.why'] = (S, E, ctx, a) => { const t = clip(String(a.tag || ''), 40); if (!t) return; S.gut.tags[t] = (S.gut.tags[t] || 0) + 1; if (capOk(S, ctx, 'gutwhy', 40)) grantXp(S, E, ctx, 2, 'Theory logged', { skill: 'analytics' }); };
 
@@ -722,7 +859,8 @@ A['rival.add'] = (S, E, ctx, a) => {
   if (S.rivals.some((r) => r.platform === P.id && r.handle.toLowerCase() === handle.toLowerCase())) throw err('Already tracking that rival.');
   if (S.rivals.length >= 12) throw err('12 rivals is plenty. Drop one first.');
   const prof = a.profile || {}; const followers = typeof prof.followers === 'number' ? prof.followers : (Number.isFinite(Number(a.followers)) && a.followers !== '' && a.followers != null ? Math.floor(Number(a.followers)) : null);
-  const r = { id: uid(S, 'r'), platform: P.id, handle, name: clip(prof.name || handle, 80), url: prof.url || null, externalId: prof.externalId || null, followers, history: followers != null ? [{ ts: ctx.now, followers }] : [], recent: [], addedAt: ctx.now };
+  if (followers == null) throw err(`${P.name} profiles can't be read from outside. Type their current ${P.followerWord.split(' ')[0]} count and add them again.`);
+  const r = { id: uid(S, 'r'), platform: P.id, handle, name: clip(prof.name || handle, 80), manual: typeof prof.followers !== 'number', url: prof.url || null, externalId: prof.externalId || null, followers, history: followers != null ? [{ ts: ctx.now, followers }] : [], recent: [], addedAt: ctx.now };
   S.rivals.push(r); bump(S, 'rivals');
   grantXp(S, E, ctx, 20, 'Rival added'); mo(S, E, ctx, 'rivalAdded', { rival: r.name });
   feed(S, ctx, '⚔', `New rival: ${r.name} on ${P.name}`);
@@ -730,7 +868,7 @@ A['rival.add'] = (S, E, ctx, a) => {
 };
 A['rival.update'] = (S, E, ctx, a) => {
   const r = S.rivals.find((x) => x.id === a.id); if (!r) return;
-  if (typeof a.followers === 'number') { r.followers = a.followers; r.history.push({ ts: ctx.now, followers: a.followers }); if (r.history.length > 200) r.history.shift(); }
+  if (typeof a.followers === 'number' && a.followers >= 0) { r.followers = Math.floor(a.followers); r.history.push({ ts: ctx.now, followers: a.followers }); if (r.history.length > 200) r.history.shift(); }
   if (Array.isArray(a.recent)) r.recent = a.recent.slice(0, 8).map((c) => ({ url: c.url, title: clip(c.title || '', 160), publishedAt: c.publishedAt || null, stats: c.stats || {} }));
   r.lastSync = ctx.now;
 };
@@ -756,15 +894,45 @@ A['revenue.add'] = (S, E, ctx, a) => {
   if (first) mo(S, E, ctx, 'revenueFirst');
 };
 
+// ---------- series: one idea, many episodes ----------
+A['series.new'] = (S, E, ctx, a) => {
+  if (!isUnlocked(S, 'series')) throw err('Series unlocks at level 6.');
+  const list = (S.series ||= []); if (list.length >= 8) throw err('Eight shows is a network, not a channel. End one first.');
+  const from = a.fromPiece ? S.pieces.find((x) => x.id === a.fromPiece) : null;
+  const name = clip(String(a.name || '').trim(), 60); if (name.length < 3) throw err('Name the series (at least 3 characters).');
+  if (list.some((x) => x.name.toLowerCase() === name.toLowerCase())) throw err('You already have a series with that name.');
+  const P = PLATFORMS[from?.platform || a.platform] || PLATFORMS[S.profile.mains[0]]; if (!P) throw err('Pick a platform.');
+  const kind = from?.kind || (P.kinds.includes(a.kind) ? a.kind : P.kinds[0]);
+  const sr = { id: uid(S, 's'), name, premise: clip(String(a.premise || '').trim(), 200), platform: P.id, kind, createdAt: ctx.now, plans: [], eps: [], lastEpAt: null };
+  if (from?.finishedAt && !from.seriesId) { from.seriesId = sr.id; from.episode = 1; sr.eps.push(from.id); sr.lastEpAt = from.finishedAt; setMax(S, 'series_best', 1); bump(S, 'series_eps'); }
+  list.unshift(sr); bump(S, 'series_made');
+  grantXp(S, E, ctx, 20, 'New series', { skill: 'consistency' });
+  feed(S, ctx, '▤', `New series: ${name}`);
+  return { seriesId: sr.id };
+};
+A['series.plan'] = (S, E, ctx, a) => {
+  const sr = (S.series || []).find((x) => x.id === a.id); if (!sr) throw err('That series is gone.');
+  const text = clip(String(a.text || '').trim(), 160); if ([...text].length < 6) throw err('Give the episode a working title.');
+  if (sr.plans.some((x) => x.text.toLowerCase() === text.toLowerCase())) throw err('That episode is already on the board.');
+  if (sr.plans.filter((x) => !x.used).length >= 20) throw err('20 planned episodes is a full season. Make one first.');
+  sr.plans.push({ id: uid(S, 'e'), text, ts: ctx.now, used: false }); bump(S, 'series_plans'); touchFlow(S, E, ctx);
+  if (capOk(S, ctx, 'seriesplan', 12)) grantXp(S, E, ctx, 5, 'Episode planned', { flow: true });
+};
+A['series.unplan'] = (S, E, ctx, a) => { const sr = (S.series || []).find((x) => x.id === a.id); if (sr) sr.plans = sr.plans.filter((x) => x.id !== a.planId); };
+A['series.del'] = (S, E, ctx, a) => { S.series = (S.series || []).filter((x) => x.id !== a.id); for (const p of S.pieces) if (p.seriesId === a.id) p.seriesId = null; };
+
 // ---------- loot / shop ----------
 A['pack.open'] = (S, E, ctx, a) => {
   const rare = a.rare ? S.rarePacks > 0 : S.packs <= 0 && S.rarePacks > 0;
   if (rare) { if (S.rarePacks <= 0) throw err('No rare packs to open.'); S.rarePacks--; } else { if (S.packs <= 0) throw err('No packs to open. Quests, level-ups and ships drop them.'); S.packs--; }
   S.unlocked.cards = true;
-  const cards = []; const seen = new Set();
+  const cards = []; const seen = new Set(); const pity = (S.pity ||= { epic: 0, legendary: 0 });
+  pity.epic++; pity.legendary++;
   for (let i = 0; i < 3; i++) {
-    let c; let tries = 0;
-    do { c = drawCard(S, ctx, rare && i === 0 ? 'rare' : 'common'); } while (seen.has(c.id) && tries++ < 8);
+    // slot 0 carries the guarantees: always new while the binder has room, and pity for the top rarities
+    const force = i === 0 ? (pity.legendary >= 18 ? 'legendary' : pity.epic >= 6 ? 'epic' : null) : null;
+    const c = drawCard(S, ctx, rare && i === 0 ? 'rare' : 'common', { skip: seen, wantNew: i === 0, force });
+    if (c.rarity === 'legendary') { pity.legendary = 0; pity.epic = 0; } else if (c.rarity === 'epic') pity.epic = 0;
     seen.add(c.id); cards.push(addCard(S, E, ctx, c, true));
   }
   bump(S, 'packs_opened');
@@ -772,7 +940,7 @@ A['pack.open'] = (S, E, ctx, a) => {
   if (fresh) grantXp(S, E, ctx, fresh * 5, `${fresh} new card${fresh > 1 ? 's' : ''}`);
   E.push({ type: 'pack', rare, cards });
   const best = cards.find((c) => c.isNew && (c.rarity === 'epic' || c.rarity === 'legendary')) || cards.find((c) => c.isNew && c.rarity === 'rare');
-  if (best) mo(S, E, ctx, 'rareCard', { card: best.name }); else if (ctx.rng() < 0.4 || (S.counters.packs_opened || 0) === 1) mo(S, E, ctx, 'packOpened');
+  if (best && (best.rarity !== 'rare' || ctx.rng() < 0.4)) mo(S, E, ctx, 'rareCard', { card: best.name }); else if ((S.counters.packs_opened || 0) === 1) mo(S, E, ctx, 'packOpened');
   feed(S, ctx, '▚', `Opened a ${rare ? 'rare ' : ''}pack: ${cards.map((c) => c.name).join(', ')}`);
   return { cards };
 };
@@ -780,7 +948,14 @@ A['cards.seen'] = (S) => { S.newCards = []; };
 A['chest.open'] = (S, E, ctx, a) => {
   const i = S.chests.findIndex((c) => c.id === a.id); if (i < 0) throw err('That chest is gone.');
   const [c] = S.chests.splice(i, 1);
-  if (c.kind === 'daily') { S.daily.chest = 'opened'; bump(S, 'chests'); }
+  if (c.kind === 'daily') {
+    S.daily.chest = 'opened'; bump(S, 'chests');
+    if (!S.daily.encore) { dealEncore(S, ctx, 1); E.push({ type: 'encore', n: 1 }); say(S, E, ctx, 'Dailies cleared. The Encore board just opened: three bigger asks, and a rare pack in the chest. Optional. (It is never optional.)', 'mo'); }
+  }
+  if (c.kind === 'encore') {
+    S.daily.encore.chest = 'opened';
+    if (S.daily.encore.n === 1 && isUnlocked(S, 'encore2')) { dealEncore(S, ctx, 2); E.push({ type: 'encore', n: 2 }); }
+  }
   E.push({ type: 'chest', name: c.name, reward: c.reward });
   giveLoot(S, E, ctx, c.reward, c.name);
   feed(S, ctx, '🎁', `Opened: ${c.name}`);
@@ -810,7 +985,99 @@ A['prompt.draw'] = (S, E, ctx) => {
   return { prompt: p || null };
 };
 
+
+// ---------- Hook Sprint: a timed arcade run on real prompts ----------
+export const SPRINT = { rounds: 5, limitMs: 90000, graceMs: 4000, ranks: [['S', 475], ['A', 425], ['B', 360], ['C', 300]], gauntlet: { rounds: 10, limitMs: 60000, mult: 2 } };
+const SPRINT_BONUS = { S: { xp: 80, coins: 40 }, A: { xp: 60, coins: 25 }, B: { xp: 45, coins: 15 }, C: { xp: 30, coins: 8 }, D: { xp: 15, coins: 3 } };
+function sprintState(S) { return (S.sprint ||= { best: 0, runs: 0, run: null, last: null, recent: [], history: [], seen: [] }); }
+export function sprintRank(total, rounds = SPRINT.rounds) { for (const [g, min] of SPRINT.ranks) if (total >= (min * rounds) / SPRINT.rounds) return g; return 'D'; }
+
+A['sprint.start'] = (S, E, ctx, a) => {
+  if (!isUnlocked(S, 'sprint')) throw err('Hook Sprint is still locked.');
+  const sp = sprintState(S);
+  const hard = a.mode === 'gauntlet'; if (hard && !isUnlocked(S, 'gauntlet')) throw err('The Gauntlet unlocks at level 8.');
+  const want = hard ? SPRINT.gauntlet.rounds : SPRINT.rounds;
+  const rounds = (Array.isArray(a.rounds) ? a.rounds : []).filter((r) => r && r.title && HOOK_TYPES[r.type]).slice(0, want)
+    .map((r) => ({ title: clip(String(r.title), 160), source: clip(String(r.source || ''), 40), url: r.url ? String(r.url).slice(0, 400) : null, metric: clip(String(r.metric || ''), 40), type: r.type, text: null, pts: null }));
+  if (rounds.length < want) throw err('Could not load enough real prompts. Try again in a moment.');
+  sp.run = { id: uid(S, 'sr'), mode: hard ? 'gauntlet' : 'sprint', limitMs: hard ? SPRINT.gauntlet.limitMs : SPRINT.limitMs, timed: hard ? true : a.timed !== false, idx: 0, total: 0, startedAt: ctx.now, roundAt: ctx.now, rounds, done: false };
+  sp.seen = [...(sp.seen || []), ...rounds.map((r) => r.title)].slice(-80);
+  return { run: sp.run };
+};
+A['sprint.submit'] = (S, E, ctx, a) => {
+  const sp = sprintState(S); const run = sp.run;
+  if (!run || run.done) throw err('No sprint in progress — start a new run.');
+  const r = run.rounds[run.idx]; if (r.pts != null) throw err('That round is already scored. Hit Next.');
+  const text = clip(String(a.text || '').trim(), 320);
+  const elapsed = ctx.now - run.roundAt;
+  const main = PLATFORMS[S.profile.mains[0]] ? S.profile.mains[0] : 'x';
+  const blank = text.length < 4;
+  const sc = blank ? { score: 0, dims: {}, tips: ['Blank at the buzzer. A bad hook always outscores no hook — write anything.'], type: null }
+    : scoreHook(text, { platform: main, kind: PLATFORMS[main].kinds[0] });
+  const norm = text.toLowerCase().replace(/\s+/g, ' ');
+  const dup = !blank && (sp.recent || []).includes(norm);
+  const limit = run.limitMs || SPRINT.limitMs; const hard = run.mode === 'gauntlet';
+  const late = run.timed && elapsed > limit + SPRINT.graceMs;
+  let craft = dup ? 0 : sc.score; if (late) craft = Math.round(craft * 0.5);
+  const typeHit = !dup && !blank && craft >= 40 && hookTypeMatches(text, r.type);
+  const speed = run.timed && !late && craft >= 40 ? Math.round(10 * Math.max(0, 1 - elapsed / limit)) : 0;
+  const pts = craft + (typeHit ? 10 : 0) + speed;
+  const g = gradeOf(craft);
+  const tips = dup ? ['You already used that line. A sprint only pays for fresh hooks.'] : late ? ['Over time — craft halved. Ship the imperfect line before the buzzer.', ...(sc.tips || [])] : (sc.tips || []);
+  Object.assign(r, { text, craft, grade: g, got: sc.type, typeHit, speed, pts, late, ms: elapsed, dims: sc.dims || {}, tips: tips.slice(0, 2) });
+  run.total += pts;
+  bump(S, 'sprint_rounds'); if (typeHit) bump(S, 'sprint_type_hits');
+  if (!blank && !dup) {
+    sp.recent = [...(sp.recent || []), norm].slice(-80);
+    bump(S, 'hooks'); const rank = gradeRank(g);
+    if (rank >= 2) { bump(S, 'hooks_b'); bump(S, `hooks_type_${sc.type}`); }
+    if (rank >= 3) bump(S, 'hooks_a');
+    if (rank >= 4) bump(S, 'hooks_s');
+    addToSet(S, 'langs_used', textStats(text).isCJK ? 'cjk' : 'latin');
+    logPush(S, 'hooks', { s: craft, t: sc.type, ts: ctx.now, sprint: 1 }, 80);
+    touchFlow(S, E, ctx);
+    grantXp(S, E, ctx, GRADE_XP[g] * 0.8, `Sprint hook ${g}${typeHit ? ' · on type' : ''}`, { skill: 'hook', flow: true });
+    touchStreak(S, E, ctx);
+  }
+  E.push({ type: 'sprintRound', idx: run.idx, pts, grade: g, typeHit, speed, late });
+  if (run.idx >= run.rounds.length - 1) {
+    run.done = true; const rank = sprintRank(run.total, run.rounds.length);
+    const bestKey = hard ? 'gbest' : 'best'; const prevBest = sp[bestKey] || 0; const pb = run.total > prevBest;
+    sp.runs = (sp.runs || 0) + 1; sp[bestKey] = Math.max(prevBest, run.total);
+    sp.last = { total: run.total, rank, ts: ctx.now, timed: run.timed, mode: run.mode || 'sprint' };
+    if (!hard) sp.history = [...(sp.history || []), run.total].slice(-12);
+    bump(S, 'sprints'); if (hard) bump(S, 'gauntlets'); else setMax(S, 'sprint_best', run.total);
+    if (gradeRank(rank) >= 2) bump(S, 'sprint_b_runs');
+    if (gradeRank(rank) >= 3) bump(S, 'sprint_a_runs'); if (rank === 'S') bump(S, 'sprint_s_runs');
+    if (run.rounds.every((x) => x.typeHit)) bump(S, 'sprint_perfect_type');
+    const full = capOk(S, ctx, 'sprintrun', 6); const m = hard ? SPRINT.gauntlet.mult : 1;
+    const b = { xp: SPRINT_BONUS[rank].xp * m, coins: SPRINT_BONUS[rank].coins * m };
+    grantXp(S, E, ctx, b.xp * (full ? 1 : 0.5), `${hard ? 'Gauntlet' : 'Sprint'} finished — rank ${rank}`, { skill: 'hook', flow: true });
+    S.coins += b.coins; bump(S, 'coins_earned', b.coins);
+    if (hard && gradeRank(rank) >= 3) giveLoot(S, E, ctx, { packs: 1 }, 'Gauntlet cleared');
+    if (pb && prevBest > 0) grantXp(S, E, ctx, 20, 'New personal best');
+    E.push({ type: 'sprintDone', total: run.total, rank, pb, prevBest, coins: b.coins, runs: sp.runs });
+    feed(S, ctx, '⏱', `${hard ? 'Gauntlet' : 'Hook Sprint'}: ${run.total} pts — rank ${rank}${pb && prevBest ? ' (personal best)' : ''}`);
+    if (rank === 'S' || pb) say(S, E, ctx, pb && prevBest ? `${run.total}. That's ${run.total - prevBest} over your old best. Somewhere a blank page just got nervous.` : `Rank ${rank} on real prompts, against a clock. That's not a drill any more — that's the job.`);
+  }
+  return { round: r, done: run.done };
+};
+A['sprint.next'] = (S, E, ctx) => {
+  const run = sprintState(S).run; if (!run || run.done) throw err('No sprint in progress.');
+  if (run.rounds[run.idx].pts == null) throw err('Submit this round first.');
+  run.idx++; run.roundAt = ctx.now;
+};
+A['sprint.keep'] = (S, E, ctx, a) => {
+  const run = sprintState(S).run; const r = run?.rounds?.[Number(a.i)];
+  if (!r || !r.text || r.text.length < 6) throw err('Nothing to keep from that round.');
+  if (r.kept) throw err('Already in your Idea Bank.');
+  const out = A['idea.add'](S, E, ctx, { text: r.text, source: 'sprint', hook: r.text, ref: { title: r.title, url: r.url || '', source: r.source } });
+  r.kept = true; return out;
+};
+A['sprint.quit'] = (S) => { sprintState(S).run = null; };
+
 export const ACTIONS = Object.keys(A);
+
 
 export function act(S, action, ctx) {
   const fn = A[action?.type];
@@ -821,9 +1088,11 @@ export function act(S, action, ctx) {
   const sess = S.sessions[S.sessions.length - 1];
   if (sess && !sess.end) {
     sess.last = ctx.now;
-    if (!action.type.startsWith('session.') && action.type !== 'mo.nudge') {
-      sess.actions++;
-      // "active minutes": clock minutes in which the player actually did something
+    const did = !action.type.startsWith('session.') && action.type !== 'mo.nudge';
+    if (did) sess.actions++;
+    // "active minutes": clock minutes in which the player actually did something — an action, or
+    // typing/clicking reported by the heartbeat (writing a draft is minutes of work with no action).
+    if (did || (action.type === 'session.beat' && action.active === true)) {
       const m = Math.floor((ctx.now - sess.start) / 60000);
       if (m !== sess.lastActiveMin) { sess.activeMin = (sess.activeMin || 0) + 1; sess.lastActiveMin = m; }
     }
@@ -852,7 +1121,8 @@ export function view(S, ctx) {
     };
   });
   const q = (pool) => (x) => { const def = pool.find((d) => d.id === x.id); return def ? { id: x.id, text: def.text, goal: def.goal, progress: x.done ? def.goal : questProgress(S, def, x), done: x.done, reward: def.reward, go: def.go } : null; };
-  const daily = S.daily ? { day: S.daily.day, chest: S.daily.chest, quests: S.daily.quests.map(q(DAILY_POOL)).filter(Boolean) } : null;
+  const daily = S.daily ? { day: S.daily.day, chest: S.daily.chest, quests: S.daily.quests.map(q(DAILY_POOL)).filter(Boolean), encore: S.daily.encore ? { n: S.daily.encore.n, chest: S.daily.encore.chest, reward: ENCORE_CHEST, quests: S.daily.encore.quests.map(q(ENCORE_POOL)).filter(Boolean) } : null } : null;
+  const loot = { chests: S.chests.map((c) => ({ id: c.id, name: c.name })), packs: isUnlocked(S, 'cards') ? S.packs : 0, rarePacks: isUnlocked(S, 'cards') ? S.rarePacks : 0 };
   const weekly = S.weekly ? S.weekly.quests.map(q(WEEKLY_POOL)).filter(Boolean) : [];
   const heat = 1 + Math.min(10, Math.max(0, (S.bountyHeat?.n || 0))) * 0.1;
   const bounties = S.bounties.map(q(BOUNTY_POOL)).filter(Boolean).map((b) => ({ ...b, reward: { xp: Math.round(b.reward.xp * heat), coins: Math.round(b.reward.coins * heat) } }));
@@ -863,12 +1133,13 @@ export function view(S, ctx) {
   const fame = S.fame || { total: 0, gain: 0 };
   const sess = S.sessions[S.sessions.length - 1];
   const unread = S.inbox.filter((m) => !m.read).length;
+  for (const a of apps) if (a.id === 'series') a.unlocked = isUnlocked(S, 'series');
   const badges = { quests: S.chests.length, cards: (isUnlocked(S, 'cards') ? S.packs + S.rarePacks : 0), inbox: unread, studio: S.pieces.filter((p) => p.status === 'wip').length };
   return {
     level: { level: S.level, into: lv.into, need: lv.need, title: S.title || titleFor(S.level), rank: titleFor(S.level) },
     apps, features, nextUnlock, story, daily, weekly, bounties, bountyHeat: Math.round(heat * 10) / 10, achievements, skills, flow,
-    fame: { ...fame, tier: fameTier(fame.total) }, badges, objective: objective(S, { story, daily, bounties }),
-    session: sess ? { start: sess.start, xp: S.xp - sess.xpStart, actions: sess.actions, open: !sess.end } : null,
+    fame: { ...fame, tier: fameTier(fame.total) }, badges, loot, production: PRODUCTION, objective: objective(S, { story, daily, bounties }),
+    session: sess ? { start: sess.start, xp: S.xp - sess.xpStart, actions: sess.actions, open: !sess.end, minutes: Math.floor((ctx.now - sess.start) / 60000) } : null,
     trophies: { done: achievements.filter((a) => a.done).length, total: achievements.length },
     cardsTotal: ALL_CARDS.length, today: dayKey(ctx.now, S.profile.tz),
   };
@@ -876,8 +1147,6 @@ export function view(S, ctx) {
 
 function objective(S, V) {
   if (!S.profile.onboarded) return { text: 'Create your creator', go: 'onboard', cta: 'Start' };
-  if (S.chests.length) return { text: `${S.chests[0].name} — it's yours, open it`, sub: 'Loot waiting', go: 'quests', cta: 'Open chest' };
-  if (isUnlocked(S, 'cards') && S.packs + S.rarePacks > 0) return { text: `You have ${S.packs + S.rarePacks} unopened card pack${S.packs + S.rarePacks > 1 ? 's' : ''}`, sub: 'Loot waiting', go: 'cards', cta: 'Open pack' };
   const wip = S.pieces.find((p) => p.status === 'wip');
   const stageOf = (p) => (!p.hooks.length ? 'write the hook' : !p.draftDone ? 'draft it' : !p.packageDone ? 'package it' : !p.preflight ? 'run pre-flight' : 'ship or bank it');
   for (const ch of V.story) {
@@ -890,6 +1159,7 @@ function objective(S, V) {
   }
   if (wip) return { text: `Continue “${clip(wip.topic, 48)}”`, sub: `Next: ${stageOf(wip)}`, go: 'studio', pieceId: wip.id, cta: 'Continue' };
   const d = V.daily?.quests.find((x) => !x.done); if (d) return { text: d.text, sub: `Daily quest · +${d.reward.xp} XP · ${d.progress}/${d.goal}`, go: d.go, cta: 'Go' };
+  const en = V.daily?.encore?.quests.find((x) => !x.done); if (en) return { text: en.text, sub: `Encore · +${en.reward.xp} XP · ${en.progress}/${en.goal}`, go: en.go, cta: 'Go' };
   const b = V.bounties[0]; if (b) return { text: b.text, sub: `Bounty · +${b.reward.xp} XP`, go: b.go, cta: 'Go' };
   return { text: 'Start a new piece', sub: 'The page is blank. Fix that.', go: 'studio', cta: 'New piece' };
 }

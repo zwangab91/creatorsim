@@ -2,7 +2,7 @@
 export const G = {
   pid: null, meta: null, S: null, V: null,
   route: 'home', arg: null,
-  ui: { inputs: {}, gut: {}, scout: {}, teardown: {}, cards: { tab: 'hook' }, channels: {}, studio: {}, quests: {}, loggedOff: false },
+  ui: { inputs: {}, gut: {}, sprint: {}, series: {}, scout: {}, teardown: {}, cards: { tab: 'hook' }, channels: {}, studio: {}, quests: {}, loggedOff: false },
 };
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
