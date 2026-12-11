@@ -43,6 +43,8 @@ test('zh: S is reachable in Chinese', () => {
     scoreHook('油皮底妆93块扛10小时，第3样才19', { platform: 'rednote', kind: 'carousel', topic: '油皮平价底妆' }),
     scoreHook('油皮通勤底妆实测：93块带妆10小时，后悔没早买', { platform: 'bilibili', kind: 'video', topic: '油皮平价底妆' }),
     scoreHook('我用93块的底妆挤了30天早高峰，第3样后悔没早买', { platform: 'bilibili', kind: 'video', topic: '油皮平价底妆' }),
+    // the first row carries three figures (93块, 10小时, 19), which keeps it below S since Round 3; the same line with two does not
+    scoreHook('油皮底妆93块扛10小时，第3样最便宜', { platform: 'rednote', kind: 'carousel', topic: '油皮平价底妆' }),
   ];
   for (const r of rows) assert.ok(atLeast(r.grade, 'A'), `${r.grade} ${r.score}`);
   assert.ok(rows.some((r) => r.grade === 'S'));
@@ -449,7 +451,8 @@ test('hooks 3: why/what/how statements are not questions, and a line with the sh
   const a = scoreHook("What Earth's first month above 2°C does and doesn't tell us", ART);
   const b = scoreHook('Why this lead explosion in Iowa is so maddening', ART);
   assert.equal(a.type, 'curiosity'); assert.equal(b.type, 'curiosity');
-  assert.equal(classifyHook('How this lead explosion in Iowa was covered up'), 'how_to');
+  // an explainer ("How this X was covered up") is a curiosity move; a how-to is "How to…" / "How I…" (Round 3, item 9)
+  assert.equal(classifyHook('How this lead explosion in Iowa was covered up'), 'curiosity');
   assert.equal(classifyHook('Why do sourdough loaves collapse overnight'), 'question');
   assert.equal(classifyHook('Is it worth buying a stand mixer'), 'question');
   assert.equal(classifyHook('Can you really bake without a scale'), 'question');
@@ -689,4 +692,208 @@ test('real posts 20: explainLow says what a low-grading published title leans on
   assert.equal(topic.reliesOn, 'topic'); assert.match(topic.line, /topic/);
   assert.equal(explainLow("Clicking 'skip for now' at my first job quietly cost me $4,300. Here's the 10-minute fix.", { platform: 'youtube', kind: 'video' }), null);
   for (const x of [gta, zh, topic]) assert.ok(['topic', 'name', 'audience', 'format'].includes(x.reliesOn) && x.line.split(/[.。]\s*/).filter(Boolean).length <= 2);
+});
+
+// ── Round 3 playtest fixes ──────────────────────────────────────────────────────────────────────
+const XP = { platform: 'x', kind: 'post' };
+const SUB = { platform: 'substack', kind: 'article' };
+const nextGap = (score) => (score >= 80 ? 91 : score >= 68 ? 80 : score >= 55 ? 68 : 55) - score;
+
+test('r3 1: stacked figures earn nothing past the second and cost clarity (1, 2, 3 and 5 figures)', () => {
+  const f1 = scoreHook('I lost $4k. The one flag I got wrong:', XP);
+  const f2 = scoreHook('I lost $4k in 3 days. The one flag I got wrong:', XP);
+  const f3 = scoreHook('I lost $4k in 3 days and 70% of users. The one flag I got wrong:', XP);
+  const f5 = scoreHook('I lost $4k in 3 days, 70% of users in 2 weeks and 12 hours of sleep. The one flag I got wrong:', XP);
+  for (const r of [f1, f2]) {
+    assert.ok(!r.tips.some((x) => /figures in one line/.test(x)), r.tips.join(' | '));
+    assert.ok(!r.adjustments.some((a) => a.id === 'figures'));
+  }
+  assert.ok(f3.score < f2.score && f3.score <= 86, `3 figures ${f3.score} vs 2 figures ${f2.score}`);
+  assert.ok(f5.score < f3.score, `5 figures ${f5.score} vs 3 figures ${f3.score}`);
+  assert.notEqual(f5.grade, 'S'); assert.ok(f5.score < f2.score);
+  assert.ok(f3.dims.clarity < f2.dims.clarity && f5.dims.clarity < f3.dims.clarity);
+  assert.match(f3.tips[0], /3 figures/); assert.match(f5.tips[0], /5 figures/);
+  assert.match(f5.tips[0], /one or two/); assert.match(f5.tips[0], /keep the one that carries the claim/);
+  assert.equal(f5.adjustments.find((a) => a.id === 'figures').points, -14);
+  // a "from A to B" change is two figures at most, and the time it took belongs to it
+  for (const t of ['How I cut my LLM bill from $310 to $90 a month without changing models', "$0 to $1.2k MRR in 60 days by moving my tool's models to HuggingFace", 'From 14 hours to 40 minutes: my weekly release chore, automated with one shell script']) {
+    assert.ok(!scoreHook(t, XP).adjustments.some((a) => a.id === 'figures'), t);
+  }
+  // ordinals point at an item; they are not figures
+  assert.ok(!scoreHook('5 starter smells that mean nothing is wrong (number 3 fooled me for a week)', { platform: 'x', kind: 'thread' }).adjustments.some((a) => a.id === 'figures'));
+  const zh = scoreHook('油皮底妆93块扛10小时，第3样才19', { platform: 'rednote', kind: 'carousel', topic: '油皮平价底妆' });
+  assert.match(zh.tips[0], /3 个数字/);
+});
+
+test('r3 2: drill mode counts made-up figures half and never asks for a number', () => {
+  const src = 'GTA 6 delayed again to November 2026';
+  const line = 'GTA 6 cost me $400 in preorders and 3 weekends. The one setting I missed:';
+  const plain = scoreHook(line, XP);
+  const r = scoreHook(line, { ...XP, drill: { source: src } });
+  assert.deepEqual(r.drill.figures, ['$400', '3 weekends']);
+  assert.equal(r.drill.full, plain.score);
+  assert.ok(r.drill.bare < r.drill.full, JSON.stringify(r.drill));
+  assert.equal(r.score, Math.round((r.drill.full + r.drill.bare) / 2));
+  assert.equal(r.grade, ['D', 'C', 'B', 'A', 'S'][[55, 68, 80, 91].filter((x) => r.score >= x).length]);
+  assert.equal(r.why.drill, `Made-up figures count half in a drill: ${r.drill.full} with them, ${r.drill.bare} without.`);
+  for (const k of Object.keys(plain.dims)) assert.ok(r.dims[k] <= Math.max(plain.dims[k], 100));
+  // figures from the source are not placeholders; with none the result is unchanged
+  for (const [t, source] of [["GTA 6 delayed again. Here's the one thing Rockstar won't tell you", src], ['The Xiaomi 18 Fold crease is gone. Mine is not.', 'Xiaomi 18 Fold review: the crease is gone'], ['Nobody tells you the crease comes back', 'Xiaomi 18 Fold review']]) {
+    const a = scoreHook(t, XP); const b = scoreHook(t, { ...XP, drill: { source } });
+    assert.deepEqual(b.drill, { full: a.score, bare: a.score, figures: [] }, t);
+    assert.equal(b.score, a.score); assert.equal(b.grade, a.grade); assert.deepEqual(b.dims, a.dims); assert.deepEqual(b.why, a.why);
+  }
+  // the move is still read on the text as typed
+  assert.ok(hookTypeMatches("$0 to $1.2k MRR in 60 days by moving my tool's models to HuggingFace", 'result_first'));
+  assert.ok(hookTypeMatches('5 tools I stopped paying for this year', 'number_list'));
+  const ASK = /\b(?:add|put|give|pin)\b[^.]*\b(?:a number|one number|the number|a figure|one figure|a price|a count)\b|how many, how long|how long, how much|a time, a count|figure on it|number 3|加一个数字|加个数|给个量/i;
+  const lines = ['My API bill was out of control', 'How I plan a week of meals', 'Why does my sourdough collapse', 'Every model in my stack got replaced. Except one.', 'I lost the client', 'AI is getting a little out of control', '5 tools I stopped paying for', 'I quit my job', 'This is the only budgeting rule that works', '油皮底妆踩过的坑', 'I lost $4k in 3 days, 70% of users in 2 weeks and 12 hours of sleep. The one flag I got wrong:'];
+  for (const t of lines) for (const ctx of [XP, { platform: 'youtube', kind: 'video' }, SUB, { platform: 'rednote', kind: 'carousel' }]) {
+    const d = scoreHook(t, { ...ctx, drill: { source: 'A trending title' } });
+    for (const tip of d.tips) assert.ok(!ASK.test(tip) || /^I count \d+ figures/.test(tip), `${t} → ${tip}`);
+  }
+});
+
+test('r3 3: a line that already has its measure is not asked for one', () => {
+  const v = scoreHook('Then v1 served stale answers to the wrong users for a week. The fix was one embarrassing field in the cache key:', XP);
+  assert.match(v.why.specificity, /a week/);
+  assert.ok(!v.tips.some((x) => /No number in it|how much\?|Put a figure/.test(x)), v.tips.join(' | '));
+  const pct = scoreHook('I cut the API bill 70 percent', XP);
+  assert.match(pct.why.specificity, /a unit \(70 percent\)/);
+  const cut = scoreHook('I cut the API bill 70%', XP);
+  assert.match(cut.why.stakes, /gained \(“cut”\)/);
+  assert.ok(!cut.tips.some((x) => /What happened to the 70%/.test(x)), cut.tips.join(' | '));
+  const full = scoreHook('I cached every LLM call in my side project and cut the API bill 70%. Then v1 served stale answers to the wrong users for a week. The fix was one embarrassing field in the cache key:', XP);
+  assert.match(full.why.specificity, /a number \(70\)/);
+  assert.ok(!full.tips.some((x) => /No number/.test(x)));
+});
+
+test('r3 4: a change in money or time is the worth itself', () => {
+  for (const t of ['From 14 hours to 40 minutes: my weekly release chore, automated with one shell script', 'How I cut my LLM bill from $310 to $90 a month without changing models', "$0 to $1.2k MRR in 60 days by moving my tool's models to HuggingFace"]) {
+    const r = scoreHook(t, XP);
+    assert.match(r.why.stakes, /gained/, t);
+    assert.ok(!r.tips.some((x) => /what it was worth|What happened to the/.test(x)), `${t} → ${r.tips.join(' | ')}`);
+  }
+  assert.match(scoreHook('How I cut my LLM bill from $310 to $90 a month without changing models', XP).why.stakes, /“\$310 to \$90”/);
+});
+
+test('r3 5: an age is a detail, not an amount', () => {
+  const r = scoreHook('How I let Claude refactor a 6-year-old Flask app in 2 days', XP);
+  assert.ok(!r.tips.some((x) => /6-year/.test(x)), r.tips.join(' | '));
+  assert.ok(!/6-year/.test(r.why.stakes) && !/6 \/ 2/.test(r.why.curiosity), `${r.why.stakes} | ${r.why.curiosity}`);
+  assert.match(r.why.stakes, /2 days/); assert.match(r.why.specificity, /6-year-old/);
+  assert.ok(!/an amount/.test(scoreHook('Advice from a 20-year veteran of kitchen fires', XP).why.stakes));
+});
+
+test('r3 6: "Except one." is the held-back thing; "7B" is a name', () => {
+  const t = 'Every model in my stack got replaced by a 7B model on my laptop. Except one.';
+  const r = scoreHook(t, XP);
+  assert.match(r.why.curiosity, /held back \(“Except one”\)/);
+  assert.ok(!r.tips.some((x) => /hold one thing back|one beat earlier/i.test(x)), r.tips.join(' | '));
+  assert.ok(!/a number \(7\)/.test(r.why.specificity)); assert.match(r.why.specificity, /named thing \(7B\)/);
+  assert.ok(hookTypeMatches(t, 'curiosity'));
+  for (const x of ['Every tool on my desk is free. All but one.', 'I cut every subscription, with one exception.']) assert.ok(hookTypeMatches(x, 'curiosity'), x);
+});
+
+test('r3 7: the lever never claims a gain that cannot matter', () => {
+  const lines = ['Nobody on my team writes tests by hand anymore. It cost us one $4k outage to get there', 'I lost $4,300 to one line in my benefits portal.', 'Recall@5 went from 71% to 88%. The reason is a little embarrassing.', 'My RAG answers were wrong for a month. The fix was one normalization flag I had skipped.', 'What the new coffee study can and cannot tell you about living longer', 'i swear half the challenge of working on a team these days is figuring out which chat the decision was made in', LIN_LOOP, LIN_FLAT];
+  let checked = 0;
+  for (const t of lines) for (const [p, P] of Object.entries(PLATFORMS)) for (const k of P.kinds.map((x) => x.id || x)) {
+    const r = scoreHook(t, { platform: p, kind: k });
+    for (const tip of r.tips) {
+      const big = /Biggest lever: .*\+(\d+)/.exec(tip) || /最大的提升空间：.*\+(\d+)/.exec(tip);
+      if (big) { checked++; assert.ok(+big[1] >= 2 && +big[1] >= nextGap(r.score), `${p}/${k} ${r.score}: ${tip}`); }
+      const near = /^(\d+) points? from ([SABC])\./.exec(tip);
+      if (near && big) assert.ok(+big[1] >= +near[1], tip);
+    }
+    if (r.lever && r.lever.ceiling) assert.ok(r.tips.some((x) => /ceiling|到顶/.test(x)), r.tips.join(' | '));
+  }
+  assert.ok(checked > 10);
+});
+
+test('r3 8: a held-back referent or payoff is a curiosity move wherever it sits', () => {
+  assert.ok(hookTypeMatches('My RAG answers were wrong for a month. The fix was one normalization flag I had skipped.', 'curiosity'));
+  for (const t of ['I shipped it on Friday. The fix was one config flag.', "I read 400 logs. Here's the one pattern the logs made obvious.", 'Every contract has one line almost nobody reads.']) assert.ok(hookTypeMatches(t, 'curiosity'), t);
+  assert.ok(!hookTypeMatches('I baked bread on Sunday and it was fine.', 'curiosity'));
+});
+
+test('r3 9: explainers are not how-tos, observations are not stories', () => {
+  assert.equal(classifyHook('How a single tweet transformed the AI safety debate'), 'curiosity');
+  assert.equal(scoreHook('How a single tweet transformed the AI safety debate', XP).type, 'curiosity');
+  const obs = 'i swear half the challenge of working on a team these days is figuring out which chat the decision was made in';
+  assert.ok(['bold_claim', 'plain'].includes(classifyHook(obs)), classifyHook(obs));
+  assert.equal(scoreHook(obs, XP).type, classifyHook(obs));
+  assert.equal(classifyHook('How I plan a week of meals in 12 minutes'), 'how_to');
+  assert.equal(classifyHook('How to keep a starter alive on vacation'), 'how_to');
+  assert.equal(classifyHook('How you fold a fitted sheet in one move'), 'how_to');
+  assert.equal(classifyHook('I quit my job at 2 a.m. and slept for the first time in a week'), 'story');
+  assert.equal(classifyHook('The $4 grocery receipt that changed how I budget forever.'), classifyHook('The $4 grocery receipt that changed how I budget forever.'));
+});
+
+test('r3 10: letters joined to digits by dots or hyphens, and model sizes, are names', () => {
+  for (const [t, name] of [['PJ.2.1 is spreading faster than any variant this year', 'PJ.2.1'], ['GLP-1 may slow biological aging', 'GLP-1'], ['gpt-4o rewrote my tests overnight', 'gpt-4o'], ['My laptop runs a 7B model now', '7B']]) {
+    const r = scoreHook(t, XP);
+    assert.ok(!/a number/.test(r.why.specificity), `${t}: ${r.why.specificity}`);
+    assert.match(r.why.specificity, new RegExp(`named thing \\(${name.replace(/\./g, '\\.')}\\)`));
+  }
+  assert.match(scoreHook('Our ARR hit $4B in 2025', XP).why.specificity, /a unit \(\$4B\)/);
+});
+
+test('r3 C: article headlines are scored on why they matter, and precision reaches A', () => {
+  const precise = ["What a positive amyloid PET scan actually means for your risk of Alzheimer's", 'What the new coffee study can and cannot tell you about living longer', 'Why a 30% lower risk in a study of 171,000 adults can still mean almost nothing'];
+  for (const t of precise) for (const platform of ['substack', 'medium']) {
+    const r = scoreHook(t, { platform, kind: 'article' });
+    assert.ok(atLeast(r.grade, 'A'), `${t} → ${r.grade} ${r.score}`);
+    assert.ok(r.dims.stakes >= 80, `${t}: why it matters ${r.dims.stakes}`);
+    assert.deepEqual(r.labels, { stakes: 'Why it matters' });
+    assert.ok(!r.tips.some((x) => /Nothing is won or lost|money, time, a result, a reputation/.test(x)), r.tips.join(' | '));
+    assert.ok(r.why.curiosity.includes('honest open loop'), r.why.curiosity);
+    assert.deepEqual(r.stock, []);
+  }
+  const alarm = scoreHook('This brain scan result could destroy your future', SUB);
+  assert.ok(alarm.score <= scoreHook(precise[0], SUB).score, `${alarm.score}`);
+  assert.ok(scoreHook('Your risk (very little)', SUB).dims.stakes >= 60);
+  // no article ever gets the loss/gain tip; the article tip is about relevance
+  for (const t of ['The Peptide Craze', 'Notes on sourdough hydration', 'A history of the comma', 'Microplastics in the brain']) {
+    const r = scoreHook(t, SUB);
+    assert.ok(!r.tips.some((x) => /Nothing is won or lost/.test(x)), r.tips.join(' | '));
+  }
+  assert.ok(scoreHook('A history of the comma', SUB).tips.some((x) => /changes something for|can decide/.test(x)));
+  assert.ok(scoreHook('The comma is older than you think', SUB).tips.every((x) => !/money, time/.test(x)));
+  assert.deepEqual(scoreHook('I lost $4,300 to one line in my benefits portal.', XP).labels, {});
+});
+
+test('r3 11–13: promise words by stem, named things and glosses in drafts', () => {
+  const promise = 'understand what a positive result actually means for your risk';
+  const body = 'A positive amyloid PET scan worries people. In a 2023 cohort of 4,000 adults, most positives never developed dementia.\n\nWhat a positive result means\n\nPET scans (a kind of brain imaging using a radioactive tracer) show amyloid. Our RAG pipeline on gpt-4o, with low temperature settings, read 40 papers.\n\nUnderstanding this changes what you ask your doctor. What would you ask first?';
+  const ctx = { platform: 'substack', kind: 'article', promise, topic: 'amyloid PET scans' };
+  const a = scoreDraft(body, ctx);
+  const pa = +/(\d+)% of the promise/.exec(a.why.promise)[1];
+  assert.ok(pa >= 75, a.why.promise);
+  const note = a.notes.find((n) => n.kind === 'promise');
+  assert.ok(note && /risk/.test(note.note) && !/understand|mean|result/.test(note.note.split(':')[1] || ''), note && note.note);
+  const b = scoreDraft(body.replace('What would you ask first?', 'What would you ask first? Your risk is lower than it looks.'), ctx);
+  assert.ok(+/(\d+)% of the promise/.exec(b.why.promise)[1] > pa, b.why.promise);
+  assert.ok(b.dims.promise > a.dims.promise);
+  // named things: acronyms, names with digits
+  assert.ok(+/(\d+) named things?/.exec(a.why.substance)[1] >= 3, a.why.substance);
+  // a gloss within a few words counts
+  assert.ok(!a.notes.some((n) => n.kind === 'jargon' && /PET/.test(n.note)), JSON.stringify(a.notes.filter((n) => n.kind === 'jargon')));
+  const gl = 'Doctors now order more brain scans than ever. PET scans (a kind of brain imaging using a radioactive tracer) show amyloid years before symptoms. In a 2023 cohort of 4,000 adults, most positives never developed dementia.\n\nSo what does a positive mean for you? Ask your doctor what the scan can and cannot tell you.';
+  assert.ok(!scoreDraft(gl, SUB).notes.some((n) => n.kind === 'jargon' && /PET/.test(n.note)));
+  assert.ok(scoreDraft(gl.replace(' (a kind of brain imaging using a radioactive tracer)', ''), SUB).notes.some((n) => n.kind === 'jargon' && /PET/.test(n.note)));
+});
+
+test('r3 14: dropdowns alone cannot reach S; a real first reply opens it', () => {
+  const ctx = { platform: 'x', kind: 'post', topic: 'llm api costs', hook: 'I cut my LLM API bill 70% with one cache key field' };
+  const drop = scorePackage({ visual: 'chart', when: 'morning' }, ctx);
+  assert.ok(drop.score <= 86, `${drop.score}`); assert.notEqual(drop.grade, 'S');
+  assert.match(drop.tips[0], /first reply is where the link, the source or the bonus goes/);
+  const tags = scorePackage({ visual: 'chart', when: 'morning', tags: 'llm' }, ctx);
+  assert.notEqual(tags.grade, 'S');
+  const link = scorePackage({ visual: 'chart', when: 'morning', reply: 'https://x.com/a' }, ctx);
+  assert.notEqual(link.grade, 'S');
+  const real = scorePackage({ visual: 'chart', when: 'morning', reply: 'The cache key diff and the bill before and after: https://gist.github.com/x — the field was user_id.' }, ctx);
+  assert.equal(real.grade, 'S', `${real.score}`);
+  assert.notEqual(scorePackage({ visual: 'image', when: 'evening' }, { platform: 'x', kind: 'thread', topic: 'llm api costs' }).grade, 'S');
 });
