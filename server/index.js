@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Store } from './store.js';
-import { newPlayer, act, view, SPRINT, CALLS, XRAY_BUCKETS, GUT_LADDER, SET_REWARDS } from './engine/index.js';
+import { newPlayer, act, view, SPRINT, CALLS, XRAY_BUCKETS, GUT_LADDER, GUT_HINT_COST, SET_REWARDS } from './engine/index.js';
 import { publicPlatforms, PLATFORMS, KINDS } from './content/platforms.js';
 import { NICHES, ARCHETYPES, THEMES, SHOP, WHY_TAGS, PREFLIGHT, RARITY, SKILLS, PRODUCTION, DAILY_CHEST, ENCORE_CHEST } from './content/game.js';
 import { ALL_CARDS, ANGLE_TEMPLATES } from './content/index.js';
@@ -29,7 +29,7 @@ try { world = await import('./world/index.js'); } catch (e) {
 const META = {
   platforms: publicPlatforms(), kinds: KINDS, niches: NICHES, archetypes: ARCHETYPES, themes: THEMES, shop: SHOP, whyTags: WHY_TAGS,
   preflight: PREFLIGHT, rarity: RARITY, skills: SKILLS, cards: ALL_CARDS, hookTypes: HOOK_TYPES, hookGuide: HOOK_TYPE_GUIDE, packageFields: PACKAGE_FIELDS,
-  angles: ANGLE_TEMPLATES, sprint: SPRINT, calls: CALLS, gutLadder: GUT_LADDER, setRewards: SET_REWARDS, xrayBuckets: XRAY_BUCKETS.map(({ id, label }) => ({ id, label })), production: PRODUCTION, dailyChest: DAILY_CHEST, encoreChest: ENCORE_CHEST, grades: [['S', 91], ['A', 80], ['B', 68], ['C', 55]], caps: world.CAPS, composeText: Object.fromEntries(Object.values(PLATFORMS).map((p) => [p.id, p.compose('__TEXT__')])),
+  angles: ANGLE_TEMPLATES, sprint: SPRINT, calls: CALLS, gutLadder: GUT_LADDER, gutHintCost: GUT_HINT_COST, setRewards: SET_REWARDS, xrayBuckets: XRAY_BUCKETS.map(({ id, label }) => ({ id, label })), production: PRODUCTION, dailyChest: DAILY_CHEST, encoreChest: ENCORE_CHEST, grades: [['S', 91], ['A', 80], ['B', 68], ['C', 55]], caps: world.CAPS, composeText: Object.fromEntries(Object.values(PLATFORMS).map((p) => [p.id, p.compose('__TEXT__')])),
 };
 
 const uerr = (message, status = 400) => Object.assign(new Error(message), { user: true, status });
@@ -150,13 +150,50 @@ async function gutNext(S) {
     const clean = res.pairs.filter((p) => !grim(p.a.text) && !grim(p.b.text));
     const fair = clean.filter(fairPair);   // a call you can reason about: real gap, real sample, comparable time on the clock
     const base = fair.length >= 4 ? fair : clean;
-    let pairs = base.filter((p) => !seen.has(p.id)).slice(0, 14);
-    if (pairs.length < 3) { pairs = (base.length ? base : res.pairs).slice(0, 14); S.gut.seen = []; }
-    q = { pairs, current: null }; gutQueues.set(S.id, q);
+    let pool = base.filter((p) => !seen.has(p.id));
+    if (pool.length < 3) { pool = base.length ? base : res.pairs; S.gut.seen = []; }
+    // a newsletter or blog writer is dealt newsletters and articles first: there are only so many of those pairs, so they lead the queue
+    const writer = ['substack', 'medium', 'devto'].includes(String(S.profile.mains?.[0] || '').toLowerCase());
+    const own = writer ? pool.filter((p) => ['substack', 'medium', 'devto', 'hackernews'].includes(p.source)) : [];
+    const ordered = own.length >= 3 ? [...dealOrder(own), ...dealOrder(pool.filter((p) => !own.includes(p)))] : dealOrder(pool);
+    q = { pairs: ordered.slice(0, 14), current: null }; gutQueues.set(S.id, q);
   }
   q.current = q.pairs.shift();
   const c = q.current;
   return { id: c.id, source: c.source, sourceLabel: c.sourceLabel, metricLabel: c.metricLabel, kind: c.kind || 'post', context: c.context || null, sameAuthor: !!c.sameAuthor, evergreen: !!c.evergreen, a: { text: c.a.text, author: c.a.author || null, ageDays: c.a.ageDays ?? null }, b: { text: c.b.text, author: c.b.author || null, ageDays: c.b.ageDays ?? null }, left: q.pairs.length };
+}
+// A deal the player can get better at. Every pair is read by the Lab before it is dealt: rounds where the stronger
+// wording really did win come first, widest gap first, so the calls start readable and get finer. About one round in
+// four is a wildcard (the Lab cannot split the lines, or the better-written one lost); those never break a streak.
+function dealOrder(pool) {
+  const read = [], wild = [];
+  for (const p of pool) {
+    const w = p.a.value >= p.b.value ? 'a' : 'b'; const lab = labRead(p, w);
+    const gap = Math.abs((lab.a?.score || 0) - (lab.b?.score || 0));
+    if (lab.pick && lab.right && gap >= 6) read.push({ p, gap }); else wild.push({ p, gap });
+  }
+  if (read.length < 4) return pool;
+  read.sort((x, y) => y.gap - x.gap);
+  // easiest third first, then the rest in a shuffled order so a session is not a strict staircase
+  const easy = read.slice(0, Math.ceil(read.length / 3)), rest = read.slice(easy.length).sort(() => Math.random() - 0.5);
+  const order = [...easy, ...rest].map((x) => x.p); const out = []; let wi = 0;
+  wild.sort(() => Math.random() - 0.5);
+  for (let i = 0; i < order.length; i++) { out.push(order[i]); if (i % 3 === 2 && wi < wild.length) out.push(wild[wi++].p); }
+  return out;
+}
+const HINT_EN = { specificity: 'how specific each line is: names, numbers, exact things', curiosity: 'how big a question each line leaves open', stakes: 'what each line puts at stake for the person reading', clarity: 'how cleanly each line reads on one pass', fit: 'how well each line fits the format: its length and shape' };
+const HINT_ZH = { specificity: '具体程度：名字、数字、确切的东西', curiosity: '留下的悬念有多大', stakes: '对读者来说利害有多大', clarity: '一遍读下来顺不顺', fit: '长度和形式合不合这个平台' };
+function gutHint(S) {
+  const q = gutQueues.get(S.id); const c = q?.current; if (!c) throw uerr('Deal a round first.');
+  if (c.hint) return c.hint;
+  const [platform, kind] = LAB_CTX[c.source] || ['x', 'post'];
+  const sa = SC.scoreHook(c.a.text, { platform, kind }), sb = SC.scoreHook(c.b.text, { platform, kind }); const zh = sa.lang === 'zh';
+  const top = Object.keys(HINT_EN).map((k) => [k, Math.abs((sa.dims?.[k] || 0) - (sb.dims?.[k] || 0))]).sort((x, y) => y[1] - x[1])[0];
+  const text = !top || top[1] < 8
+    ? (zh ? '实验室看这两句文案几乎分不出高下：这一局多半是选题、时机或封面决定的。猜错不会断连胜。' : 'The Lab can barely separate these two on wording. This one was probably decided by topic, timing or packaging, and a miss here will not break your streak.')
+    : (zh ? `两句差得最多的地方：${HINT_ZH[top[0]]}。哪一句在这点上更强，由你来判断。` : `Where these two lines differ most: ${HINT_EN[top[0]]}. Which one is stronger there is your call.`);
+  c.hint = { text, dim: top && top[1] >= 8 ? top[0] : null };
+  return c.hint;
 }
 function gutAnswer(S, body, events) {
   const q = gutQueues.get(S.id); const c = q?.current;
@@ -172,7 +209,7 @@ function gutAnswer(S, body, events) {
   const soft = !lab.pick ? 'tie' : !lab.right ? 'upset' : null;
   const out = run(S, { type: 'gut.result', correct, source: c.source, pairId: c.id, stake: body.stake, lab: lab.pick ? lab.right : null, soft });
   events.push(...out.events);
-  return { correct, winner, held: !!out.result?.held, save: out.result?.save || null, note: c.note || ageNote(c) || null, lab, sameAuthor: !!c.sameAuthor, kind: c.kind || 'post', a: c.a, b: c.b, metricLabel: c.metricLabel, ratio: Math.round((Math.max(c.a.value, c.b.value) / Math.max(1, Math.min(c.a.value, c.b.value))) * 10) / 10, streak: S.gut.streak, typeA: classifyHook(c.a.text), typeB: classifyHook(c.b.text) };
+  return { correct, winner, wild: soft, hinted: !!c.hint, held: !!out.result?.held, save: out.result?.save || null, note: c.note || ageNote(c) || null, lab, sameAuthor: !!c.sameAuthor, kind: c.kind || 'post', a: c.a, b: c.b, metricLabel: c.metricLabel, ratio: Math.round((Math.max(c.a.value, c.b.value) / Math.max(1, Math.min(c.a.value, c.b.value))) * 10) / 10, streak: S.gut.streak, typeA: classifyHook(c.a.text), typeB: classifyHook(c.b.text) };
 }
 
 // A Gut Check call should be winnable by reading the two lines. Three things make it a coin flip instead:
@@ -348,6 +385,7 @@ const routes = {
     S.gut.seen = [...(S.gut.seen || []), c.id].slice(-400); gq.current = null;
     return pack(S, out.events, { pair: await gutNext(S), free: out.result.free });
   },
+  'POST /api/gut/hint': async (q, body) => { const S = getPlayer(body.pid); const gq = gutQueues.get(S.id); if (!gq?.current) throw uerr('Deal a round first.'); const paid = !!gq.current.hint; const out = paid ? { events: [] } : run(S, { type: 'gut.hint' }); return pack(S, out.events, { hint: gutHint(S) }); },
   'POST /api/gut/answer': async (q, body) => { const S = getPlayer(body.pid); const events = []; const reveal = gutAnswer(S, body, events); return pack(S, events, { reveal }); },
   // Developer aid (off unless CREATORSIM_DEV=1): jump a test save forward to exercise late-game screens.
   'POST /api/admin/grant': async (q, body) => {

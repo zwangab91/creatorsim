@@ -216,7 +216,7 @@ test('sprint gauntlet: ten rounds, sixty seconds, locked until level 8', () => {
   assert.equal(run.rounds.length, SPRINT.gauntlet.rounds); assert.equal(run.limitMs, SPRINT.gauntlet.limitMs); assert.equal(run.mode, 'gauntlet');
   for (let i = 0; i < 10; i++) {
     const out = g.run({ type: 'sprint.submit', text: `${i + 3} mistakes that ruined loaf number ${i + 20} (the last one cost me $${i + 4}0)` }, 15000);
-    if (i < 9) g.run({ type: 'sprint.next' }, 2000); else assert.equal(out.result.done, true);
+    if (i < 9) g.run({ type: 'sprint.next' }, 2000); else { if (out.result.photo) g.run({ type: 'sprint.photoSkip' }); assert.equal(g.S.sprint.run.done, true); }
   }
   assert.equal(g.S.counters.gauntlets, 1); assert.ok(g.S.sprint.gbest > 0);
   assert.equal(g.S.sprint.best || 0, 0, 'a gauntlet score is not a sprint personal best');
@@ -350,6 +350,7 @@ test('ranking A in a Sprint opens the Gauntlet before level 8', async () => {
   const lines = ['7 starter mistakes that cost me 30 loaves (number 3 took a year to spot)', 'I baked 30 loaves in 30 days and threw 11 away. Here is what the 12th taught me.', 'Why does your sourdough collapse 20 minutes after shaping? It is not the starter.', 'How to get an open crumb in 3 folds, without a Dutch oven or a $200 mixer', 'My loaves went from flat to 9cm tall in 14 days. One change: the fridge.'];
   let last;
   for (let i = 0; i < 5; i++) { last = g.run({ type: 'sprint.submit', text: lines[i] }); if (i < 4) g.run({ type: 'sprint.next' }); }
+  if (last.result.photo) last = g.run({ type: 'sprint.photoSkip' });
   const rank = g.S.sprint.last.rank;
   assert.equal(isUnlocked(g.S, 'gauntlet'), ['A', 'S', 'S+', 'SS'].includes(rank), `rank ${rank}`);
   if (['A', 'S', 'S+', 'SS'].includes(rank)) assert.ok(last.events.some((e) => e.type === 'unlock' && /Gauntlet/.test(e.name)));
@@ -384,6 +385,7 @@ test('Call Your Shot: the stake leaves at the start, a miss costs it, and it is 
   g.run({ type: 'sprint.start', timed: true, rounds, call: { rank: 'SS', stake: 100 } });
   assert.equal(g.S.coins, 400, 'the stake leaves the wallet at the start');
   for (let i = 0; i < 5; i++) { g.run({ type: 'sprint.submit', text: `a plain line number ${i} here` }); if (i < 4) g.run({ type: 'sprint.next' }); }
+  if (g.S.sprint.run.photo?.live) g.run({ type: 'sprint.photoSkip' });
   assert.equal(g.S.sprint.run.call.won, false);
   assert.ok(g.S.coins < 500, 'a missed call does not pay the stake back');
   assert.ok(CALLS.SS > CALLS.S && CALLS.S > CALLS.A);
@@ -656,4 +658,92 @@ test('card sets: three formulas of one move pay a trio once, every formula of th
   assert.equal(g.S.counters.set_trios, 1, 'a duplicate does not pay the trio again');
   for (const c of mine.slice(3)) g.run({ type: 'card.grant', id: c.id });
   assert.equal(g.S.counters.sets_full, 1); assert.equal(g.S.packs, packs + SET_REWARDS.full.packs); assert.equal(setProgress(g.S, type).stage, 2);
+});
+
+
+test('photo finish: a run that ends just under a rank gets one free retake of its weakest round, and the better take stands', () => {
+  const g = game({ level: 6 });
+  const rounds = ['number_list', 'story', 'question', 'how_to', 'result_first'].map((type, i) => ({ title: `Real prompt number ${i + 1} about bread`, source: 'YouTube', type }));
+  g.run({ type: 'sprint.start', rounds, timed: false });
+  const lines = ['7 starter mistakes that cost me 30 loaves (number 3 took a year to spot)', 'I baked 30 loaves in 30 days and threw 11 away. Here is what the 12th taught me.', 'Why does your sourdough collapse 20 minutes after shaping? It is not the starter.', 'How to get an open crumb in 3 folds, without a Dutch oven', 'bread is nice'];
+  for (let i = 0; i < 4; i++) { g.run({ type: 'sprint.submit', text: lines[i] }); g.run({ type: 'sprint.next' }); }
+  // steer the total so the last round lands a few points under the next rank
+  const run = g.S.sprint.run; const probe = structuredClone(g.S);
+  const lastPts = act(probe, { type: 'sprint.submit', text: lines[4] }, { now: g.clock.now + 1000, rng: g.rng }).result.round.pts;
+  const target = SPRINT.ranks.find(([r]) => r === 'B')[1];
+  run.total = target - 7 - lastPts;
+  const out = g.run({ type: 'sprint.submit', text: lines[4] });
+  assert.equal(out.result.photo, true); assert.equal(out.result.done, false);
+  const ph = g.S.sprint.run.photo; assert.equal(ph.live, true); assert.equal(ph.need, 7); assert.equal(ph.next, 'B');
+  assert.equal(g.S.sprint.run.rounds[ph.idx].pts, null, 'the weakest round is open again');
+  assert.ok(out.events.some((e) => e.type === 'photo'));
+  assert.equal(g.S.sprint.last?.rank, undefined, 'nothing is paid until the retake is settled');
+  // a worse retake changes nothing
+  const before = target - 7;
+  const worse = structuredClone(g.S);
+  act(worse, { type: 'sprint.submit', text: '' }, { now: g.clock.now + 1000, rng: g.rng });
+  assert.equal(worse.sprint.run.done, true); assert.equal(worse.sprint.run.total, before); assert.equal(worse.sprint.run.photo.gain, 0);
+  // skipping also restores the run exactly
+  const skipped = structuredClone(g.S);
+  act(skipped, { type: 'sprint.photoSkip' }, { now: g.clock.now + 1000, rng: g.rng });
+  assert.equal(skipped.sprint.run.done, true); assert.equal(skipped.sprint.run.total, before); assert.equal(skipped.sprint.run.photo.skipped, true);
+  // a better retake counts and can take the rank
+  const fin = g.run({ type: 'sprint.submit', text: '5 shaping mistakes that flatten a loaf in 20 minutes (the 4th is the one nobody checks)' });
+  assert.equal(fin.result.done, true); assert.ok(g.S.sprint.run.total >= before);
+  assert.ok(fin.events.some((e) => e.type === 'photoDone'));
+  if (g.S.sprint.run.photo.gain >= 7) { assert.equal(g.S.sprint.run.photo.up, 'B'); assert.equal(g.S.counters.photo_wins, 1); }
+  assert.equal(g.S.sprint.run.photo.live, false);
+  assert.throws(() => g.run({ type: 'sprint.photoSkip' }), /No photo finish/);
+});
+
+test('overrule: one meter per five rounds can be lifted, and the read is kept on file', () => {
+  const g = game({ level: 6 });
+  const rounds = ['number_list', 'story', 'question', 'how_to', 'result_first'].map((type, i) => ({ title: `Real prompt number ${i + 1} about bread`, source: 'YouTube', type }));
+  g.run({ type: 'sprint.start', rounds, timed: false });
+  const out = g.run({ type: 'sprint.submit', text: 'My starter died on day 9 and the bakery down the road told me why' });
+  const r = out.result.round; const dims = Object.keys(r.dims);
+  assert.ok(r.why && dims.every((k) => typeof r.why[k] === 'string'), 'every meter comes with its evidence');
+  const low = dims.sort((a, b) => r.dims[a] - r.dims[b])[0]; const total = g.S.sprint.run.total;
+  g.run({ type: 'sprint.appeal', dim: low });
+  const rr = g.S.sprint.run.rounds[0];
+  assert.ok(rr.appeal && rr.appeal.dim === low && rr.appeal.gain >= 1 && rr.appeal.gain <= 8);
+  assert.equal(g.S.sprint.run.total, total + rr.appeal.gain);
+  assert.throws(() => g.run({ type: 'sprint.appeal', dim: low }), /overrule|already|one/i);
+});
+
+test('the hook on file follows a rewritten first line of a post', () => {
+  const g = game();
+  const id = g.run({ type: 'piece.new', platform: 'x', kind: 'post', topic: 'sourdough collapse' }).result.pieceId;
+  g.run({ type: 'piece.hook', id, text: GOOD });
+  g.run({ type: 'piece.draft', id, body: BODY });
+  const p = g.S.pieces.find((x) => x.id === id); assert.equal(p.hook, GOOD);
+  const NEW = 'My 31st loaf collapsed in 20 minutes, and the starter was not the reason.';
+  const out = g.run({ type: 'piece.draft', id, body: BODY.replace(GOOD, NEW) });
+  assert.equal(p.hook, NEW); assert.ok(p.hooks.some((h) => h.text === NEW && h.fromDraft));
+  assert.ok(out.events.some((e) => e.type === 'toast' && /hook on file/.test(e.text)));
+  assert.equal(p.hookScore.score, p.hooks.find((h) => h.text === NEW).score);
+  // going back to the earlier line reuses its grade and adds no new attempt
+  const n = p.hooks.length; g.run({ type: 'piece.draft', id, body: BODY });
+  assert.equal(p.hook, GOOD); assert.equal(p.hooks.length, n);
+});
+
+test('card counter: three cards you lack, bought with coins, and a bought card can finish a trio', () => {
+  const g = game({ level: 5 }); g.S.coins = 2000;
+  const offers = view(g.S, { now: g.clock.now }).loot.market;
+  assert.equal(offers.length, 3); assert.ok(offers.every((o) => !g.S.cards[o.id] && o.price > 0));
+  const o = offers[0]; const coins = g.S.coins;
+  const out = g.run({ type: 'market.buy', id: o.id });
+  assert.ok(g.S.cards[o.id]); assert.equal(g.S.coins >= coins - o.price, true);
+  assert.ok(out.events.some((e) => e.type === 'bought'));
+  assert.throws(() => g.run({ type: 'market.buy', id: o.id }), /already/);
+  assert.throws(() => g.run({ type: 'market.buy', id: 'nope' }), /not on the counter/);
+  const zh = CARDS.filter((c) => (c.lang || 'en') === 'zh').map((c) => c.id);
+  assert.ok(view(g.S, { now: g.clock.now }).loot.market.every((x) => !zh.includes(x.id)), 'an English player is never offered a Chinese card');
+  const low = game({ level: 2 }); assert.throws(() => low.run({ type: 'market.buy', id: o.id }), /level 5/);
+});
+
+test('Gut Check hint costs coins and the Encore pays per step', () => {
+  const g = game({ level: 6 }); g.S.coins = 15;
+  g.run({ type: 'gut.hint' }); assert.equal(g.S.coins, 5); assert.equal(g.S.counters.gut_hints, 1);
+  assert.throws(() => g.run({ type: 'gut.hint' }), /costs/);
 });

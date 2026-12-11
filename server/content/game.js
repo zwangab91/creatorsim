@@ -41,7 +41,8 @@ export function levelFromXp(xp) {
 
 export const TITLES = [
   [1, 'Lurker'], [2, 'First-Timer'], [3, 'Poster'], [4, 'Regular'], [5, 'Up-and-Comer'], [6, 'Craftsperson'],
-  [8, 'Rising Voice'], [10, 'Pro'], [13, 'Headliner'], [16, 'Tastemaker'], [20, 'Icon'], [25, 'Legend'], [30, 'Myth'],
+  [7, 'Wordsmith'], [8, 'Rising Voice'], [9, 'Storyteller'], [10, 'Pro'], [11, 'Showrunner'], [12, 'Closer'], [13, 'Headliner'], [14, 'Crowd Favourite'], [15, 'Fixture'],
+  [16, 'Tastemaker'], [18, 'Household Name'], [20, 'Icon'], [25, 'Legend'], [30, 'Myth'],
 ];
 export function titleFor(level) { let t = TITLES[0][1]; for (const [l, n] of TITLES) if (level >= l) t = n; return t; }
 
@@ -71,7 +72,7 @@ export const FEATURES = [
   { id: 'callshot', name: 'Call Your Shot', level: 10, where: 'It is the wager row above the Start button in Sprint', blurb: 'Bet coins on the rank you will hit in a timed Sprint. Call it right and it pays up to 8 times the stake.' },
   { id: 'encore2', name: 'Double Encore', level: 12, where: 'It shows up after you open an Encore chest', blurb: 'A second Encore board every day, with a rare chest.' },
 ];
-export const LEVEL_REWARDS = { 2: { packs: 1 }, 3: { coins: 50 }, 4: { packs: 1 }, 5: { coins: 100 }, 6: { packs: 1, rare: 1 }, 7: { coins: 150, packs: 1 }, 8: { packs: 1, rare: 1 }, 9: { coins: 200, packs: 1 }, 10: { packs: 2, rare: 1 } };
+export const LEVEL_REWARDS = { 2: { packs: 1 }, 3: { coins: 50 }, 4: { coins: 70 }, 5: { coins: 100 }, 6: { rare: 1 }, 7: { coins: 150 }, 8: { packs: 1, rare: 1 }, 9: { coins: 200, packs: 1 }, 10: { packs: 2, rare: 1 } };
 export function levelReward(level) { return LEVEL_REWARDS[level] || (level % 5 === 0 ? { coins: 150 + level * 10, packs: 1, rare: 1 } : level % 2 === 0 ? { coins: 100 + level * 10, packs: 1 } : { coins: 120 + level * 10 }); }
 
 // Streak ladder: what showing up again tomorrow is worth. Visible on Home so the next rung is never a mystery.
@@ -95,7 +96,7 @@ export const CHAPTERS = [
       step('c1_b', 'Get a hook to grade B or better (rewrite if you need to)', 'hooks_b', 1, { xp: 40, coins: 10 }, { go: 'studio', abs: true }),
       step('c1_draft', 'Draft the piece', 'drafts', 1, { xp: 50, coins: 10 }, { go: 'studio', abs: true }),
       step('c1_package', 'Package it (title, tags, the works)', 'packages', 1, { xp: 40, coins: 10 }, { go: 'studio', abs: true }),
-      step('c1_done', 'Ship it for real — or bank it in the Vault', 'pieces_done', 1, { xp: 80, coins: 20, packs: 1 }, { go: 'studio', abs: true }),
+      step('c1_done', 'Ship it for real — or bank it in the Vault', 'pieces_done', 1, { xp: 80, coins: 40 }, { go: 'studio', abs: true }),
       step('c1_pack', 'Open your first card pack', 'packs_opened', 1, { xp: 20, coins: 5 }, { go: 'cards', abs: true, unlock: 'cards' }),
       step('c1_gut', 'Play 5 rounds of Gut Check', 'gut_played', 5, { xp: 50, coins: 15 }, { go: 'gut', abs: true, unlock: 'gut' }),
       step('c1_scout', 'Scout the real internet: save a trend angle or a real search to your Idea Bank', 'trend_ideas', 1, { xp: 40, coins: 10 }, { go: 'scout', abs: true, unlock: 'scout' }),
@@ -206,21 +207,23 @@ export const DAILY_CHEST = { xp: 100, coins: 50, packs: 1 };
 
 // Encore: an optional second board that opens after the daily chest. Bigger asks, better chest.
 export const ENCORE_POOL = [
-  { id: 'e_sprint', text: 'Finish 2 Hook Sprints', metric: 'sprints', goal: 2, reward: { xp: 70, coins: 40 }, go: 'sprint', needs: 'sprint' },
+  { id: 'e_sprint', text: 'Finish a Hook Sprint', metric: 'sprints', goal: 1, reward: { xp: 70, coins: 40 }, go: 'sprint', needs: 'sprint' },
   { id: 'e_sprintb', text: 'Score 360+ in a Hook Sprint (rank B)', metric: 'sprint_b_runs', goal: 1, reward: { xp: 70, coins: 40 }, go: 'sprint', needs: 'sprint' },
-  { id: 'e_gut', text: 'Call 8 Gut Checks correctly', metric: 'gut_correct', goal: 8, reward: { xp: 70, coins: 40 }, go: 'gut', needs: 'gut' },
+  { id: 'e_gut', text: 'Call 4 Gut Checks correctly', metric: 'gut_correct', goal: 4, reward: { xp: 70, coins: 40 }, go: 'gut', needs: 'gut' },
   { id: 'e_gutrun', text: 'Reach a 5-streak in Gut Check', metric: 'gut_run5', goal: 1, reward: { xp: 80, coins: 45 }, go: 'gut', needs: 'gut' },
-  { id: 'e_hooka', text: 'Write 2 hooks graded A or better', metric: 'hooks_a', goal: 2, reward: { xp: 70, coins: 40 }, go: 'studio' },
-  { id: 'e_teardown', text: 'Tear down 2 real hits', metric: 'teardowns', goal: 2, reward: { xp: 80, coins: 45 }, go: 'teardown', needs: 'teardown' },
-  { id: 'e_notes', text: 'Clear 3 editor\'s notes on a draft', metric: 'notes_fixed', goal: 3, reward: { xp: 70, coins: 40 }, go: 'studio' },
+  { id: 'e_hooka', text: 'Write a hook graded A or better', metric: 'hooks_a', goal: 1, reward: { xp: 70, coins: 40 }, go: 'studio' },
+  { id: 'e_teardown', text: 'Tear down a real hit', metric: 'teardowns', goal: 1, reward: { xp: 80, coins: 45 }, go: 'teardown', needs: 'teardown' },
+  { id: 'e_notes', text: 'Clear 2 editor\'s notes on a draft', metric: 'notes_fixed', goal: 2, reward: { xp: 70, coins: 40 }, go: 'studio' },
   { id: 'e_dare', text: 'Beat an editor\'s dare on a draft graded A or S', metric: 'dares_done', goal: 1, reward: { xp: 80, coins: 45 }, go: 'vault' },
-  { id: 'e_redpen', text: 'Fix 3 red-pen notes on a second pass', metric: 'redpen_fixed', goal: 3, reward: { xp: 80, coins: 45 }, go: 'vault' },
-  { id: 'e_ideas', text: 'Bank 4 ideas (Scout, Sprint keeps, or your own)', metric: 'ideas', goal: 4, reward: { xp: 60, coins: 35 }, go: 'scout', needs: 'scout' },
-  { id: 'e_words', text: 'Write 250 more words', metric: 'words', goal: 250, reward: { xp: 70, coins: 40 }, go: 'studio' },
+  { id: 'e_redpen', text: 'Fix 2 red-pen notes on a second pass', metric: 'redpen_fixed', goal: 2, reward: { xp: 80, coins: 45 }, go: 'vault' },
+  { id: 'e_ideas', text: 'Bank 2 ideas (Scout, Sprint keeps, or your own)', metric: 'ideas', goal: 2, reward: { xp: 60, coins: 35 }, go: 'scout', needs: 'scout' },
+  { id: 'e_words', text: 'Write 150 more words', metric: 'words', goal: 150, reward: { xp: 70, coins: 40 }, go: 'studio' },
   { id: 'e_remix', text: 'Remix a finished piece for another platform', metric: 'remixes', goal: 1, reward: { xp: 70, coins: 40 }, go: 'vault', needs: 'remix' },
   { id: 'e_episode', text: 'Plan 3 episodes for a series', metric: 'series_plans', goal: 3, reward: { xp: 60, coins: 35 }, go: 'series', needs: 'series' },
 ];
 export const ENCORE_CHEST = { xp: 120, coins: 80, rare: 1 };
+// The Encore is a short set: each number pays on its own, in the order you finish them, and the third opens the chest.
+export const ENCORE_STEPS = [{ packs: 1 }, { coins: 60 }];
 
 // Bounties: endless short contracts. Completing one draws another.
 export const BOUNTY_POOL = [

@@ -508,6 +508,7 @@ async function blueskyHotPool(run) {
 /** Is the player's own medium the short text post? (`mains` = their platform ids.) */
 export const wantsShortText = (mains) => Array.isArray(mains) && mains.some((m) => SHORT_TEXT_PLATFORMS.includes(String(m).toLowerCase()));
 /** Does the player make vertical short video (TikTok, Reels)? Then YouTube Shorts from their niche is their playground. */
+export const wantsLongform = (mains) => Array.isArray(mains) && ['substack', 'medium', 'devto'].includes(String(mains[0] || '').toLowerCase());
 export const wantsShortVideo = (mains) => Array.isArray(mains) && mains.some((m) => SHORT_VIDEO_PLATFORMS.includes(String(m).toLowerCase()));
 
 /** Original posts from the niche's Bluesky accounts. group = one account, so pairs are "same account, recent posts". */
@@ -714,7 +715,8 @@ export async function getTrends({ niche = 'general', lang = 'en', limit = 40, ge
       ];
       generalBuckets = boards.map((b) => ({ ...b, items: b.items.filter((x) => x.general) }));
     } else {
-      const lf = LONGFORM_SHARE[n] ?? 0.15;
+      // a newsletter or blog writer gets mostly newsletter and article rounds: their own medium, not YouTube titles
+      const lf = wantsLongform(mains) ? Math.max(0.65, LONGFORM_SHARE[n] ?? 0.15) : (LONGFORM_SHARE[n] ?? 0.15);
       const short = wantsShortText(mains);
       const clips = wantsShortVideo(mains);
       const [yt, ss, comm, med, masto, general, hot, posts] = await Promise.all([

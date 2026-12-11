@@ -55,19 +55,21 @@ function burst() {
 // One action can complete a story step, two quests and a trophy at once. Rewards are
 // stacked into a single toast so the screen stays readable; modals keep a fixed order.
 function handleEvents(events = []) {
-  // Focus mode: nothing covers the page. One XP line, at most two reward lines, levels and banked pieces as a line each.
+  // Focus mode: nothing covers the page and one line per action. XP, what the action did to the work, and a count of
+  // everything else (trophies, quests, loot, skills), which is filed under Activity on Home instead of shown.
   const focus = !!G.S?.settings?.focus;
+  const WORK = new Set(['unlock', 'redpenFixed', 'redpenClean', 'redpenPass', 'dareDone', 'notesFixed', 'headliner', 'callshot', 'stake']);
   const xp = events.filter((e) => e.type === 'xp');
-  if (xp.length && focus) {
-    toast(`<b class="xpn">+${xp.reduce((a, e) => a + e.amount, 0)} XP</b>`, 'xp', 2600);
-  } else if (xp.length) {
+  if (xp.length && !focus) {
     const total = xp.reduce((a, e) => a + e.amount, 0);
     const reasons = xp.slice(0, 5).map((e) => `${esc(e.reason)} +${e.amount}${e.flow > 1 ? ` <span class="mult" title="Flow bonus">Flow ×${e.flow}</span>` : ''}${e.skillPct > 0 ? ` <span class="mult skillmult" title="${esc(e.skill || 'Skill')} skill bonus">+${e.skillPct}% skill</span>` : ''}`).join('<br>') + (xp.length > 5 ? `<br>+${xp.length - 5} more` : '');
     toast(`<b class="xpn">+${total} XP</b><div class="small">${reasons}</div>`, 'xp'); SFX.xp();
   }
   const lines = []; let sfx = null; let confetti = false; let cls = 'quest';
-  const line = (icon, head, sub) => lines.push(`<div class="rl"><b>${icon} ${head}</b>${sub ? `<div class="small">${sub}</div>` : ''}</div>`);
+  const work = []; let cur = null;
+  const line = (icon, head, sub) => { const h = `<div class="rl"><b>${icon} ${head}</b>${sub ? `<div class="small">${sub}</div>` : ''}</div>`; lines.push(h); if (cur && WORK.has(cur.type)) work.push(h); };
   for (const e of events) {
+    cur = e;
     if (e.type === 'quest') { line(e.boss ? '☠' : e.kind === 'story' ? '★' : e.kind === 'daily' ? '☀' : e.kind === 'weekly' ? '📅' : e.kind === 'encore' ? '✦' : '◆', `${e.boss ? 'BOSS DOWN' : e.kind === 'story' ? 'Story step' : e.kind === 'daily' ? 'Daily quest' : e.kind === 'weekly' ? 'Weekly quest' : e.kind === 'encore' ? 'Encore quest' : 'Bounty'}: ${esc(e.text)}`, `${esc(rewardText(e.reward))}${e.heat > 1 ? ` · heat ×${e.heat}` : ''}`); sfx = 'quest'; }
     else if (e.type === 'achievement') { line('🏆', `Trophy: ${esc(e.name)}`, `${esc(e.blurb)} · +${e.coins}¢`); }
     else if (e.type === 'unlock') { line('🔓', `Unlocked: ${esc(e.name)}`, esc(e.blurb)); cls = 'unlock'; }
@@ -93,10 +95,13 @@ function handleEvents(events = []) {
     else if (e.type === 'toast') { toast(esc(e.text), e.tone || ''); if (e.tone === 'bad') SFX.bad(); }
     else if (e.type === 'followers' && e.delta) toast(`<b>${e.delta > 0 ? '▲ +' : '▼ '}${num(e.delta)} on ${esc(e.name)}</b><div class="small">Now ${num(e.total)} — real people.</div>`, e.delta > 0 ? 'quest' : '');
     else if (e.type === 'bought') toast(`<b>Bought ${esc(e.name)}</b><div class="small">−${e.price}¢</div>`);
+    else if (e.type === 'photo') { toast(`<b>📸 Photo finish</b><div class="small">${e.need} point${e.need === 1 ? '' : 's'} short of rank ${esc(e.rank || e.next)}. One free retake of round ${e.round}.</div>`, 'quest', 7000); sfx = 'quest'; }
+    else if (e.type === 'photoDone') toast(e.gain > 0 ? `<b>📸 Retake +${e.gain}</b><div class="small">${e.up ? `That took rank ${esc(e.up)}.` : 'Closer, and nothing lost.'}</div>` : '<b>📸 The first take stood</b><div class="small">Nothing lost.</div>', e.up ? 'quest' : 'info', 5000);
     else if (e.type === 'sprintDone') { toast(`<b>⏱ ${e.total} pts — rank ${esc(e.rank)}</b><div class="small">${e.pb && e.prevBest ? `New personal best (was ${e.prevBest}). ` : ''}+${e.coins}¢</div>`, 'quest', 8000); if (e.pb || ['A', 'S', 'S+', 'SS'].includes(e.rank)) confetti = true; sfx = 'quest'; }
   }
-  if (lines.length && focus) {
-    toast(lines.slice(0, 2).join('') + (lines.length > 2 ? `<div class="small">+${lines.length - 2} more in Activity on Home</div>` : ''), `${cls} rewards`, 4200);
+  if (focus) {
+    const total = xp.reduce((a, e) => a + e.amount, 0); const rest = lines.length - work.length;
+    if (total || work.length || rest) toast(`${total ? `<b class="xpn">+${total} XP</b>` : ''}${work.slice(0, 2).join('')}${rest ? `<div class="small dim">${rest} reward${rest > 1 ? 's' : ''} filed under Activity</div>` : ''}`, work.length ? `${cls} rewards` : 'xp', work.length ? 4200 : 2600);
   } else if (lines.length) {
     const shown = lines.slice(0, 4).join('') + (lines.length > 4 ? `<div class="small">+${lines.length - 4} more — all of it is in Activity on Home</div>` : '');
     toast(shown, `${cls} rewards`, 6500 + Math.min(4, lines.length) * 1200);
@@ -105,7 +110,7 @@ function handleEvents(events = []) {
   if (confetti && !focus) burst();
   // Mo: one line per action, letters first
   const mos = events.filter((e) => e.type === 'mo'); const say = mos.find((e) => e.letter) || mos[0];
-  if (say) toast(`<span class="mo-av">${say.from === 'algo' ? '◌' : 'Mo'}</span><div>${esc(say.text)}</div>`, `mo ${say.from}`, 9000);
+  if (say && !focus) toast(`<span class="mo-av">${say.from === 'algo' ? '◌' : 'Mo'}</span><div>${esc(say.text)}</div>`, `mo ${say.from}`, 9000);
   // modals, always in the same order: what you made → what you earned → what you pulled
   for (const e of events.filter((x) => x.type === 'finished')) {
     if (focus && e.mode !== 'shipped') { toast(`<b>Banked: ${esc(e.craft.grade)} ${e.craft.score}</b><div class="small">“${esc(clip(e.topic, 60))}” is in the Vault.</div>`, 'quest', 5000); continue; }
@@ -310,6 +315,7 @@ const H = {
   openPack: (el) => act({ type: 'pack.open', rare: !!el.dataset.rare }),
   cardsTab: (el) => { G.ui.cards.tab = el.dataset.tab; render(); },
   buy: (el) => act({ type: 'shop.buy', item: el.dataset.item }),
+  marketBuy: (el) => act({ type: 'market.buy', id: el.dataset.id }),
   theme: (el) => act({ type: 'theme.set', id: el.dataset.id }),
   // channels
   link: async (el) => {
@@ -329,7 +335,7 @@ const H = {
   revenue: async (el) => { const f = form(el, 'revenue'); const d = await act({ type: 'revenue.add', amount: Number(f.amount), currency: f.currency, source: f.source }); if (d) dropKeep('rev:amount'), render(); },
   // gut check
   gutNext: async () => {
-    const ui = G.ui.gut; ui.loading = true; ui.error = null; ui.reveal = null; ui.why = null; ui.choice = null; ui.saved = false; render();
+    const ui = G.ui.gut; ui.loading = true; ui.error = null; ui.reveal = null; ui.why = null; ui.choice = null; ui.saved = false; ui.hint = null; render();
     try { const d = await api('/api/gut/next', { pid: G.pid }); ui.pair = d.pair; } catch (e) { ui.error = e.message; ui.pair = null; }
     ui.loading = false; render();
   },
@@ -341,9 +347,14 @@ const H = {
     } catch (e) { ui.error = e.message; }
     busy = false; render();
   },
+  gutHint: async () => {
+    const ui = G.ui.gut; if (busy || !ui.pair || ui.reveal || ui.hint) return; busy = true;
+    try { const d = await api('/api/gut/hint', { pid: G.pid }); setState(d); ui.hint = d.hint; handleEvents(d.events); } catch (e) { toast(esc(e.message), 'bad'); }
+    busy = false; render();
+  },
   gutSkip: async () => {
     const ui = G.ui.gut; if (busy || !ui.pair || ui.reveal) return; busy = true;
-    try { const d = await api('/api/gut/skip', { pid: G.pid }); setState(d); ui.pair = d.pair; ui.free = d.free; handleEvents(d.events); } catch (e) { toast(esc(e.message), 'bad'); }
+    try { const d = await api('/api/gut/skip', { pid: G.pid }); setState(d); ui.pair = d.pair; ui.free = d.free; ui.hint = null; handleEvents(d.events); } catch (e) { toast(esc(e.message), 'bad'); }
     busy = false; render();
   },
   gutSave: async () => { const d = await act({ type: 'gut.save' }, { noRender: true }); if (d) G.ui.gut.saved = true; render(); },
@@ -360,10 +371,12 @@ const H = {
   sprintSubmit: async () => {
     const run = G.S.sprint?.run; if (!run || run.done || run.rounds[run.idx].pts != null) return;
     const k = `sprint:${run.id}:${run.idx}`; const text = document.querySelector('[data-form="sprint"] textarea')?.value ?? keep(k, '');
-    G.ui.sprint.fired = `${run.id}:${run.idx}`;
+    G.ui.sprint.fired = `${run.id}:${run.idx}${run.photo?.live ? ':photo' : ''}`;
     const d = await act({ type: 'sprint.submit', text }, { force: true, noRender: true });
     if (d) { dropKeep(k); SFX.grade(); } render();
+    if (d && G.S.sprint?.run?.photo?.live) document.querySelector('[data-form="sprint"] textarea')?.focus();
   },
+  sprintPhotoSkip: async () => { await act({ type: 'sprint.photoSkip' }, { force: true }); },
   sprintNext: async () => { const d = await act({ type: 'sprint.next' }, { noRender: true }); if (d) { const run = G.S.sprint.run; G.ui.sprint.t0 = Date.now(); G.ui.sprint.key = `${run.id}:${run.idx}`; } render(); document.querySelector('[data-form="sprint"] textarea')?.focus(); },
   sprintKeep: (el) => act({ type: 'sprint.keep', i: Number(el.dataset.i) }),
   quietMo: async (el) => { await act({ type: 'profile.update', quietMo: el.dataset.on === '1' }); },
@@ -393,6 +406,7 @@ const H = {
     catch (e) { ui.bench = { pid: id, error: e.message }; }
     render();
   },
+  sprintAppeal: async (el) => { const d = await act({ type: 'sprint.appeal', dim: el.dataset.dim }); if (d) render(); },
   replyOpen: (el) => { const ui = G.ui.scout; ui.replyFor = ui.replyFor === el.dataset.id ? null : el.dataset.id; ui.angleFor = null; render(); },
   replyScore: async (el) => { const ui = G.ui.scout; const t = ui.items.find((x) => x.id === el.dataset.id); const f = form(el, 'reply'); const d = await act({ type: 'reply.submit', post: { title: t.title, url: t.url, source: t.sourceLabel, author: t.author, blurb: t.blurb }, text: f.text }, { noRender: true }); if (d?.result?.reply) (ui.replyRes ||= {})[t.id] = { ...d.result.reply, id: d.result.id }; render(); },
   replyPosted: async (el) => { const d = await act({ type: 'reply.posted', id: el.dataset.rid }); if (d) render(); },
@@ -534,7 +548,7 @@ setInterval(() => { const el = document.getElementById('sessclock'); if (el) { c
 setInterval(() => {
   const run = G.S?.sprint?.run; if (!run || run.done || !run.timed || G.route !== 'sprint') return;
   const r = run.rounds[run.idx]; if (!r || r.pts != null) return;
-  const ui = G.ui.sprint; const key = `${run.id}:${run.idx}`; const lim = run.limitMs || G.meta.sprint.limitMs;
+  const ui = G.ui.sprint; const key = `${run.id}:${run.idx}${run.photo?.live ? ':photo' : ''}`; const lim = run.limitMs || G.meta.sprint.limitMs;
   if (ui.key !== key) { ui.key = key; ui.t0 = Date.now() - Math.max(0, Math.min(lim, Date.now() - run.roundAt)); }
   const left = Math.max(0, lim - (Date.now() - ui.t0));
   const clock = document.getElementById('sprintclock'); const bar = document.getElementById('sprintbar');
