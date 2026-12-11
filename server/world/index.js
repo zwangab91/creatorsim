@@ -17,6 +17,7 @@ import { isGrim, grimWhy, isJunkTitle, capPerAuthor } from './safety.js';
 
 export { parseUrl, normalizeHandle, sameHandle, profileUrl, parseCount, timeFromId, PLATFORM_IDS };
 export { getTrends, getHits, getGutPairs, getBench, suggest, NICHES, NICHE_CHANNELS };
+export { claimsFrom, findSources, sourceLine, SOURCE_KINDS } from './sources.js';
 export { isGrim, grimWhy, isJunkTitle, capPerAuthor };
 
 /** What can really be read without the player's login. Keep this honest — the UI promises only what is true here. */

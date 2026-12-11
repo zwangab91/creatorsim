@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Store } from './store.js';
-import { newPlayer, act, view, SPRINT, CALLS, XRAY_BUCKETS, GUT_LADDER, GUT_HINT_COST, SET_REWARDS } from './engine/index.js';
+import { newPlayer, act, view, SPRINT, CALLS, XRAY_BUCKETS, GUT_LADDER, GUT_HINT_COST, CLAIM_XP, WAIVE_MAX, SET_REWARDS } from './engine/index.js';
 import { publicPlatforms, PLATFORMS, KINDS } from './content/platforms.js';
 import { NICHES, ARCHETYPES, THEMES, SHOP, WHY_TAGS, PREFLIGHT, RARITY, SKILLS, PRODUCTION, DAILY_CHEST, ENCORE_CHEST } from './content/game.js';
 import { ALL_CARDS, ANGLE_TEMPLATES } from './content/index.js';
@@ -29,7 +29,7 @@ try { world = await import('./world/index.js'); } catch (e) {
 const META = {
   platforms: publicPlatforms(), kinds: KINDS, niches: NICHES, archetypes: ARCHETYPES, themes: THEMES, shop: SHOP, whyTags: WHY_TAGS,
   preflight: PREFLIGHT, rarity: RARITY, skills: SKILLS, cards: ALL_CARDS, hookTypes: HOOK_TYPES, hookGuide: HOOK_TYPE_GUIDE, packageFields: PACKAGE_FIELDS,
-  angles: ANGLE_TEMPLATES, sprint: SPRINT, calls: CALLS, gutLadder: GUT_LADDER, gutHintCost: GUT_HINT_COST, setRewards: SET_REWARDS, xrayBuckets: XRAY_BUCKETS.map(({ id, label }) => ({ id, label })), production: PRODUCTION, dailyChest: DAILY_CHEST, encoreChest: ENCORE_CHEST, grades: [['S', 91], ['A', 80], ['B', 68], ['C', 55]], caps: world.CAPS, composeText: Object.fromEntries(Object.values(PLATFORMS).map((p) => [p.id, p.compose('__TEXT__')])),
+  angles: ANGLE_TEMPLATES, sprint: SPRINT, calls: CALLS, gutLadder: GUT_LADDER, gutHintCost: GUT_HINT_COST, claimXp: CLAIM_XP, waiveMax: WAIVE_MAX, setRewards: SET_REWARDS, xrayBuckets: XRAY_BUCKETS.map(({ id, label }) => ({ id, label })), production: PRODUCTION, dailyChest: DAILY_CHEST, encoreChest: ENCORE_CHEST, grades: [['S', 91], ['A', 80], ['B', 68], ['C', 55]], caps: world.CAPS, composeText: Object.fromEntries(Object.values(PLATFORMS).map((p) => [p.id, p.compose('__TEXT__')])),
 };
 
 const uerr = (message, status = 400) => Object.assign(new Error(message), { user: true, status });
@@ -137,6 +137,7 @@ async function syncAll(S, events) {
   return report;
 }
 
+const sourceFinds = new Map();   // what the Source Desk found per player, piece and claim: only these can be attached
 // Gut Check: real pairs are held server-side until the player commits to an answer.
 const gutQueues = new Map();
 async function gutNext(S) {
@@ -147,9 +148,13 @@ async function gutNext(S) {
     // A cold catalog answers "still loading" with few or no pairs: give it one more window before giving up.
     if ((!res.ok || (res.pairs?.length || 0) < 3) && stillLoading(res)) { await sleep(2500); res = await world.getGutPairs({ niche: S.profile.niche, lang: langOf(S), count: 30, mains: S.profile.mains }); }
     if (!res.ok || !res.pairs?.length) throw uerr(`Couldn't load real data for Gut Check right now${res.error ? ` (${res.error})` : ''}. Try again in a moment.`, 503);
-    const clean = res.pairs.filter((p) => !grim(p.a.text) && !grim(p.b.text));
+    // platform categories are wider than a niche (Bilibili files men's grooming and underwear ads under fashion and beauty)
+    const OFF = { beauty: /男士|男生发型|男发|内裤|理发|剃须|球鞋|西装|menswear|men's (hair|underwear|grooming)/i }[S.profile.niche];
+    const clean = res.pairs.filter((p) => !grim(p.a.text) && !grim(p.b.text) && !(OFF && (OFF.test(p.a.text) || OFF.test(p.b.text))));
     const fair = clean.filter(fairPair);   // a call you can reason about: real gap, real sample, comparable time on the clock
-    const base = fair.length >= 4 ? fair : clean;
+    // "which of these two years-old uploads has more views by now" is trivia about the channel, not a read of the titles
+    const fresh = fair.filter((p) => !(p.evergreen && Math.max(p.a.ageDays || 0, p.b.ageDays || 0) > 1100));
+    const base = fresh.length >= 8 ? fresh : fair.length >= 4 ? fair : clean;
     let pool = base.filter((p) => !seen.has(p.id));
     if (pool.length < 3) { pool = base.length ? base : res.pairs; S.gut.seen = []; }
     // a newsletter or blog writer is dealt newsletters and articles first: there are only so many of those pairs, so they lead the queue
@@ -340,7 +345,7 @@ const routes = {
     else if (a.type === 'rival.add') extra = await linkAccount(S, { ...a, rival: true }, events);
     else if (a.type === 'sync') extra = { report: await syncAll(S, events) };
     else if (a.type === 'sprint.start') extra = await sprintStart(S, a, events);
-    else if (['gut.result', 'rival.update', 'scout.suggest', 'xray.result', 'bench.result', 'card.grant'].includes(a.type)) throw uerr('Not allowed from the client.');
+    else if (['gut.result', 'rival.update', 'scout.suggest', 'xray.result', 'bench.result', 'card.grant', 'source.mark'].includes(a.type)) throw uerr('Not allowed from the client.');
     else { const out = run(S, a); events.push(...out.events); extra = { result: out.result }; }
     if (a.type === 'onboard' || a.type === 'profile.update') { gutQueues.delete(S.id); prewarm(S); }   // a new niche means new real data
     return pack(S, events, extra);
@@ -353,6 +358,33 @@ const routes = {
     if (!r.ok) return { ok: false, error: r.error };
     const out = run(S, { type: 'scout.suggest' });
     return pack(S, out.events, { suggestions: r.suggestions, q: term });
+  },
+  // Source desk. Claims are always re-read from the saved draft, and a source can only be attached if this server
+  // found it for that claim, so nothing the client sends is trusted as a citation.
+  'GET /api/sources/claims': async (q) => {
+    const S = getPlayer(q.pid); const p = S.pieces.find((x) => x.id === q.id); if (!p) throw uerr('Open a piece first.');
+    if (!String(p.body || '').trim()) throw uerr('Save a draft first: the desk reads your own sentences.');
+    const claims = world.claimsFrom(p.body, { lang: langOf(S), hook: p.hook, max: 6 });
+    return { ok: true, claims, settled: p.claims || {} };
+  },
+  'GET /api/sources/find': async (q) => {
+    const S = getPlayer(q.pid); const p = S.pieces.find((x) => x.id === q.id); if (!p) throw uerr('Open a piece first.');
+    const claim = world.claimsFrom(p.body || '', { lang: langOf(S), hook: p.hook, max: 12 }).find((c) => c.id === q.claim);
+    if (!claim) throw uerr('That sentence is no longer in the draft. Pull the claims again.');
+    const r = await world.findSources(claim, { lang: langOf(S), limit: 5 });
+    if (!r.ok) return { ok: false, error: r.error || 'The public indexes did not answer just now.' };
+    const items = (r.items || []).filter((i) => !grim(i.title)).map((i) => ({ ...i, line: world.sourceLine(i) }));
+    sourceFinds.set(`${S.id}:${p.id}:${claim.id}`, items); if (sourceFinds.size > 400) sourceFinds.delete(sourceFinds.keys().next().value);
+    return { ok: true, claim: claim.id, items, searched: r.searched || claim.query, errors: (r.errors || []).map((e) => e.source) };
+  },
+  'POST /api/sources/mark': async (q, body) => {
+    const S = getPlayer(body.pid); const p = S.pieces.find((x) => x.id === body.id); if (!p) throw uerr('Open a piece first.');
+    const claim = world.claimsFrom(p.body || '', { lang: langOf(S), hook: p.hook, max: 12 }).find((c) => c.id === body.claim);
+    if (!claim) throw uerr('That sentence is no longer in the draft. Pull the claims again.');
+    let source = null;
+    if (body.status === 'sourced') { source = (sourceFinds.get(`${S.id}:${p.id}:${claim.id}`) || []).find((i) => i.url === body.url); if (!source) throw uerr('Find sources for this claim first, then attach one of the results.'); }
+    const out = run(S, { type: 'source.mark', id: p.id, claim: { id: claim.id, quote: claim.quote, kind: claim.kind }, status: body.status, source });
+    return pack(S, out.events, { settled: p.claims || {} });
   },
   'GET /api/world/bench': async (q) => {
     const S = getPlayer(q.pid); const p = S.pieces.find((x) => x.id === q.id); if (!p) throw uerr('Open a piece first.');

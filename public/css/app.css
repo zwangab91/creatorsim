@@ -242,3 +242,9 @@ table.board { width: 100%; border-collapse: collapse; font-size: 13.5px; margin:
 .whyscore { margin: 8px 0; } .whyscore summary { cursor: pointer; color: var(--dim); font-size: 13px; } .whyscore[open] summary { margin-bottom: 8px; } .appeal { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 
 .chase.photo { border-left: 3px solid var(--accent, #f5b942); padding-left: 10px; }
+
+.desk { border: 1px dashed var(--line, #3a3f4b); border-radius: 10px; padding: 12px; margin-top: 12px; }
+.desk .claim { border-top: 1px solid var(--line, #3a3f4b); padding: 10px 0; }
+.desk .claim blockquote { margin: 4px 0 6px; }
+.desk .src { margin: 8px 0 8px 10px; padding-left: 10px; border-left: 2px solid var(--line, #3a3f4b); }
+.desk pre.sources { white-space: pre-wrap; font-size: 0.85em; padding: 8px; border-radius: 8px; background: rgba(127,127,127,0.12); user-select: all; }

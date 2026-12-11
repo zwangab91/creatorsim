@@ -42,6 +42,7 @@ export function shell(inner) {
 }
 
 function lootBar(wide) {
+  if (G.S.settings?.focus && !wide) return '';   // Focus mode: loot waits quietly on the Cards and Quests pages
   const L = G.V.loot; if (!L || (!L.chests.length && !L.packs && !L.rarePacks)) return '';
   return `<section class="loot ${wide ? 'panel' : ''}" aria-label="Loot waiting"><div class="eyebrow">Loot waiting</div><div class="loot-btns">
     ${L.chests.map((c) => btn(`🎁 Open ${esc(c.name)}`, 'openChest', `data-id="${c.id}"`, 'small primary')).join('')}
@@ -325,13 +326,15 @@ function intelFor(p, n = 2) {
   return `<div class="intel" aria-label="Intel from your cards"><div class="eyebrow">Intel from your cards</div>${pickd.map((c) => `<div class="intel-line"><b>${esc(c.name)}:</b> ${esc(c.action)}</div>`).join('')}</div>`;
 }
 
-function notesBlock(ds) {
+function notesBlock(ds, p) {
   if (!ds || !Array.isArray(ds.notes)) return '';
+  const wv = p?.waived || []; const left = (G.meta.waiveMax || 3) - wv.length; const can = (n) => p && p.status !== 'shipped' && !n.positive && n.key && (ds.waivable || []).includes(n.key) && left > 0;
   const fixes = ds.notes.filter((n) => !n.positive); const keeps = ds.notes.filter((n) => n.positive);
-  const row = (n) => `<div class="note-row sev-${n.positive ? 'good' : esc(n.severity || 'mid')}" data-card>${n.quote ? `<div class="note-quote">“${esc(clip(n.quote, 160))}”</div>` : ''}<div class="note-text">${n.positive ? '✓ ' : ''}${esc(n.note || '')}</div>${n.fix ? `<div class="dim small">${n.positive ? '' : 'Try: '}${esc(n.fix)}</div>` : ''}</div>`;
+  const row = (n) => `<div class="note-row sev-${n.positive ? 'good' : esc(n.severity || 'mid')}" data-card>${n.quote ? `<div class="note-quote">“${esc(clip(n.quote, 160))}”</div>` : ''}<div class="note-text">${n.positive ? '✓ ' : ''}${esc(n.note || '')}</div>${n.fix ? `<div class="dim small">${n.positive ? '' : 'Try: '}${esc(n.fix)}</div>` : ''}${can(n) ? `<div class="bar">${btn('The editor is wrong here — overrule', 'waiveNote', `data-id="${p.id}" data-key="${esc(n.key)}"`, 'ghost small')}</div>` : ''}</div>`;
+  const struck = wv.length ? `<div class="dim small">Overruled by you (${wv.length} of ${G.meta.waiveMax || 3}): ${wv.map((w) => `“${esc(clip(w.note, 70))}”`).join(' · ')}. The draft is read without ${wv.length > 1 ? 'them' : 'it'}.</div>` : '';
   if (!fixes.length && !keeps.length) return ds.complete ? `<div class="notes clean" aria-label="Editor's notes"><div class="eyebrow">Editor's notes</div><div class="dim small">${ds.score >= 91 ? 'Nothing flagged. Clean draft.' : 'No single line to fix. What is left is about the draft as a whole — see below.'}</div></div>` : '';
   const head = fixes.length ? `Editor's notes (${fixes.length}) — fix one, score again, +7 XP for each note you clear` : `Editor's notes — nothing left to fix line by line`;
-  return `<div class="notes" aria-label="Editor's notes"><div class="eyebrow">${head}</div>${fixes.map(row).join('')}${keeps.map(row).join('')}</div>`;
+  return `<div class="notes" aria-label="Editor's notes"><div class="eyebrow">${head}</div>${fixes.some(can) ? `<div class="dim small">The editor is a set of rules and it misreads drafts. You are the author: overrule up to ${G.meta.waiveMax || 3} judgement notes per draft and it is read again without them.</div>` : ''}${fixes.map(row).join('')}${keeps.map(row).join('')}${struck}</div>`;
 }
 
 // Mirrors the scorer: Chinese text is measured in 字 (a 字 fills two character slots and two 字 read as one word).
@@ -373,10 +376,36 @@ function draftPanel(p, spec) {
     ${outlineDesk(p)}
     <label>${esc(spec.bodyLabel || 'Draft')}<textarea name="body" rows="${p.kind === 'article' || p.kind === 'video' ? 18 : 10}" data-keep="body:${p.id}" data-count="${spec.bodyUnit || 'w'}"${spec.perPostMax ? ` data-per-post="${spec.perPostMax}"` : ''} placeholder="Ugly first drafts welcome.">${esc(text)}</textarea></label>
     <div class="bar"><span class="count" data-count-for="body:${p.id}" data-pb="skip"></span>${btn('Save & score draft', 'scoreDraft', `data-id="${p.id}"`, 'primary')}${p.draftDone ? btn(p.status === 'banked' ? 'Back to the Vault →' : p.packageDone ? 'Continue →' : 'Continue → Package', 'stage', `data-stage="${p.status === 'banked' ? 'ship' : p.packageDone ? (p.preflight ? 'ship' : 'preflight') : 'package'}"`, '') : ''}</div>
-    ${p.draftScore ? resultPanel(p.draftScore, `Draft · ${p.draftScore.measure?.n} ${p.draftScore.measure?.unit}${p.draftDone ? ' · complete ✓' : ' · not complete yet'}`, notesBlock(p.draftScore)) : ''}
+    ${p.draftScore ? resultPanel(p.draftScore, `Draft · ${p.draftScore.measure?.n} ${p.draftScore.measure?.unit}${p.draftDone ? ' · complete ✓' : ' · not complete yet'}`, notesBlock(p.draftScore, p)) : ''}
     ${redPenBlock(p)}
     ${dareBlock(p)}
+    ${sourceDesk(p)}
   </section>`;
+}
+// Source desk: the checkable sentences of the player's own draft, each searched on real public indexes.
+function sourceDesk(p) {
+  if (!String(p.body || '').trim() || !p.draftScore) return '';
+  const d = G.ui.studio.desk; const mine = d && d.pid === p.id ? d : null; const settled = mine?.settled || p.claims || {};
+  const all = Object.values(p.claims || {}); const nS = all.filter((x) => x.status === 'sourced').length, nO = all.filter((x) => x.status === 'own').length, nT = all.filter((x) => x.status === 'todo').length;
+  const tally = all.length ? `<div class="dim small">${nS} sourced · ${nO} your own data · ${nT} to read before posting</div>` : '';
+  const KIND = { figure: 'figure', study: 'study', attribution: 'who said it', superlative: 'absolute', date: 'dated event' };
+  if (!mine) return `<div class="desk" data-card aria-label="Source desk"><span class="eyebrow">Source desk · optional</span><div>Pull the sentences a careful reader would check: figures, studies, “first” and “only”. For each one the desk searches real public indexes (research papers, Wikipedia, Hacker News) and you decide what backs it.</div>${tally}<div class="bar">${btn(all.length ? 'Open the desk again' : 'Pull the claims from my draft', 'deskOpen', `data-id="${p.id}"`, 'small primary')}</div></div>`;
+  if (mine.loading) return '<div class="desk" data-card aria-label="Source desk"><div class="loading">Reading your draft for claims…</div></div>';
+  if (mine.error) return `<div class="desk" data-card aria-label="Source desk"><div class="note bad">${esc(mine.error)}</div><div class="bar">${btn('Try again', 'deskOpen', `data-id="${p.id}"`, 'small')}</div></div>`;
+  if (!mine.claims.length) return `<div class="desk" data-card aria-label="Source desk"><span class="eyebrow">Source desk</span><div>Nothing in this draft needs a source: no figures, studies or absolutes. If that surprises you, the draft may be short on specifics.</div></div>`;
+  const rows = mine.claims.map((c) => {
+    const st = settled[c.id]; const f = mine.finds?.[c.id];
+    const state = !st ? '' : st.status === 'sourced' ? `<div class="ok small">✓ Sourced: <a href="${esc(st.source?.url || '#')}" target="_blank" rel="noopener">${esc(clip(st.source?.title || 'source', 110))}</a></div>` : st.status === 'own' ? '<div class="ok small">✓ Your own data. Say so in the piece: “my numbers”, “in my case”.</div>' : '<div class="small"><b>On the read-before-posting list.</b> It shows up again at pre-flight.</div>';
+    const found = !f ? '' : f.loading ? '<div class="loading">Searching research papers, Wikipedia and Hacker News…</div>' : f.error ? `<div class="note bad">${esc(f.error)}</div>`
+      : !f.items.length ? `<div class="dim small">Nothing on the public indexes shares these words${f.searched ? ` (searched: “${esc(f.searched)}”)` : ''}. That does not make the sentence wrong. It means you need your own link before this goes out, or a softer claim.</div>`
+      : `<div class="dim small">Searched: “${esc(f.searched || '')}”${f.errors?.length ? ` · no answer from ${f.errors.map(esc).join(', ')}` : ''}</div>${f.items.map((i) => `<div class="src"><a href="${esc(i.url)}" target="_blank" rel="noopener">${esc(clip(i.title, 140))}</a> <span class="chip">${esc(i.kind || '')}</span><div class="dim small">${esc(i.note || [i.year, i.venue].filter(Boolean).join(' · '))}${i.shared?.length ? ` · shares ${i.shared.map((w) => `“${esc(w)}”`).join(', ')}` : ''}</div>${btn('Attach this one', 'deskMark', `data-claim="${esc(c.id)}" data-status="sourced" data-url="${esc(i.url)}"`, 'small')}</div>`).join('')}`;
+    return `<div class="claim ${st ? 'settled' : ''}"><div class="rp-kind">${esc(KIND[c.kind] || c.kind)}${c.inHook ? ' · also in your hook' : ''}${c.own ? ' · reads as your own experience' : ''}</div><blockquote>${esc(c.quote)}</blockquote>${state}
+      <div class="bar">${btn(f?.items ? 'Search again' : 'Find sources', 'deskFind', `data-claim="${esc(c.id)}"`, st ? 'small' : 'small primary')}${st?.status === 'own' ? '' : btn('It is my own number', 'deskMark', `data-claim="${esc(c.id)}" data-status="own"`, 'small')}${st?.status === 'todo' ? '' : btn('Read before posting', 'deskMark', `data-claim="${esc(c.id)}" data-status="todo"`, 'small')}</div>${found}</div>`;
+  }).join('');
+  const lines = Object.values(settled).filter((x) => x.status === 'sourced' && x.source).map((x) => x.source.line || `${x.source.title}. ${x.source.url}`);
+  return `<div class="desk on" data-card aria-label="Source desk"><span class="eyebrow">Source desk · ${mine.claims.length} sentence${mine.claims.length > 1 ? 's' : ''} worth checking · +${G.meta.claimXp || 8} XP for each one you settle</span>
+    <div class="dim small">The desk matches on words, not on meaning. Open a link and read it before you lean on it. A source with a different number than yours is the desk doing its job.</div>${rows}${tally}
+    ${lines.length ? `<div class="eyebrow">Sources block: paste it under the post or in the description</div><pre class="sources">${esc(lines.map((l) => `- ${l}`).join('\n'))}</pre>` : ''}</div>`;
 }
 // Once a draft grades A or S the notes run dry; the dare is the harder ask that keeps a good writer working.
 const DARE_NAMES = { meter: 'Lift the low meter', cut: 'Cut 15%', tight: 'No long sentences', number: 'One more figure', question: 'End on a question' };
@@ -435,6 +464,7 @@ function preflightPanel(p) {
     <div class="scoreline"><div>${gradeBadge(p.hookScore?.grade)} Hook ${p.hookScore?.score ?? '–'}</div><div>${gradeBadge(p.draftScore?.grade)} Draft ${p.draftScore?.score ?? '–'}</div><div>${gradeBadge(p.packageScore?.grade)} Package ${p.packageScore?.score ?? '–'}</div><div class="proj">Craft score <b>${p.craft?.score ?? proj}</b></div></div>
     <p class="help">Last look before it meets the world. Tick only what is true right now — anything you leave open goes on your to-do list for posting day. No points for ticking.</p>
     ${checks.map((c, i) => `<label class="check"><input type="checkbox" name="pf${i}" data-keep="pf:${p.id}:${i}" ${keep(`pf:${p.id}:${i}`, false) ? 'checked' : ''}> ${esc(c)}</label>`).join('')}
+    ${(() => { const todo = Object.values(p.claims || {}).filter((x) => x.status === 'todo'); return todo.length ? `<div class="note" role="note"><b>Read before posting</b> (from the Source desk):<ul>${todo.map((x) => `<li>“${esc(clip(x.quote, 140))}”</li>`).join('')}</ul></div>` : ''; })()}
     ${intelFor(p, 3)}
     <div class="bar">${btn('Clear for launch →', 'preflight', `data-id="${p.id}" data-n="${checks.length}"`, 'primary')}</div>
   </section>`;
@@ -566,7 +596,7 @@ export function quests() {
     <section class="panel" aria-label="Story"><h2>Story</h2>${storyBlock(false)}</section>
     <div>
       <section class="panel" aria-label="Daily quests"><h2>Daily quests</h2>${V.daily.quests.map((q) => quest(q)).join('')}<div class="dim small">Finish all three for the daily chest (${esc(rewardText(G.meta.dailyChest))}). ${V.daily.chest === 'opened' ? 'Opened today ✓ — new dailies tomorrow.' : 'Opening it unlocks tonight\'s Encore board.'}</div></section>
-      ${V.daily.encore ? `<section class="panel" aria-label="Encore board"><h2>Encore${V.daily.encore.n > 1 ? ' ×2' : ''}</h2>${V.daily.encore.quests.map((q) => quest(q, 'encore')).join('')}<div class="dim small">Three bigger asks. Clear them all for the Encore chest (${esc(rewardText(V.daily.encore.reward))}).${V.daily.encore.chest === 'opened' ? ' Cleared ✓' : ''}</div></section>` : ''}
+      ${V.daily.encore ? `<section class="panel" aria-label="Encore board"><h2>Encore${V.daily.encore.n > 1 ? ' ×2' : ''}</h2>${V.daily.encore.quests.map((q) => quest(q, 'encore')).join('')}<div class="dim small">A short set of three, a few minutes each. The first one you finish also pays ${esc(rewardText((V.daily.encore.steps || [])[0] || {}))}, the second ${esc(rewardText((V.daily.encore.steps || [])[1] || {}))}, and the third opens the Encore chest (${esc(rewardText(V.daily.encore.reward))}).${V.daily.encore.chest === 'opened' ? ' Cleared ✓' : ''}</div></section>` : ''}
       <section class="panel" aria-label="Bounty board"><h2>Bounty board</h2>${V.bounties.map((q) => quest(q, 'bounty')).join('')}<div class="dim small">Endless contracts. Each one you finish today heats the board (+10% reward, now ×${V.bountyHeat}); every 5th drops a card pack. Done today: ${S.bountyHeat?.n || 0}.</div></section>
       <section class="panel" aria-label="Weekly quests"><h2>This week</h2>${V.weekly.map((q) => quest(q)).join('')}</section>
     </div>
@@ -706,7 +736,7 @@ export function sprint() {
       <div class="dim small">${esc(r.source)} · “${esc(clip(r.title, 90))}”</div><div class="dim">“${esc(r.text || '(blank)')}”</div>
       <ul class="locks">${(r.checks || []).map((c) => `<li class="${c.ok ? 'ok' : 'bad'}">${c.ok ? '✓' : '✗'} ${esc(c.text)}</li>`).join('')}</ul>
       ${run.won ? `<div class="chase"><b>On the Marquee.</b> +${h.reward?.xp} XP, +${h.reward?.coins}¢ and a rare pack. A new Headliner opens tomorrow.</div>` : `<div class="chase"><b>${(r.checks || []).filter((c) => !c.ok).length} lock${(r.checks || []).filter((c) => !c.ok).length > 1 ? 's' : ''} short.</b> ${h.left > 0 ? (h.free ? `One short is the take that stings, so the next one is on the house. Same prompt, same locks (${h.left} left tonight).` : `Same prompt, same locks, and now you know them: another take costs ${h.retry}¢ (${h.left} left tonight).`) : 'No takes left tonight.'}</div>`}
-      ${r.drill ? `<div class="dim small drillnote">Drill rule: the grader cannot check a figure typed against the clock, so it counts half. With ${r.drill.figures.map((f) => `“${esc(f)}”`).join(', ')} this line reads ${r.drill.full}; without, ${r.drill.bare}. Your score is the middle.</div>` : ''}<ul class="tips">${(r.tips || []).map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>
+      ${r.drill ? `<div class="dim small drillnote">Drill rule: only the first figure in a line counts. ${r.drill.figures.map((f) => `“${esc(f)}”`).join(', ')} neither helped nor hurt (${r.drill.full} with, ${r.drill.bare} without).</div>` : ''}<ul class="tips">${(r.tips || []).map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>
       <div class="bar">${!run.won && h.left > 0 ? btn(h.free ? 'Another take — free' : `Another take — ${h.retry}¢`, 'sprintStart', `data-mode="headliner"${!h.free && S.coins < h.retry ? ' disabled' : ''}`, 'rare big') : ''}${r.text && r.text.length >= 6 ? (r.kept ? chip('in Idea Bank', 'ok') : btn('Keep in Idea Bank', 'sprintKeep', 'data-i="0"', 'small')) : ''}${btn('Done', 'sprintDismiss', '', '')}</div>`;
   } else if (run.done) {
     const rank = sp.last?.rank || 'D'; const best = hard ? sp.gbest : sp.best; const pb = run.total >= (best || 0) && (sp.runs || 0) > 1;
@@ -738,7 +768,7 @@ export function sprint() {
       body = `${head}${prompt}<div class="result" aria-label="Round result" data-card><div class="result-head">${gradeBadge(r.grade, 'xl')}<div><div class="eyebrow">+${r.pts} points</div><div class="score">${r.craft}<small> craft</small></div></div></div>
         <div class="dim">“${esc(r.text || '(blank)')}”</div>
         <div class="sprint-break">${chip(`craft ${r.craft}`)} ${chip(r.typeHit ? `${m.hookTypes[r.type]} landed +10${r.got && r.got !== r.type && m.hookTypes[r.got] ? ` (also reads as ${m.hookTypes[r.got]})` : ''}` : `${m.hookTypes[r.type]} missed${r.got ? ` — read as ${m.hookTypes[r.got] || r.got}` : ''}`, r.typeHit ? 'ok' : '')} ${run.timed ? chip(r.late ? 'over time — craft halved' : `speed +${r.speed}`, r.late ? '' : 'ok') : ''}</div>
-        ${r.drill ? (run.rounds.findIndex((x) => x.drill) === run.idx ? `<div class="dim small drillnote">Drill rule: the grader cannot check a figure typed against the clock, so it counts half. With ${r.drill.figures.map((f) => `“${esc(f)}”`).join(', ')} this line reads ${r.drill.full}; without, ${r.drill.bare}. Your score is the middle.</div>` : `<div class="dim small drillnote">Drill rule: ${r.drill.figures.map((f) => `“${esc(f)}”`).join(', ')} counted half (${r.drill.full} with, ${r.drill.bare} without).</div>`) : ''}<ul class="tips">${(r.tips || []).map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>
+        ${r.drill ? `<div class="dim small drillnote">Drill rule: only the first figure in a line counts. ${r.drill.figures.map((f) => `“${esc(f)}”`).join(', ')} neither helped nor hurt (${r.drill.full} with, ${r.drill.bare} without).</div>` : ''}<ul class="tips">${(r.tips || []).map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>
         ${whyScore(run, r)}
         ${ghostLine(run)}
         <div class="bar">${last ? '' : btn('Next round →', 'sprintNext', '', 'primary big')}${r.text && r.text.length >= 6 ? (r.kept ? chip('in Idea Bank', 'ok') : btn('Keep in Idea Bank', 'sprintKeep', `data-i="${run.idx}"`, 'small')) : ''}</div>`;
@@ -859,7 +889,7 @@ export function scout() {
     const logged = rr && (S.replies || []).find((x) => x.id === rr.id)?.posted;
     const zh = S.profile.lang === 'zh'; const videoish = ['video', 'short', 'carousel'].includes(plat(S.profile.mains[0]).kinds?.[0]);
     const tpl = (zh ? ZH_ANGLES : m.angles).filter((a) => videoish || !/60 seconds|Reacting to|60秒|reaction/i.test(a)); const at = ui.angleSeed % Math.max(1, tpl.length - 4);
-    const angles = open ? tpl.slice(at, at + 5).map((a) => a.replaceAll('{trend}', t.kind === 'post' && t.author ? (zh ? `${t.author}这条动态` : `${t.author}’s post`) : subjectOf(t.title, zh)).replaceAll('{niche}', zh ? (S.profile.nicheLabel && [...S.profile.nicheLabel].length <= 12 ? S.profile.nicheLabel : '我这个领域') : (S.profile.nicheLabel && S.profile.nicheLabel.split(/\s+/).length <= 4 && !/[,;:]/.test(S.profile.nicheLabel) ? S.profile.nicheLabel : `people into ${niche}`))) : [];
+    const angles = open ? tpl.slice(at, at + 5).map((a) => a.replaceAll('{trend}', t.kind === 'post' && t.author ? (zh ? `${t.author}这条动态` : `${t.author}’s post`) : subjectOf(t.title, zh)).replaceAll('{niche}', zh ? (S.profile.nicheLabel && [...S.profile.nicheLabel].length <= 6 && !/[和与、，,及跟]/.test(S.profile.nicheLabel) ? S.profile.nicheLabel : '我这个领域') : (S.profile.nicheLabel && S.profile.nicheLabel.split(/\s+/).length <= 4 && !/[,;:]/.test(S.profile.nicheLabel) ? S.profile.nicheLabel : `people into ${niche}`))) : [];
     return `<div class="trend ${open || rOpen ? 'open' : ''}" data-card>
       <div class="trend-head">${chip(t.sourceLabel, 'src')} <b>${esc(clip(t.title, 120))}</b>${t.metricValue != null ? ` <span class="dim small">${compact(t.metricValue)} ${esc(t.metricLabel || '')}</span>` : ''}${t.author || agoDays(t) ? ` <span class="dim small">${[t.author ? esc(t.author) : '', agoDays(t) ? esc(agoDays(t)) : ''].filter(Boolean).join(' · ')}</span>` : ''}</div>
       ${t.blurb ? `<div class="dim small">${esc(clip(t.blurb, 160))}</div>` : ''}

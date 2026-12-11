@@ -58,7 +58,7 @@ function handleEvents(events = []) {
   // Focus mode: nothing covers the page and one line per action. XP, what the action did to the work, and a count of
   // everything else (trophies, quests, loot, skills), which is filed under Activity on Home instead of shown.
   const focus = !!G.S?.settings?.focus;
-  const WORK = new Set(['unlock', 'redpenFixed', 'redpenClean', 'redpenPass', 'dareDone', 'notesFixed', 'headliner', 'callshot', 'stake']);
+  const WORK = new Set(['unlock', 'claim', 'redpenFixed', 'redpenClean', 'redpenPass', 'dareDone', 'notesFixed', 'headliner', 'callshot', 'stake']);
   const xp = events.filter((e) => e.type === 'xp');
   if (xp.length && !focus) {
     const total = xp.reduce((a, e) => a + e.amount, 0);
@@ -81,10 +81,11 @@ function handleEvents(events = []) {
     else if (e.type === 'envelope') { line('✉', 'An envelope from Mo is in your Inbox', esc(e.text)); }
     else if (e.type === 'redpenFixed') { line('✎', `Red pen: ${e.n} note${e.n > 1 ? 's' : ''} fixed`, esc(e.notes.join(' · '))); sfx = 'quest'; }
     else if (e.type === 'redpenClean') { line('✎', 'Second pass done — clean copy', `${e.fixed} of ${e.total} fixed · +${e.coins}¢${e.more ? ' · another read is open if you want it' : ''}`); sfx = 'quest'; confetti = true; }
+    else if (e.type === 'claim') { line('❝', e.status === 'sourced' ? 'Claim sourced' : e.status === 'own' ? 'Claim marked as your own data' : 'Claim on the read-before-posting list', `${e.sourced} sourced · ${e.todo} to read before posting`); }
     else if (e.type === 'redpenPass') { line('✎', `Red pen${e.lens ? ` — ${esc(e.lens)}` : ''}: ${e.n} note${e.n > 1 ? 's' : ''}`, 'Each one quotes your line and asks for one change.'); }
     else if (e.type === 'dareDone') { line('✎', `Editor's dare beaten${e.third ? ' — all three on this piece' : ''}`, `${esc(e.text)} · +${e.coins}¢`); sfx = 'quest'; }
     else if (e.type === 'notesFixed') line('✎', `${e.n} editor's note${e.n > 1 ? 's' : ''} cleared`, esc((e.notes || []).slice(0, 2).join(' · ')));
-    else if (e.type === 'encore') { line('✦', e.n > 1 ? 'Double Encore board is up' : 'Encore board is up', 'Three bigger asks. Rare pack in the chest.'); }
+    else if (e.type === 'encore') { line('✦', e.n > 1 ? 'Double Encore board is up' : 'Encore board is up', 'A short set of three. Each one pays on its own, and the third opens a rare pack.'); }
     else if (e.type === 'headliner') { if (e.won) { line('🎤', `Headliner #${e.n} is yours`, `“${esc(e.line)}” goes on your Marquee · +${e.reward.coins}¢ · rare pack`); confetti = true; sfx = 'quest'; } else line('🎤', e.near ? 'One lock short' : 'The locks held', `${esc((e.broke || []).slice(0, 2).join(' · '))}${e.left > 0 ? (e.near ? ' · the next take is free' : ` · another take: ${e.retry}¢`) : ''}`); }
     else if (e.type === 'callshot') { line('🎯', e.won ? `Called ${esc(e.call)}, hit ${esc(e.rank)}: +${e.payout - e.stake}¢` : `Called ${esc(e.call)}, landed ${esc(e.rank)}: −${e.stake}¢`, e.won ? `${e.stake}¢ became ${e.payout}¢` : 'The call was the bet. Run it back.'); if (e.won) confetti = true; }
     else if (e.type === 'stake') line(e.won ? '¢' : '¢', e.won ? `High Stakes: +${e.amount}¢` : `High Stakes: −${e.amount}¢`, '');
@@ -406,6 +407,24 @@ const H = {
     catch (e) { ui.bench = { pid: id, error: e.message }; }
     render();
   },
+  waiveNote: async (el) => { await act({ type: 'piece.waive', id: el.dataset.id, key: el.dataset.key }); },
+  deskOpen: async (el) => {
+    const ui = G.ui.studio; const id = el.dataset.id; ui.desk = { pid: id, loading: true }; render();
+    try { const d = await api(`/api/sources/claims?pid=${G.pid}&id=${encodeURIComponent(id)}`); ui.desk = { pid: id, claims: d.claims || [], settled: d.settled || {}, finds: {} }; } catch (e) { ui.desk = { pid: id, error: e.message }; }
+    render();
+  },
+  deskFind: async (el) => {
+    const dk = G.ui.studio.desk; if (!dk || !dk.claims) return; const c = el.dataset.claim; (dk.finds ||= {})[c] = { loading: true }; render();
+    try { const d = await api(`/api/sources/find?pid=${G.pid}&id=${encodeURIComponent(dk.pid)}&claim=${encodeURIComponent(c)}`); dk.finds[c] = d.ok === false ? { error: d.error || 'The public indexes did not answer just now.' } : { items: d.items || [], searched: d.searched, errors: d.errors || [] }; }
+    catch (e) { dk.finds[c] = { error: e.message }; }
+    render();
+  },
+  deskMark: async (el) => {
+    const dk = G.ui.studio.desk; if (!dk || busy) return; busy = true;
+    try { const d = await api('/api/sources/mark', { pid: G.pid, id: dk.pid, claim: el.dataset.claim, status: el.dataset.status, url: el.dataset.url || undefined }); setState(d); dk.settled = d.settled || {}; handleEvents(d.events); }
+    catch (e) { toast(esc(e.message), 'bad'); }
+    busy = false; render();
+  },
   sprintAppeal: async (el) => { const d = await act({ type: 'sprint.appeal', dim: el.dataset.dim }); if (d) render(); },
   replyOpen: (el) => { const ui = G.ui.scout; ui.replyFor = ui.replyFor === el.dataset.id ? null : el.dataset.id; ui.angleFor = null; render(); },
   replyScore: async (el) => { const ui = G.ui.scout; const t = ui.items.find((x) => x.id === el.dataset.id); const f = form(el, 'reply'); const d = await act({ type: 'reply.submit', post: { title: t.title, url: t.url, source: t.sourceLabel, author: t.author, blurb: t.blurb }, text: f.text }, { noRender: true }); if (d?.result?.reply) (ui.replyRes ||= {})[t.id] = { ...d.result.reply, id: d.result.id }; render(); },
@@ -558,7 +577,9 @@ setInterval(() => {
 setInterval(() => {
   if (!G.S?.profile.onboarded || G.ui.loggedOff || document.hidden) return;
   api('/api/act', { pid: G.pid, action: { type: 'session.beat', active: Date.now() - lastInput < 30000 } }).catch(() => {});
-  if (!nudged && Date.now() - lastInput > 150000 && !modalQueue.length) { nudged = true; act({ type: 'mo.nudge' }, { noRender: true }); }
+  // someone sitting in a text field is writing or thinking: Mo does not interrupt that
+  const writing = /^(TEXTAREA|INPUT)$/.test(document.activeElement?.tagName || '') || !!document.querySelector('textarea:not(:placeholder-shown)');
+  if (!nudged && !writing && Date.now() - lastInput > 150000 && !modalQueue.length) { nudged = true; act({ type: 'mo.nudge' }, { noRender: true }); }
 }, 30000);
 
 // ---------------- boot ----------------

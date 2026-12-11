@@ -440,6 +440,12 @@ function checkSet(S, E, ctx, type) {
 // ---------- pieces ----------
 function getPiece(S, id) { const p = S.pieces.find((x) => x.id === id); if (!p) throw err('That piece no longer exists.'); return p; }
 function pctx(S, p) { return { platform: p.platform, kind: p.kind, topic: p.topic, promise: p.promise, hook: p.hook, niche: S.profile.niche }; }
+// Tips the player has already been shown lately, so the grader rewords or drops a note instead of repeating it.
+function recentTips(S) {
+  const fromPieces = [...S.pieces].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 6).flatMap((p) => (p.hooks || []).slice(-5).flatMap((h) => h.tips || []));
+  const fromSprint = (S.sprint?.run?.rounds || []).flatMap((r) => r.tips || []);
+  return [...fromPieces, ...fromSprint].slice(-60);
+}
 function finishPiece(S, E, ctx, p) {
   if (p.finishedAt) return false;
   p.finishedAt = ctx.now;
@@ -617,7 +623,7 @@ A['piece.hook'] = (S, E, ctx, a) => {
   // Rewrites of one piece's hook count once, so polishing a line is never punished.
   const seenHere = (p.stockSeen ||= []);
   const worn = {}; for (const [k, v] of Object.entries(S.stock || {})) worn[k] = seenHere.includes(k) ? Math.max(0, v - 1) : v;
-  const r = scoreHook(text, { ...pctx(S, p), formulaType: formula ? CARD_BY_ID[formula].type : null, worn });
+  const r = scoreHook(text, { ...pctx(S, p), formulaType: formula ? CARD_BY_ID[formula].type : null, worn, seenTips: recentTips(S) });
   for (const k of r.stock || []) if (!seenHere.includes(k)) { seenHere.push(k); (S.stock ||= {})[k] = (S.stock[k] || 0) + 1; }
   const prevBest = p.hooks.reduce((m, h) => Math.max(m, gradeRank(h.grade)), -1);
   const onFormula = formula ? (typeof r.onFormula === 'boolean' ? r.onFormula : hookTypeMatches(text, CARD_BY_ID[formula].type)) : null;
@@ -715,9 +721,7 @@ A['piece.draft'] = (S, E, ctx, a) => {
   if (!p.hook) throw err('Score a hook first — the draft hangs off it.');
   const body = String(a.body || '').replace(/\r/g, '').slice(0, 60000);
   const spec = specFor(p.platform, p.kind);
-  const r = scoreDraft(body, pctx(S, p));
   const prev = p.draftScore; const wasDone = p.draftDone;
-  const notes = (r.notes || []).slice(0, 12);
   // In a post or thread the first line IS the hook. If it was the hook and the player rewrote it in the draft,
   // the hook on file follows, graded like any other attempt, so the Vault, the preview and the craft score agree.
   if (['post', 'thread'].includes(p.kind) && firstLineIs(p.body || '', p.hook) && !firstLineIs(body, p.hook)) {
@@ -730,7 +734,9 @@ A['piece.draft'] = (S, E, ctx, a) => {
       E.push({ type: 'toast', tone: 'info', text: `You rewrote the opening line in the draft, so it is now the hook on file (${hr.grade} ${hr.score}).` });
     } else { const h = p.hooks.find((x) => x.text.toLowerCase() === first.toLowerCase()); if (h) { p.hook = h.text; p.hookScore = { score: h.score, grade: h.grade, type: h.type }; } }
   }
-  p.body = body; p.draftScore = { score: r.score, grade: r.grade, dims: r.dims, why: r.why || null, tips: r.tips, notes, measure: r.measure, complete: r.complete, calibration: r.calibration || null }; p.updatedAt = ctx.now;
+  const r = scoreDraft(body, { ...pctx(S, p), waived: (p.waived || []).map((w) => w.key) });
+  const notes = (r.notes || []).slice(0, 12);
+  p.body = body; p.draftScore = { score: r.score, grade: r.grade, dims: r.dims, why: r.why || null, tips: r.tips, notes, waivable: r.waivable || [], measure: r.measure, complete: r.complete, calibration: r.calibration || null }; p.updatedAt = ctx.now;
   const zst = textStats(body); const zhDraft = zst.isCJK;
   const credit = newWords(body, p.prefill, zhDraft ? Math.round(zst.zi / 2) : r.words);
   if (credit > p.wordsCounted && !/([\p{L}\p{N}])\1{9,}/u.test(body)) { bump(S, 'words', credit - p.wordsCounted); p.wordsCounted = credit; }
@@ -1057,6 +1063,51 @@ A['gut.save'] = (S, E, ctx) => {
   S.coins -= L.cost; bump(S, 'coins_spent', L.cost); S.gut.streak = L.streak; S.gut.lost = null; S.gut.saved = true; bump(S, 'gut_saves');
   E.push({ type: 'toast', tone: 'info', text: `Second wind: your ${L.streak}-streak is alive. One per run — the next miss is final.` });
   return { streak: S.gut.streak };
+};
+// Overrule: the editor is a set of rules and it misreads drafts. The author can strike up to three judgement notes per
+// draft; the draft is read again without them and the overruled note stays on file. Hard limits cannot be overruled.
+export const WAIVE_MAX = 3;
+A['piece.waive'] = (S, E, ctx, a) => {
+  const p = getPiece(S, a.id); if (p.status === 'shipped') throw err('This piece has shipped.');
+  const ds = p.draftScore; if (!ds || !String(p.body || '').trim()) throw err('Score a draft first.');
+  const key = clip(String(a.key || ''), 40); const note = (ds.notes || []).find((n) => n.key === key && !n.positive);
+  if (!note) throw err('That note is not on this draft any more.');
+  if (!(ds.waivable || []).includes(key)) throw err('That one is a hard limit of the format, not a judgement call. It cannot be overruled.');
+  const waived = (p.waived ||= []);
+  if (waived.some((w) => w.key === key)) throw err('You already overruled that note.');
+  if (waived.length >= WAIVE_MAX) throw err(`You can overrule ${WAIVE_MAX} notes per draft. Past that the editor probably has a point.`);
+  waived.push({ key, note: clip(String(note.note || ''), 200), quote: clip(String(note.quote || ''), 160), ts: ctx.now });
+  const was = ds.score;
+  const r = scoreDraft(p.body, { ...pctx(S, p), waived: waived.map((w) => w.key) });
+  p.draftScore = { ...ds, score: r.score, grade: r.grade, dims: r.dims, why: r.why || null, tips: r.tips, notes: (r.notes || []).slice(0, 12), waivable: r.waivable || [], complete: r.complete, calibration: r.calibration || null };
+  if (p.draftBest != null) p.draftBest = Math.max(p.draftBest, r.score);
+  bump(S, 'notes_waived'); p.updatedAt = ctx.now;
+  E.push({ type: 'toast', tone: 'info', text: `Overruled. The draft was read again without that note: ${was} → ${r.score}. ${WAIVE_MAX - waived.length} left on this draft.` });
+  return { score: r.score, was, left: WAIVE_MAX - waived.length };
+};
+// Source desk: the checkable claims in a draft, each settled one of three ways. The search runs server-side against
+// real public indexes; this action only records what the player decided, so it is refused from the client.
+export const CLAIM_XP = 8;
+A['source.mark'] = (S, E, ctx, a) => {
+  const p = getPiece(S, a.id);
+  const c = a.claim || {}; const cid = clip(String(c.id || ''), 24); if (!cid) throw err('Pick a claim first.');
+  const status = ['sourced', 'own', 'todo'].includes(a.status) ? a.status : null; if (!status) throw err('Choose what to do with this claim.');
+  let source = null;
+  if (status === 'sourced') {
+    const x = a.source || {}; const url = String(x.url || ''); if (!/^https?:\/\//.test(url)) throw err('Pick one of the sources found for this claim.');
+    source = { title: clip(String(x.title || ''), 200), url: clip(url, 400), venue: clip(String(x.venue || ''), 80), year: Number(x.year) || null, kind: clip(String(x.kind || ''), 16), line: clip(String(x.line || ''), 420) };
+  }
+  const claims = (p.claims ||= {}); const prev = claims[cid];
+  claims[cid] = { quote: clip(String(c.quote || ''), 240), kind: clip(String(c.kind || 'figure'), 16), status, source, ts: ctx.now };
+  const keys = Object.keys(claims); if (keys.length > 12) delete claims[keys[0]];
+  if (!prev) {
+    bump(S, 'claims_checked'); touchFlow(S, E, ctx);
+    if (capOk(S, ctx, 'claims', 10)) grantXp(S, E, ctx, CLAIM_XP, status === 'sourced' ? 'Claim sourced' : status === 'own' ? 'Claim marked as your own data' : 'Claim put on the read-before-posting list', { skill: 'analytics', flow: true });
+  }
+  if (status === 'sourced' && prev?.status !== 'sourced') bump(S, 'sources_attached');
+  const all = Object.values(claims);
+  E.push({ type: 'claim', status, sourced: all.filter((x) => x.status === 'sourced').length, todo: all.filter((x) => x.status === 'todo').length });
+  return { claim: claims[cid] };
 };
 // A hint names the one meter where the two lines differ most, never which line is ahead. It costs coins, not XP.
 export const GUT_HINT_COST = 10;
@@ -1476,7 +1527,7 @@ A['sprint.submit'] = (S, E, ctx, a) => {
   const tips = dup ? ['You already used that line. A sprint only pays for fresh hooks.'] : late ? ['Over time — craft halved. Ship the imperfect line before the buzzer.', ...(sc.tips || [])] : (sc.tips || []);
   const clash = (run.locks || []).map((k) => HL_TIP_CLASH[k]).filter(Boolean);
   const shown = clash.length ? tips.filter((t) => !clash.some((rx) => rx.test(t))) : tips;
-  Object.assign(r, { text, craft, grade: g, got: sc.type, typeHit, speed, pts, late, ms: elapsed, dims: sc.dims || {}, why: sc.why && !dup ? Object.fromEntries(Object.keys(sc.dims || {}).map((k) => [k, clip(String(sc.why[k] || ''), 160)])) : null, w: sc.weights || null, tips: shown.slice(0, 2), drill: sc.drill && sc.drill.figures?.length ? { full: sc.drill.full, bare: sc.drill.bare, figures: sc.drill.figures.slice(0, 4) } : null });
+  Object.assign(r, { text, craft, grade: g, got: sc.type, typeHit, speed, pts, late, ms: elapsed, dims: sc.dims || {}, why: sc.why && !dup ? Object.fromEntries(Object.keys(sc.dims || {}).map((k) => [k, clip(String(sc.why[k] || ''), 160)])) : null, w: sc.weights || null, tips: shown.slice(0, 2), drill: sc.drill && sc.drill.halved?.length ? { full: sc.drill.full, bare: sc.drill.bare, figures: sc.drill.halved.slice(0, 4), note: clip(String(sc.why?.drill || ''), 220) } : null });
   run.total += pts;
   bump(S, 'sprint_rounds'); if (typeHit) bump(S, 'sprint_type_hits');
   if (!blank && !dup) {
@@ -1767,6 +1818,7 @@ function objective(S, V) {
     if (!ch.active) continue;
     const st = ch.steps.find((x) => x.current && !x.done); if (!st) continue;
     if (ch.real && !ch.sequential) continue; // real-world chapters never block the session
+    if (S.settings?.focus && ['cards', 'shop', 'quests'].includes(st.go)) continue; // Focus mode: Next up is the work, never the loot
     const o = { text: st.text, sub: `${ch.name} · +${st.reward.xp} XP${st.goal > 1 ? ` · ${st.progress}/${st.goal}` : ''}`, go: st.go, cta: 'Go' };
     if (st.go === 'studio' && wip) { o.pieceId = wip.id; o.hint = `Next: ${stageOf(wip)}`; }
     return o;

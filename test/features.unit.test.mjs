@@ -747,3 +747,49 @@ test('Gut Check hint costs coins and the Encore pays per step', () => {
   g.run({ type: 'gut.hint' }); assert.equal(g.S.coins, 5); assert.equal(g.S.counters.gut_hints, 1);
   assert.throws(() => g.run({ type: 'gut.hint' }), /costs/);
 });
+
+test('source desk: a claim is settled once for XP, a source needs a real link, and the read-before-posting list is kept', () => {
+  const g = game();
+  const id = makePiece(g); const p = g.S.pieces.find((x) => x.id === id);
+  const claim = { id: 'c1abc', quote: 'Last week I lost two loaves to this.', kind: 'figure' };
+  const xp = g.S.xpTotal ?? g.S.xp;
+  const a = g.run({ type: 'source.mark', id, claim, status: 'todo' });
+  assert.equal(p.claims.c1abc.status, 'todo'); assert.equal(g.S.counters.claims_checked, 1);
+  assert.ok(a.events.some((e) => e.type === 'claim' && e.todo === 1 && e.sourced === 0));
+  assert.ok(a.events.some((e) => e.type === 'xp'), 'the first decision on a claim pays');
+  assert.throws(() => g.run({ type: 'source.mark', id, claim, status: 'sourced', source: { title: 'x', url: 'javascript:alert(1)' } }), /sources found/);
+  const b = g.run({ type: 'source.mark', id, claim, status: 'sourced', source: { title: 'A paper', url: 'https://doi.org/10.1/x', venue: 'Journal', year: 2024, kind: 'paper', line: 'A paper — Journal (2024). https://doi.org/10.1/x' } });
+  assert.equal(p.claims.c1abc.status, 'sourced'); assert.equal(p.claims.c1abc.source.url, 'https://doi.org/10.1/x');
+  assert.equal(g.S.counters.claims_checked, 1, 'changing your mind is not a second claim'); assert.equal(g.S.counters.sources_attached, 1);
+  assert.ok(!b.events.some((e) => e.type === 'xp' && /Claim/.test(e.reason || e.label || '')), 'and pays nothing more');
+  assert.throws(() => g.run({ type: 'source.mark', id, claim, status: 'nonsense' }), /Choose/);
+  assert.throws(() => g.run({ type: 'source.mark', id, claim: {}, status: 'own' }), /Pick a claim/);
+  for (let i = 0; i < 14; i++) g.run({ type: 'source.mark', id, claim: { id: `k${i}`, quote: `claim ${i}`, kind: 'figure' }, status: 'own' });
+  assert.ok(Object.keys(p.claims).length <= 12);
+});
+
+test('overrule a draft note: judgement notes can be struck three times per draft, hard limits cannot', () => {
+  const g = game();
+  const HOOK = 'I baked 30 loaves in 30 days and 11 collapsed. The cause was never the starter.';
+  const id = g.run({ type: 'piece.new', platform: 'x', kind: 'post', topic: 'sourdough collapse', promise: 'know exactly when to bake' }).result.pieceId;
+  g.run({ type: 'piece.hook', id, text: HOOK });
+  g.run({ type: 'piece.draft', id, body: `${HOOK}\n\nBread is nice and many people like it a lot. Leverage your synergy to utilize the paradigm of fermentation.\n\nAt the end of the day it is what it is.\n\nThanks for reading!` });
+  const p = g.S.pieces.find((x) => x.id === id); const ds = p.draftScore;
+  assert.ok(ds.notes.every((n) => typeof n.key === 'string' && n.key), 'every note carries a key');
+  const open = ds.notes.filter((n) => !n.positive && ds.waivable.includes(n.key));
+  assert.ok(open.length >= 1, `a draft full of stock phrases has at least one judgement note (got ${ds.notes.map((n) => n.key).join(',')})`);
+  const key = open[0].key; const was = ds.score;
+  const out = g.run({ type: 'piece.waive', id, key });
+  assert.ok(p.draftScore.score >= was, 'striking a note never lowers the score');
+  assert.ok(!p.draftScore.notes.some((n) => n.key === key), 'the note is gone');
+  assert.equal(p.waived.length, 1); assert.equal(g.S.counters.notes_waived, 1);
+  assert.ok(out.events.some((e) => e.type === 'toast' && /Overruled/.test(e.text)));
+  assert.throws(() => g.run({ type: 'piece.waive', id, key }), /not on this draft|already/);
+  assert.throws(() => g.run({ type: 'piece.waive', id, key: 'post_over' }), /not on this draft|hard limit/);
+  // a later rescore keeps the note struck and pays nothing for it
+  const again = g.run({ type: 'piece.draft', id, body: p.body });
+  assert.ok(!p.draftScore.notes.some((n) => n.key === key));
+  assert.ok(!again.events.some((e) => e.type === 'notesFixed'), 'an overruled note is not a fixed note');
+  let n = 1; for (const x of p.draftScore.notes.filter((m) => !m.positive && p.draftScore.waivable.includes(m.key))) { if (n >= 3) break; g.run({ type: 'piece.waive', id, key: x.key }); n++; }
+  if (p.waived.length === 3) { const more = p.draftScore.notes.find((m) => !m.positive && p.draftScore.waivable.includes(m.key)); if (more) assert.throws(() => g.run({ type: 'piece.waive', id, key: more.key }), /3 notes/); }
+});

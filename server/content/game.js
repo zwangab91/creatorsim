@@ -293,6 +293,7 @@ export const ACHIEVEMENTS = [
   ...tier('rehearse', 'Read-Through', 'rehearsals', [1, 10, 40], 'Rehearse {n} script(s) on the teleprompter'),
   ...tier('replier', 'Good Company', 'replies_b', [1, 10, 40, 150], 'Draft {n} reply(ies) graded B or better under real posts'),
   ...tier('bench', 'Field Notes', 'benches', [1, 10, 40], 'Set {n} hook(s) next to real posts on the same topic'),
+  ...tier('receipts', 'Receipts', 'claims_checked', [3, 15, 60], 'Settle {n} claim(s) at the Source Desk: sourced, your own data, or flagged to read before posting'),
   ...tier('circuit', 'Lap Record', 'circuits', [1, 5, 20], 'Clear all three heats of a nightly Sprint circuit {n} time(s)'),
   ...tier('rungs', 'Ladder Climber', 'gut_rungs', [3, 15, 60], 'Reach {n} rung(s) on the nightly Gut Check ladder'),
   ...tier('surfer', 'Trend Surfer', 'trend_ideas', [1, 10, 50], 'Save {n} trend angle(s)'),
