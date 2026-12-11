@@ -118,3 +118,37 @@ tools/pb help
 Set `PB_WPM=40` to make typing take as long as it would for a person (Chinese text is paced by `PB_CJK_CPM`,
 default 50 characters a minute). Session lengths are recorded by the game itself in
 `data/sessions.jsonl` and at `/api/admin/sessions`.
+
+## Playtests
+
+The game is tuned by persona playtests. Each tester is an AI agent given one person to be (a tired evening
+video essayist, a lunch-break 小红书 beauty creator, a careful long-form science writer, a short-form gaming
+clipper, a developer who posts threads), a fresh save on an isolated copy of the build, and the harness above.
+Testers are told to quit when that person honestly would and are never told a target length. They cannot
+publish to real platforms, so the ship-and-verify half of the game is not exercised by them; it is covered by
+the adapter tests and by hand.
+
+How long a sitting lasted is taken from the game's own session log, not from the tester's report:
+
+- **minutes**: wall clock from the first action to the last.
+- **active minutes**: minutes in which the player acted or typed.
+- **typing minutes**: time the harness spent typing at 40 words a minute (50 Chinese characters a minute).
+
+Reading a screen costs an AI tester nothing and thinking costs it whatever its own latency is, so these numbers
+are not a human's. Round 1 typed instantly, which made the clock meaningless; from Round 2 on, typing is paced
+and the clock is a floor on how long the same sitting would take a person.
+
+### Round 1 (instant typing)
+
+| Tester | Game clock | Actions | Level reached | Why they stopped |
+| --- | --- | --- | --- | --- |
+| Priya, long-form science | 6.1 min | 32 | 4 | The only next step was a second full essay |
+| Lin, 小红书 beauty (Chinese) | 6.6 min | 49 | 5 | Every near reward was spent; Chinese text was counted in "words" |
+| Devon, developer threads | 7.6 min | 63 | 6 | Ran out of rewarded goals that did not need real posting |
+| Maya, finance video essays | 7.9 min | 59 | 6 | Dailies done; the level-6 unlock was an empty table |
+| Jake, gaming shorts | 11.9 min | 103 | 7 | Gut Check kept serving politics posts instead of gaming |
+
+Nobody reached 30 minutes on the game clock. What changed because of it: a second and third daily board after
+the first chest, Gut Check and Teardown fed from the player's own niche (same-channel pairs, with post ages),
+editor's notes that quote the weak lines of a draft and pay for each one fixed, a scorer that explains every
+meter and reads Chinese, long-form goals for long-form writers, a streak ladder, and a channel audit.
