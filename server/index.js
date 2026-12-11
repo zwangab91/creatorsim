@@ -234,10 +234,20 @@ function prewarm(S) {
   if (now - (warmed.get(k) || 0) < 20 * 60e3) return; warmed.set(k, now);
   Promise.allSettled([world.getGutPairs({ niche, lang, count: 30, mains: S.profile.mains }), world.getHits({ niche, lang, limit: 60, mains: S.profile.mains }), world.getTrends({ niche, lang, limit: 40, mains: S.profile.mains })]).catch(() => {});
 }
-function curate(items, perAuthor = 3) {
+// Spam that reaches open feeds (gambling, adult, "free followers"), and posts in a language the player does not write in.
+const SPAM = /\b(casino|bahis|deneme bonus\w*|bonus veren|sportsbook|betting tips?|slot (siteleri|games?|online)|togel|judi|sbobet|escort|porn\w*|xxx|onlyfans leaks?|airdrop|forex signals?|free followers|buy followers|viagra|cbd gummies|weight loss pills?|payday loans?)\b/i;
+const FOREIGN_EN = /[ğışöüçñáéíóúâêôãõàèìòùäßøåœ]|\b(nedir|için|önce|bilmeniz|nasıl|que|para|como|los|las|del|une|des|pour|avec|und|der|das|nicht|não|uma)\b/i;
+function fitsPlayer(title, lang) {
+  const t = String(title || ''); if (SPAM.test(t)) return false;
+  if (lang === 'zh') return true;
+  const letters = t.match(/\p{L}/gu) || []; const latin = letters.filter((c) => /[A-Za-z]/.test(c)).length;
+  if (letters.length && latin / letters.length < 0.8) return false;   // mostly another script
+  return (t.match(new RegExp(FOREIGN_EN.source, 'gi')) || []).length < 2;
+}
+function curate(items, perAuthor = 3, lang = 'en') {
   const seen = new Map(); const out = [];
   for (const i of items) {
-    if (grim(i.title) || grim(i.blurb)) continue;
+    if (grim(i.title) || grim(i.blurb) || !fitsPlayer(i.title, lang)) continue;
     const t = String(i.title || '').replace(/:[a-z0-9_]+:/gi, ' ').replace(/https?:\/\/\S+/g, ' ');
     if ((t.match(/[\p{L}\p{N}]/gu) || []).length < 12) continue;
     const who = String(i.author || i.sourceLabel || '').toLowerCase(); const n = seen.get(who) || 0;
@@ -251,18 +261,22 @@ async function sprintStart(S, a, events) {
   const lang = langOf(S);
   const [h, t] = await Promise.all([world.getHits({ niche: S.profile.niche, lang, limit: 60, mains: S.profile.mains }), world.getTrends({ niche: S.profile.niche, lang, limit: 40, mains: S.profile.mains })]);
   const seen = new Set(S.sprint?.seen || []); const titles = new Set();
-  let pool = curate([...(h.ok ? h.items : []), ...(t.ok ? t.items : [])].filter(calmGeneral), 2).filter((i) => { const n = [...String(i.title)].length; if (n < 10 || n > 130 || titles.has(i.title)) return false; titles.add(i.title); return true; });
+  let pool = curate([...(h.ok ? h.items : []), ...(t.ok ? t.items : [])].filter(calmGeneral), 2, lang).filter((i) => { const n = [...String(i.title)].length; if (n < 10 || n > 130 || titles.has(i.title)) return false; titles.add(i.title); return true; });
   const calm = pool.filter((i) => !['bluesky', 'mastodon', 'wikipedia'].includes(i.source)); if (calm.length >= 8) pool = calm;   // open social feeds are too random for prompts
   const own = pool.filter((i) => !i.general); if (own.length >= 8) pool = own;   // general boards only top up a thin niche
+  // A video creator riffs on videos, a writer on articles and posts: prompts from the player's own medium come first.
+  const mainKind = PLATFORMS[S.profile.mains[0]]?.kinds?.[0];
+  const mine = pool.filter((i) => (['short', 'video', 'carousel'].includes(mainKind) ? i.kind === 'video' : ['article'].includes(mainKind) ? ['article', 'post'].includes(i.kind) || i.kind === 'video' : true));
+  if (mine.length >= 8) pool = mine;
   const fresh = pool.filter((i) => !seen.has(i.title)); if (fresh.length >= 5) pool = fresh;
-  const hard = a.mode === 'gauntlet'; const want = hard ? SPRINT.gauntlet.rounds : SPRINT.rounds;
-  if (pool.length < want) { const extra = curate([...(h.ok ? h.items : []), ...(t.ok ? t.items : [])], 4).filter((i) => !pool.includes(i) && [...String(i.title)].length >= 10 && [...String(i.title)].length <= 130); pool = [...pool, ...extra]; }
+  const hard = a.mode === 'gauntlet'; const boss = a.mode === 'headliner'; const want = boss ? 1 : hard ? SPRINT.gauntlet.rounds : SPRINT.rounds;
+  if (pool.length < want) { const extra = curate([...(h.ok ? h.items : []), ...(t.ok ? t.items : [])], 4, lang).filter((i) => !pool.includes(i) && [...String(i.title)].length >= 10 && [...String(i.title)].length <= 130); pool = [...pool, ...extra]; }
   if (pool.length < want) throw uerr('Couldn\'t load enough live prompts right now. Try again in a moment.', 503);
   const shuffle = (xs) => { const o = [...xs]; for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; } return o; };
   const typePool = (SC.SPRINT_TYPES || Object.keys(HOOK_TYPES)).filter((k) => k !== 'plain' && HOOK_TYPE_GUIDE[k]);
   const types = [...shuffle(typePool), ...shuffle(typePool)].slice(0, want);
   const rounds = shuffle(pool).slice(0, want).map((i, k) => ({ title: i.title, source: i.sourceLabel || i.source, url: i.url, metric: i.metricValue != null ? `${Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(i.metricValue)} ${i.metricLabel || ''}`.trim() : '', type: types[k] }));
-  const out = run(S, { type: 'sprint.start', rounds, timed: a.timed !== false, mode: hard ? 'gauntlet' : 'sprint' });
+  const out = run(S, { type: 'sprint.start', rounds, timed: a.timed !== false, mode: boss ? 'headliner' : hard ? 'gauntlet' : 'sprint', call: a.call || null });
   events.push(...out.events);
   return { result: out.result };
 }

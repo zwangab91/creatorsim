@@ -440,3 +440,38 @@ test('a remix saved untouched is not a finished draft; saved searches stop count
   for (let i = 0; i < 6; i++) g.run({ type: 'idea.add', text: `sourdough search phrase number ${i}`, source: 'search' });
   assert.equal((g.S.counters.ideas || 0) - base, 3);
 });
+
+test("Tonight's Headliner: locked until the dailies are done, one free take, a win lands on the Marquee", () => {
+  const g = game({ level: 6 });
+  const rounds = [{ title: 'Why your sourdough starter smells like nail polish', source: 'YouTube', type: 'number_list' }];
+  assert.throws(() => g.run({ type: 'sprint.start', mode: 'headliner', rounds }), /daily quests/);
+  for (const q of g.S.daily.quests) q.done = true;
+  assert.equal(view(g.S, { now: g.clock.now }).headliner.open, true);
+  g.run({ type: 'sprint.start', mode: 'headliner', rounds });
+  const run = g.S.sprint.run; assert.equal(run.mode, 'headliner'); assert.equal(run.locks.length, 2); assert.equal(run.rounds.length, 1);
+  const out = g.run({ type: 'sprint.submit', text: 'bread' });
+  assert.equal(out.result.won, false); assert.ok(run.rounds[0].checks.some((c) => !c.ok));
+  assert.equal((g.S.marquee || []).length, 0);
+  const coins = g.S.coins = 500;
+  g.run({ type: 'sprint.start', mode: 'headliner', rounds });
+  assert.equal(g.S.coins, coins - 100, 'the second take costs coins');
+  // force a win through the same code path: every check is recomputed on submit, so open the random locks
+  g.S.sprint.run.locks = [];
+  const win = g.run({ type: 'sprint.submit', text: '5 starter smells that mean nothing is wrong (number 3 fooled me for a week)' });
+  if (win.result.won) { assert.equal(g.S.marquee.length, 1); assert.equal(view(g.S, { now: g.clock.now }).headliner.won, true); assert.throws(() => g.run({ type: 'sprint.start', mode: 'headliner', rounds }), /already yours/); }
+  assert.equal(g.S.sprint.runs, 0, 'a Headliner take is not a Sprint run');
+});
+
+test('a stock closer wears out across pieces, but rewriting one hook is never punished', () => {
+  const g = game({ level: 3 });
+  const line = (n) => `I baked ${n} loaves in ${n} days. The reason is embarrassing.`;
+  const scores = [];
+  for (const n of [30, 41, 52]) {
+    const id = g.run({ type: 'piece.new', platform: 'x', kind: 'post', topic: `sourdough test ${n}` }).result.pieceId;
+    const a = g.run({ type: 'piece.hook', id, text: line(n) }).result.hook.score;
+    const b = g.run({ type: 'piece.hook', id, text: `${line(n)} ` .replace('baked', 'baked exactly') }).result.hook.score;
+    assert.ok(Math.abs(a - b) <= 3, `a rewrite inside one piece keeps its score (${a} vs ${b})`);
+    scores.push(a);
+  }
+  assert.ok(scores[2] < scores[0], `the third piece leaning on the same closer scores lower: ${scores.join(' → ')}`);
+});

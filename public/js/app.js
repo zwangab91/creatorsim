@@ -79,6 +79,7 @@ function handleEvents(events = []) {
     else if (e.type === 'dareDone') { line('✎', `Editor's dare beaten${e.third ? ' — all three on this piece' : ''}`, `${esc(e.text)} · +${e.coins}¢`); sfx = 'quest'; }
     else if (e.type === 'notesFixed') line('✎', `${e.n} editor's note${e.n > 1 ? 's' : ''} cleared`, esc((e.notes || []).slice(0, 2).join(' · ')));
     else if (e.type === 'encore') { line('✦', e.n > 1 ? 'Double Encore board is up' : 'Encore board is up', 'Three bigger asks. Rare pack in the chest.'); }
+    else if (e.type === 'headliner') { if (e.won) { line('🎤', `Headliner #${e.n} is yours`, `“${esc(e.line)}” goes on your Marquee · +${e.reward.coins}¢ · rare pack`); confetti = true; sfx = 'quest'; } else line('🎤', 'The locks held', `${esc((e.broke || []).slice(0, 2).join(' · '))}${e.left > 0 ? ` · another take: ${e.retry}¢` : ''}`); }
     else if (e.type === 'callshot') { line('🎯', e.won ? `Called ${esc(e.call)}, hit ${esc(e.rank)}: +${e.payout - e.stake}¢` : `Called ${esc(e.call)}, landed ${esc(e.rank)}: −${e.stake}¢`, e.won ? `${e.stake}¢ became ${e.payout}¢` : 'The call was the bet. Run it back.'); if (e.won) confetti = true; }
     else if (e.type === 'stake') line(e.won ? '¢' : '¢', e.won ? `High Stakes: +${e.amount}¢` : `High Stakes: −${e.amount}¢`, '');
     else if (e.type === 'chapter') { line('📖', `New chapter: ${esc(e.name)}`, esc(e.intro)); cls = 'unlock'; }

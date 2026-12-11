@@ -64,10 +64,11 @@ export function redPen(body, ctx = {}, { max = 6 } = {}) {
   const T = (en, cn) => (zh ? cn : en);
 
   // 1. A figure with no source. Own measurements ("I tracked…") need none.
-  let srcN = 0;
+  let srcN = 0; const figs = new Set();
   sents.forEach((s, i) => {
-    if (srcN >= 2) return;
     const m = s.match(zh ? STAT_ZH : STAT); if (!m) return;
+    const fig = m[0].replace(/\s+/g, '').toLowerCase(); const again = figs.has(fig); figs.add(fig);
+    if (again || srcN >= 2) return;   // a figure repeated later is a back-reference, not a new claim
     const near = `${sents[i - 1] || ''} ${s} ${sents[i + 1] || ''}`;
     if ((zh ? SOURCE_CUE_ZH : SOURCE_CUE).test(near) || (zh ? OWN_ZH : OWN).test(s)) return;
     if (/^\s*(\[\d+\]|\d+[.)、]|#\d+)/.test(s) && !/%|million|billion|万|亿/.test(m[0])) return; // a numbered beat, not a statistic

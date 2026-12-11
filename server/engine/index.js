@@ -590,7 +590,12 @@ A['piece.hook'] = (S, E, ctx, a) => {
   if (p.hooks.some((h) => h.text.toLowerCase() === text.toLowerCase())) throw err('You already scored that exact hook. Change something and try again.');
   const formula = a.formulaId && S.cards[a.formulaId] && CARD_BY_ID[a.formulaId]?.deck === 'hook' ? a.formulaId : null;
   // the scorer is told which move the formula card asks for, so the card and the grade can never disagree
-  const r = scoreHook(text, { ...pctx(S, p), formulaType: formula ? CARD_BY_ID[formula].type : null });
+  // Stock closers wear out: each earlier piece (or Sprint round) that leaned on the same phrase costs the next one points.
+  // Rewrites of one piece's hook count once, so polishing a line is never punished.
+  const seenHere = (p.stockSeen ||= []);
+  const worn = {}; for (const [k, v] of Object.entries(S.stock || {})) worn[k] = seenHere.includes(k) ? Math.max(0, v - 1) : v;
+  const r = scoreHook(text, { ...pctx(S, p), formulaType: formula ? CARD_BY_ID[formula].type : null, worn });
+  for (const k of r.stock || []) if (!seenHere.includes(k)) { seenHere.push(k); (S.stock ||= {})[k] = (S.stock[k] || 0) + 1; }
   const prevBest = p.hooks.reduce((m, h) => Math.max(m, gradeRank(h.grade)), -1);
   const onFormula = formula ? (typeof r.onFormula === 'boolean' ? r.onFormula : hookTypeMatches(text, CARD_BY_ID[formula].type)) : null;
   const v = { text, score: r.score, grade: r.grade, dims: r.dims, why: r.why || null, tips: r.tips, type: r.type, formula, onFormula, ts: ctx.now };
@@ -794,7 +799,7 @@ A['piece.package'] = (S, E, ctx, a) => {
   const p = getPiece(S, a.id); if (p.status === 'shipped') throw err('This piece already shipped.');
   if (!p.draftDone) throw err('Finish the draft first.');
   const pkg = {}; for (const [k, v] of Object.entries(a.pkg || {})) pkg[k] = clip(String(v ?? ''), 5000);
-  const r = scorePackage(pkg, { ...pctx(S, p), body: p.body });
+  const r = scorePackage(pkg, { ...pctx(S, p), body: p.body, niche: `${S.profile.nicheLabel || ''} ${S.profile.niche || ''}`.trim() });
   const wasDone = p.packageDone; const prevPkg = p.packageScore;
   p.pkg = pkg; p.packageScore = r; p.updatedAt = ctx.now; recraft(p);
   touchFlow(S, E, ctx);
@@ -1124,7 +1129,7 @@ A['chest.open'] = (S, E, ctx, a) => {
   const [c] = S.chests.splice(i, 1);
   if (c.kind === 'daily') {
     S.daily.chest = 'opened'; bump(S, 'chests');
-    if (!S.daily.encore) { dealEncore(S, ctx, 1); E.push({ type: 'encore', n: 1 }); say(S, E, ctx, 'Dailies cleared. The Encore board just opened: three bigger asks, and a rare pack in the chest. Optional. (It is never optional.)', 'mo'); }
+    if (!S.daily.encore) { dealEncore(S, ctx, 1); E.push({ type: 'encore', n: 1 }); say(S, E, ctx, isUnlocked(S, 'sprint') ? 'Dailies cleared. Two doors just opened. Tonight\'s Headliner is in Sprint: one real prompt, one take, five locks, and your line on the Marquee if you clear it. And the Encore board has three bigger asks with a rare pack in the chest.' : 'Dailies cleared. The Encore board just opened: three bigger asks, and a rare pack in the chest. Optional. (It is never optional.)', 'mo'); }
   }
   if (c.kind === 'encore') {
     S.daily.encore.chest = 'opened';
@@ -1167,6 +1172,22 @@ A['prompt.draw'] = (S, E, ctx) => {
 
 
 // ---------- Hook Sprint: a timed arcade run on real prompts ----------
+// Tonight's Headliner: one real prompt, one hook, one clock, a set of locks. It opens when the day's quests are done.
+// The first take is free; another take costs coins. A win puts the line on the player's Marquee for good.
+export const HEADLINER = { limitMs: 75000, retry: 100, maxTries: 4, need: 80, reward: { xp: 150, coins: 120, rare: 1 } };
+const HL_LOCKS = {
+  short: { text: '9 words or fewer (16 字)', ok: (t, st) => (st.isCJK ? st.zi <= 16 : st.words <= 9) },
+  number: { text: 'has a number in it', ok: (t) => /\d/.test(t) },
+  nonumber: { text: 'no digits anywhere', ok: (t) => !/\d/.test(t) },
+  noI: { text: 'no “I”, “my” or “me” (不用“我”)', ok: (t) => !/\b(i|i'm|i've|i'd|my|me|mine)\b/i.test(t) && !/我/.test(t) },
+  you: { text: 'speaks to “you” (对“你”说)', ok: (t) => /\byou(r|'re|'ll)?\b/i.test(t) || /你/.test(t) },
+};
+function headlinerState(S, ctx) {
+  const day = dayKey(ctx.now, S.profile.tz); const h = (S.headliner ||= { day, tries: 0, won: false });
+  if (h.day !== day) { h.day = day; h.tries = 0; h.won = false; }
+  return h;
+}
+const headlinerOpen = (S) => !!S.daily && S.daily.quests.length > 0 && S.daily.quests.every((q) => q.done);
 // Call Your Shot: what a stake returns when the run lands on or above the called rank.
 export const CALLS = { A: 1.6, S: 2.5, 'S+': 4, SS: 8 };
 export const CALL_MAX = 300;
@@ -1181,7 +1202,15 @@ A['sprint.start'] = (S, E, ctx, a) => {
   if (!isUnlocked(S, 'sprint')) throw err('Hook Sprint is still locked.');
   const sp = sprintState(S);
   const hard = a.mode === 'gauntlet'; if (hard && !isUnlocked(S, 'gauntlet')) throw err('The Gauntlet unlocks at level 8, or the moment you rank A in a Sprint.');
-  const want = hard ? SPRINT.gauntlet.rounds : SPRINT.rounds;
+  const boss = a.mode === 'headliner';
+  if (boss) {
+    const h = headlinerState(S, ctx);
+    if (!headlinerOpen(S)) throw err('Tonight\'s Headliner opens when today\'s daily quests are done.');
+    if (h.won) throw err('Tonight\'s Headliner is already yours. A new one opens tomorrow.');
+    if (h.tries >= HEADLINER.maxTries) throw err('That was the last take for tonight. A new Headliner opens tomorrow.');
+    if (h.tries >= 1 && S.coins < HEADLINER.retry) throw err(`Another take costs ${HEADLINER.retry} coins.`);
+  }
+  const want = boss ? 1 : hard ? SPRINT.gauntlet.rounds : SPRINT.rounds;
   const rounds = (Array.isArray(a.rounds) ? a.rounds : []).filter((r) => r && r.title && HOOK_TYPES[r.type]).slice(0, want)
     .map((r) => ({ title: clip(String(r.title), 160), source: clip(String(r.source || ''), 40), url: r.url ? String(r.url).slice(0, 400) : null, metric: clip(String(r.metric || ''), 40), type: r.type, text: null, pts: null }));
   if (rounds.length < want) throw err('Could not load enough real prompts. Try again in a moment.');
@@ -1194,7 +1223,14 @@ A['sprint.start'] = (S, E, ctx, a) => {
     if (stake < 10) throw err('The smallest call is 10 coins.');
     S.coins -= stake; call = { rank: a.call.rank, stake }; bump(S, 'calls_made');
   }
-  sp.run = { id: uid(S, 'sr'), mode: hard ? 'gauntlet' : 'sprint', limitMs: hard ? SPRINT.gauntlet.limitMs : SPRINT.limitMs, timed: hard ? true : a.timed !== false, idx: 0, total: 0, startedAt: ctx.now, roundAt: ctx.now, rounds, done: false, call };
+  let locks = null;
+  if (boss) {
+    const h = headlinerState(S, ctx); if (h.tries >= 1) { S.coins -= HEADLINER.retry; bump(S, 'headliner_retakes'); }
+    h.tries++; bump(S, 'headliner_takes');
+    const pool = ['short', 'noI', 'you', ctx.rng() < 0.5 ? 'number' : 'nonumber']; locks = [];
+    while (locks.length < 2) { const k = pool.splice(Math.floor(ctx.rng() * pool.length), 1)[0]; locks.push(k); }
+  }
+  sp.run = { id: uid(S, 'sr'), mode: boss ? 'headliner' : hard ? 'gauntlet' : 'sprint', locks, limitMs: boss ? HEADLINER.limitMs : hard ? SPRINT.gauntlet.limitMs : SPRINT.limitMs, timed: boss || hard ? true : a.timed !== false, idx: 0, total: 0, startedAt: ctx.now, roundAt: ctx.now, rounds, done: false, call };
   sp.seen = [...(sp.seen || []), ...rounds.map((r) => r.title)].slice(-80);
   return { run: sp.run };
 };
@@ -1207,7 +1243,8 @@ A['sprint.submit'] = (S, E, ctx, a) => {
   const main = PLATFORMS[S.profile.mains[0]] ? S.profile.mains[0] : 'x';
   const blank = text.length < 4;
   const sc = blank ? { score: 0, dims: {}, tips: ['Blank at the buzzer. A bad hook always outscores no hook — write anything.'], type: null }
-    : scoreHook(text, { platform: main, kind: PLATFORMS[main].kinds[0] });
+    : scoreHook(text, { platform: main, kind: PLATFORMS[main].kinds[0], worn: S.stock || {} });
+  for (const k of sc.stock || []) (S.stock ||= {})[k] = (S.stock[k] || 0) + 1;
   const norm = text.toLowerCase().replace(/\s+/g, ' ');
   const dup = !blank && (sp.recent || []).includes(norm);
   const limit = run.limitMs || SPRINT.limitMs; const hard = run.mode === 'gauntlet';
@@ -1235,6 +1272,29 @@ A['sprint.submit'] = (S, E, ctx, a) => {
     touchStreak(S, E, ctx);
   }
   E.push({ type: 'sprintRound', idx: run.idx, pts, grade: g, typeHit, speed, late });
+  if (run.mode === 'headliner') {
+    const st = textStats(text); const h = headlinerState(S, ctx);
+    const checks = [
+      { id: 'grade', text: `graded A or better (yours: ${g} ${craft})`, ok: craft >= HEADLINER.need },
+      { id: 'type', text: `lands the move: ${HOOK_TYPES[r.type]}`, ok: typeHit },
+      { id: 'time', text: 'inside the clock', ok: !late },
+      ...(run.locks || []).map((id) => ({ id, text: HL_LOCKS[id].text, ok: !blank && HL_LOCKS[id].ok(text, st) })),
+    ];
+    const won = checks.every((c) => c.ok); r.checks = checks; run.done = true; run.won = won;
+    if (won) {
+      h.won = true; bump(S, 'headliners'); const n = S.counters.headliners;
+      (S.marquee ||= []).unshift({ n, line: text, title: r.title, source: r.source, grade: g, craft, ts: ctx.now }); if (S.marquee.length > 60) S.marquee.length = 60;
+      grantXp(S, E, ctx, HEADLINER.reward.xp, `Headliner #${n} won`, { skill: 'hook', flow: true });
+      giveLoot(S, E, ctx, { coins: HEADLINER.reward.coins, rare: HEADLINER.reward.rare }, null);
+      E.push({ type: 'headliner', won: true, n, line: clip(text, 140), reward: HEADLINER.reward });
+      feed(S, ctx, '🎤', `Headliner #${n}: “${clip(text, 60)}”`);
+      say(S, E, ctx, `That one goes on the Marquee. Number ${n}. One prompt, one take, every lock. People pay for exactly this.`);
+    } else {
+      const left = HEADLINER.maxTries - h.tries;
+      E.push({ type: 'headliner', won: false, broke: checks.filter((c) => !c.ok).map((c) => c.text), left, retry: HEADLINER.retry });
+    }
+    return { round: r, done: true, won };
+  }
   if (run.idx >= run.rounds.length - 1) {
     run.done = true; const rank = sprintRank(run.total, run.rounds.length);
     const bestKey = hard ? 'gbest' : 'best'; const prevBest = sp[bestKey] || 0; const pb = run.total > prevBest;
@@ -1351,16 +1411,18 @@ export function view(S, ctx) {
   const auditOne = (c, platform) => {
     const text = clip(String(c?.title || c?.text || '').replace(/\s+/g, ' ').trim(), 300); if (!c?.url || text.length < 4) return;
     const key = `${platform}|${text}`; let hit = AUDIT_CACHE.get(key);
-    if (!hit) { const r = scoreHook(text, { platform, kind: PLATFORMS[platform]?.kinds[0] }); hit = { g: r.grade, s: r.score, t: r.type }; if (AUDIT_CACHE.size > 3000) AUDIT_CACHE.clear(); AUDIT_CACHE.set(key, hit); }
+    if (!hit) { const actx = { platform, kind: PLATFORMS[platform]?.kinds[0] }; const r = scoreHook(text, actx); let why = null; try { why = SC.explainLow ? SC.explainLow(text, actx)?.line || null : null; } catch { why = null; } hit = { g: r.grade, s: r.score, t: r.type, why }; if (AUDIT_CACHE.size > 3000) AUDIT_CACHE.clear(); AUDIT_CACHE.set(key, hit); }
     audit[c.url] = hit;
   };
   for (const [pid, L] of Object.entries(S.platforms || {})) for (const c of (L.catalog || []).slice(0, 15)) auditOne(c, L.platform || pid);
   for (const r of S.rivals || []) for (const c of (r.recent || []).slice(0, 8)) auditOne(c, r.platform);
+  const hlDay = dayKey(ctx.now, S.profile.tz); const hl = S.headliner && S.headliner.day === hlDay ? S.headliner : { tries: 0, won: false };
+  const headliner = { open: isUnlocked(S, 'sprint') && headlinerOpen(S), won: !!hl.won, tries: hl.tries || 0, left: HEADLINER.maxTries - (hl.tries || 0), retry: HEADLINER.retry, reward: HEADLINER.reward, limitMs: HEADLINER.limitMs, need: HEADLINER.need, wins: (S.marquee || []).length };
   const badges = { quests: S.chests.length, cards: (isUnlocked(S, 'cards') ? S.packs + S.rarePacks : 0), inbox: unread, studio: S.pieces.filter((p) => p.status === 'wip').length };
   return {
     level: { level: S.level, into: lv.into, need: lv.need, title: S.title || titleFor(S.level), rank: titleFor(S.level) },
-    apps, features, nextUnlock, story, daily, weekly, bounties, bountyHeat: Math.round(heat * 10) / 10, achievements, skills, flow,
-    fame: { ...fame, tier: fameTier(fame.total) }, badges, loot, audit, production: PRODUCTION, streakLadder: STREAK_LADDER, objective: objective(S, { story, daily, bounties }),
+    apps, features, nextUnlock, story, daily, weekly, bounties, headliner, bountyHeat: Math.round(heat * 10) / 10, achievements, skills, flow,
+    fame: { ...fame, tier: fameTier(fame.total) }, badges, loot, audit, production: PRODUCTION, streakLadder: STREAK_LADDER, objective: objective(S, { story, daily, bounties, headliner }),
     session: sess ? { start: sess.start, xp: S.xp - sess.xpStart, actions: sess.actions, open: !sess.end, minutes: Math.floor((ctx.now - sess.start) / 60000) } : null,
     trophies: { done: achievements.filter((a) => a.done).length, total: achievements.length },
     cardsTotal: ALL_CARDS.length, today: dayKey(ctx.now, S.profile.tz),
@@ -1381,6 +1443,7 @@ function objective(S, V) {
   }
   if (wip) return { text: `Continue “${clip(wip.topic, 48)}”`, sub: `Next: ${stageOf(wip)}`, go: 'studio', pieceId: wip.id, cta: 'Continue' };
   const d = V.daily?.quests.find((x) => !x.done); if (d) return { text: d.text, sub: `Daily quest · +${d.reward.xp} XP · ${d.progress}/${d.goal}`, go: d.go, cta: 'Go' };
+  if (V.headliner?.open && !V.headliner.won && V.headliner.tries === 0) return { text: 'Tonight\'s Headliner: one prompt, one take, five locks', sub: `Boss round · +${V.headliner.reward.xp} XP · +${V.headliner.reward.coins}¢ · rare pack · your line on the Marquee`, go: 'sprint', cta: 'Step on stage' };
   const en = V.daily?.encore?.quests.find((x) => !x.done); if (en) return { text: en.text, sub: `Encore · +${en.reward.xp} XP · ${en.progress}/${en.goal}`, go: en.go, cta: 'Go' };
   const b = V.bounties[0]; if (b) return { text: b.text, sub: `Bounty · +${b.reward.xp} XP`, go: b.go, cta: 'Go' };
   return { text: 'Start a new piece', sub: 'The page is blank. Fix that.', go: 'studio', cta: 'New piece' };

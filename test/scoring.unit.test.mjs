@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   scoreHook, scoreDraft, scorePackage, scoreTeardown, craftScore, hookLimits, bodyMeasure, classifyHook, hookTypeMatches,
-  HOOK_TYPES, HOOK_TYPE_GUIDE, SPRINT_TYPES, PACKAGE_FIELDS, CJK_RULES, gradeRank, textStats,
+  HOOK_TYPES, HOOK_TYPE_GUIDE, SPRINT_TYPES, PACKAGE_FIELDS, CJK_RULES, gradeRank, textStats, stockPhrases, explainLow,
 } from '../server/engine/scoring.js';
 import { HOOK_CARDS } from '../server/content/hooks.js';
 import { PLATFORMS } from '../server/content/platforms.js';
@@ -90,7 +90,8 @@ test('specific open loops beat stock phrases; stuffing does not beat a clear lin
   const stuffed = scoreHook("I finally quit 'Venmo me later.' It cost me $1,127. The reason isn't what you think.", ctx);
   const clear = scoreHook("I lost $1,127 last year to 'I'll Venmo you later.' Here's the breakdown.", ctx);
   assert.ok(clear.score >= stuffed.score, `${clear.score} vs ${stuffed.score}`);
-  const specific = scoreHook('Recall@5 went from 71% to 88%. The reason is a little embarrassing.', ctx);
+  // "the reason is (a little) embarrassing" is itself a stock closer now; a withheld thing specific to the line is not
+  const specific = scoreHook('Recall@5 went from 71% to 88%. The fix was one config flag.', ctx);
   const stock = scoreHook("Recall@5 went from 71% to 88%. The reason isn't what you think.", ctx);
   assert.ok(specific.score >= stock.score && specific.dims.curiosity > stock.dims.curiosity, `${specific.score}/${specific.dims.curiosity} vs ${stock.score}/${stock.dims.curiosity}`);
   assert.match(stock.why.curiosity, /stock phrase/);
@@ -396,4 +397,296 @@ test('craft: a C hook cannot bank as craft A, however polished the rest is', () 
   const s = craftScore({ hookScore: { score: 92 }, draftScore: { score: 94 }, packageScore: { score: 90 } });
   assert.equal(s.grade, 'S'); assert.equal(s.capped, false);
   assert.equal(craftScore({}).score, 0);
+});
+
+// ── Round 3 playtest fixes ──────────────────────────────────────────────────────────────────────
+const ART = { platform: 'substack', kind: 'article' };
+const TT = { platform: 'tiktok', kind: 'short' };
+const ZHV = { platform: 'bilibili', kind: 'video' };
+
+test('hooks 1: a reversal headline is contrarian and grades B or better', () => {
+  for (const t of ["Coffee drinkers live longer. That doesn't mean coffee is why.", "Earth's first month above 2°C is a warning, not a broken promise"]) {
+    assert.equal(classifyHook(t), 'contrarian', t);
+    const r = scoreHook(t, ART);
+    assert.equal(r.type, 'contrarian');
+    assert.ok(atLeast(r.grade, 'B'), `${t} → ${r.grade} ${r.score}`);
+    assert.match(r.why.stakes, /side/);
+    assert.ok(r.dims.curiosity >= 60, `curiosity ${r.dims.curiosity}`);
+  }
+  assert.equal(classifyHook('油皮不是要控油，而是要保湿'), 'contrarian');
+  assert.equal(classifyHook('咖啡不代表长寿'), 'contrarian');
+});
+
+test('hooks 2: a stock closer is not a master key, and wears out with use', () => {
+  const base = scoreHook('hot take: minecraft cost me 900 hours.', TT);
+  const stock = scoreHook('hot take: minecraft cost me 900 hours. the reason is embarrassing', TT);
+  assert.ok(stock.score <= 85, `${stock.grade} ${stock.score}`);
+  assert.ok(stock.score - base.score <= 6, `${base.score} → ${stock.score}`);
+  assert.deepEqual(stock.stock, ['reason_embarrassing']);
+  assert.deepEqual(base.stock, []);
+  assert.deepEqual(stockPhrases('hot take: minecraft cost me 900 hours. the reason is embarrassing'), stock.stock);
+  assert.deepEqual(stockPhrases("Here's what nobody tells you"), ['nobody_tells']);
+  assert.deepEqual(stockPhrases('看完你就懂了'), ['watch_to_end']);
+  assert.ok(stockPhrases('原因很尴尬').includes('reason_embarrassing'));
+  assert.ok(stockPhrases('you won\'t believe this').includes('wont_believe'));
+  assert.ok(stockPhrases('nobody talks about this').includes('nobody_talks'));
+  assert.ok(stockPhrases('I quit sugar and it changed everything').includes('changed_everything'));
+  // a withheld thing specific to the line keeps full credit
+  const spec = scoreHook('5 starter smells that mean nothing is wrong (number 3 fooled me for a week)', { platform: 'x', kind: 'thread' });
+  assert.deepEqual(spec.stock, []);
+  // wear: each earlier use costs 4 points, at most 12, and is said in words
+  const worn1 = scoreHook('hot take: minecraft cost me 900 hours. the reason is embarrassing', { ...TT, worn: { reason_embarrassing: 1 } });
+  const worn9 = scoreHook('hot take: minecraft cost me 900 hours. the reason is embarrassing', { ...TT, worn: { reason_embarrassing: 9 } });
+  assert.equal(stock.score - worn1.score, 4);
+  assert.equal(stock.score - worn9.score, 12);
+  assert.match(worn1.why.worn, /the reason is embarrassing.*worn/);
+  assert.ok(worn1.tips.some((x) => /the reason is embarrassing/.test(x) && /worn/.test(x)), worn1.tips.join(' | '));
+  const zhw = scoreHook('油皮底妆8小时不脱妆，原因很尴尬', { ...ZHV, worn: { reason_embarrassing: 2 } });
+  assert.ok(zhw.tips.some((x) => /原因很尴尬/.test(x) && /用旧了/.test(x)), zhw.tips.join(' | '));
+});
+
+test('hooks 3: why/what/how statements are not questions, and a line with the shape is not asked for it', () => {
+  const a = scoreHook("What Earth's first month above 2°C does and doesn't tell us", ART);
+  const b = scoreHook('Why this lead explosion in Iowa is so maddening', ART);
+  assert.equal(a.type, 'curiosity'); assert.equal(b.type, 'curiosity');
+  assert.equal(classifyHook('How this lead explosion in Iowa was covered up'), 'how_to');
+  assert.equal(classifyHook('Why do sourdough loaves collapse overnight'), 'question');
+  assert.equal(classifyHook('Is it worth buying a stand mixer'), 'question');
+  assert.equal(classifyHook('Can you really bake without a scale'), 'question');
+  assert.equal(classifyHook('Why does my sourdough collapse at 6 a.m.?'), 'question');
+  assert.ok(!a.tips.some((x) => /what they will know by the end/.test(x)), a.tips.join(' | '));
+});
+
+test('hooks 4: digits inside names are names, not numbers', () => {
+  const glp = scoreHook('GLP-1 may slow biological aging', ART);
+  assert.ok(!/a number/.test(glp.why.specificity), glp.why.specificity);
+  assert.match(glp.why.specificity, /named thing \(GLP-1\)/);
+  const gta = scoreHook('7 gta 6 fails in 60 seconds that still haunt me', TT);
+  assert.ok(!/7 \/ 6\b/.test(gta.why.curiosity), gta.why.curiosity);
+  const d = scoreHook("in defense of gta 6 driving. you're just bad at it", TT);
+  assert.ok(!d.tips.some((x) => /Give “6” a unit/.test(x)), d.tips.join(' | '));
+  assert.match(d.why.specificity, /named thing \(gta 6\)/);
+  for (const t of ['PS5 vs Xbox for small rooms', 'COVID-19 changed my lungs', 'Hades 2 is a better roguelike', 'Watching 4K on a phone']) {
+    const r = scoreHook(t, { platform: 'x', kind: 'post' });
+    assert.ok(!r.tips.some((x) => /a unit/.test(x)), `${t} → ${r.tips.join(' | ')}`);
+  }
+  const topical = scoreHook('crash 3 is the hardest one', { platform: 'x', kind: 'post', topic: 'crash 3 speedrun' });
+  assert.ok(!/a number/.test(topical.why.specificity), topical.why.specificity);
+});
+
+test('hooks 5: "us" is not "I", and we/us in a headline includes the reader', () => {
+  const r = scoreHook("What Earth's first month above 2°C does and doesn't tell us", ART);
+  assert.ok(!/“I”/.test(r.why.stakes), r.why.stakes);
+  assert.match(r.why.stakes, /reader is included \(“us”\)/);
+  assert.match(scoreHook('I lost $4,300 to one line in my benefits portal.', { platform: 'x', kind: 'post' }).why.stakes, /“I”/);
+  assert.match(r.why.specificity, /Earth/);
+  assert.match(scoreHook("Earth's first month above 2°C is a warning, not a broken promise", ART).why.specificity, /Earth/);
+});
+
+test('hooks 6: a jab at the viewer is stakes, and the gta defense reaches B', () => {
+  const r = scoreHook("in defense of gta 6 driving. you're just bad at it", TT);
+  assert.equal(r.type, 'contrarian');
+  assert.ok(atLeast(r.grade, 'B'), `${r.grade} ${r.score}`);
+  assert.match(r.why.stakes, /jab at the viewer/);
+  const plain = scoreHook('in defense of gta 6 driving. it is fun', TT);
+  assert.ok(r.dims.stakes > plain.dims.stakes);
+  assert.match(scoreHook('skill issue: you are doing it wrong', TT).why.stakes, /jab/);
+  assert.match(scoreHook('不是游戏难，是你不会玩', ZHV).why.stakes, /直接戳观众/);
+});
+
+test('hooks 7: Chinese lines classify right, and tips do not ask for what is there', () => {
+  assert.equal(classifyHook('大家都说油皮底妆要狠狠控油，我偏不：停用控油妆前30天，反而不脱妆了'), 'contrarian');
+  assert.equal(classifyHook('暴论：控油妆前被严重高估了，油皮的我停用30天反而不脱妆'), 'contrarian');
+  assert.equal(classifyHook('30天闭口少了一半，我只换掉了一瓶卸妆油'), 'result_first');
+  assert.equal(classifyHook('油皮卡粉别急着换粉底，先查这3步'), 'callout');
+  assert.equal(classifyHook('这是我用过最好的50块以内控油散粉，没有之一，我测了11款'), 'bold_claim');
+  assert.equal(classifyHook('油皮学生党必备的6样平价底妆，第4个才19块我回购了5次'), 'number_list');
+  assert.equal(classifyHook('油皮底妆8小时不脱妆，全靠被我省掉的那一步'), 'curiosity');
+  for (const c of [ZHV, { platform: 'rednote', kind: 'carousel' }]) {
+    const how = scoreHook('手把手教油皮学生党3步上底妆，不用散粉也能8小时不脱妆', c);
+    assert.ok(!how.tips.some((x) => /让人意外的条件/.test(x)), how.tips.join(' | '));
+    const steps = scoreHook('油皮卡粉别急着换粉底，先查这3步', c);
+    assert.ok(!steps.tips.some((x) => /给“3”加上单位/.test(x)), steps.tips.join(' | '));
+    const loop = scoreHook('油皮底妆8小时不脱妆，全靠被我省掉的那一步', c);
+    assert.ok(!loop.tips.some((x) => /再留一样不说/.test(x)), loop.tips.join(' | '));
+  }
+});
+
+test('package 8: an audience call opening a caption is not judged as the first line', () => {
+  const ctx = { platform: 'rednote', kind: 'carousel', hook: '油皮底妆93块扛10小时，第3样才19', topic: '油皮平价底妆' };
+  for (const call of ['油皮姐妹看过来！', '姐妹们！', '宝子们！', '油皮必看！']) {
+    const r = scorePackage({ title: '93块扛10小时', coverVisual: '左右对比图：早上7点和下午5点的T区特写', caption: `${call}这套93块的底妆我已经空瓶回购了，你们最想看哪一样的单独测评？评论区告诉我。`, tags: '油皮, 平价底妆' }, ctx);
+    const cap = r.checks.find((c) => c.id === 'caption');
+    assert.ok(!/第一句不能单独成立/.test(cap.why), `${call}: ${cap.why}`);
+  }
+});
+
+const ZH_PROMISE = '知道油皮卡粉的3个真原因和对应的平价解法';
+const ZH_BODY = `油皮下午总是卡粉？我试了一个月。
+
+两颊干的地方会搓泥卡纹，T区出油以后粉就结块。
+
+第一步先用保湿水打底，第二步粉底液薄涂，第三步只在T区压散粉。
+
+现在下午三点照镜子也是干净的。你们最常在哪里卡粉？评论区告诉我。`;
+
+test('draft 9: Chinese promise terms are whole words, never fragments', () => {
+  const r = scoreDraft(ZH_BODY, { ...ZHV, promise: ZH_PROMISE });
+  const note = r.notes.find((n) => n.kind === 'promise');
+  assert.ok(note, JSON.stringify(r.notes.map((n) => n.kind)));
+  for (const bad of ['知道', '个真', '和对应', '对应', '学会一套']) assert.ok(!note.note.includes(bad), note.note);
+  assert.match(note.note, /原因/); assert.match(note.note, /平价/); assert.match(note.note, /解法/);
+  const r2 = scoreDraft('今天聊聊底妆。\n\n我平时就随便涂涂。\n\n就这样吧。', { ...ZHV, promise: '学会一套油皮底妆顺序' });
+  const n2 = r2.notes.find((n) => n.kind === 'promise');
+  assert.ok(!/学会一套|一套/.test(n2.note), n2.note);
+  assert.match(n2.note, /油皮/); assert.match(n2.note, /顺序/);
+  // nothing nameable: say only that the body does not pay the promise off
+  const r3 = scoreDraft('Today I want to talk about my week.\n\nIt was fine and I did some things.\n\nThat is all.', { platform: 'x', kind: 'post', promise: 'the' + ' only way' });
+  for (const n of r3.notes.filter((x) => x.kind === 'promise')) assert.ok(n.note.trim().length > 0);
+});
+
+test('draft 10: pasting the promise back in does not pay it off', () => {
+  const zctx = { ...ZHV, promise: ZH_PROMISE };
+  const a = scoreDraft(ZH_BODY, zctx);
+  const b = scoreDraft(`${ZH_PROMISE}。\n\n${ZH_BODY}\n\n${ZH_PROMISE}。`, zctx);
+  assert.equal(b.grade, a.grade); assert.ok(b.score - a.score <= 2, `${a.score} → ${b.score}`);
+  assert.ok(b.dims.promise - a.dims.promise <= 10, `${a.dims.promise} → ${b.dims.promise}`);
+  const promise = 'how to keep a sourdough starter alive through a two-week vacation';
+  const body = "My starter died twice last summer.\n\nThis time I fed it at 1:5:5 and put it in the fridge at 4°C. After 14 days it doubled in 6 hours.\n\nWhat do you do with yours? Reply and tell me.";
+  const ectx = { platform: 'x', kind: 'post', promise };
+  const e1 = scoreDraft(body, ectx);
+  const e2 = scoreDraft(`${body}\n\nHow to keep a sourdough starter alive through a two-week vacation.`, ectx);
+  assert.equal(e2.grade, e1.grade); assert.ok(e2.score - e1.score <= 2, `${e1.score} → ${e2.score}`);
+});
+
+test('draft 11: cause and examples are read from shape; a bare "because" or 因为 does not move the grade', () => {
+  const zctx = { ...ZHV, promise: ZH_PROMISE };
+  const r = scoreDraft(ZH_BODY, zctx);
+  assert.ok(!/0 处举例/.test(r.why.substance), r.why.substance);
+  const yin = scoreDraft(ZH_BODY.replace('两颊干的地方会搓泥卡纹', '因为两颊干的地方会搓泥卡纹'), zctx);
+  assert.equal(yin.score, r.score);
+  const hook = 'My starter kept collapsing. The real reason was my fridge.';
+  const body = `${hook}\n\nThe fridge sat at 9°C, so the yeast never peaked before I baked. I moved the jar to the counter for 4 hours first.\n\nNow every loaf rises. What does your starter do in the cold? Reply and tell me.`;
+  const ctx = { platform: 'x', kind: 'post', hook };
+  const plain = scoreDraft(body, ctx);
+  assert.ok(!plain.notes.some((n) => n.kind === 'promise' && /reason/.test(n.note)), JSON.stringify(plain.notes));
+  const because = scoreDraft(body.replace('The fridge sat', 'Because the fridge sat'), ctx);
+  assert.equal(because.grade, plain.grade); assert.ok(Math.abs(because.score - plain.score) <= 1, `${plain.score} → ${because.score}`);
+});
+
+test('draft 12: no draft tip asks for a caption — that is the Package stage', () => {
+  const r = scoreDraft('油皮底妆93块扛10小时\n第1样：隔离，29块\n第2样：粉底液，45块\n第3样：散粉，才19块\n带妆10小时对比图放在最后一页', { platform: 'rednote', kind: 'carousel', hook: '油皮底妆93块扛10小时' });
+  assert.ok(![...r.tips, ...r.notes.map((n) => `${n.note} ${n.fix}`)].some((x) => /配文|caption/i.test(x)), r.tips.join(' | '));
+  const e = scoreDraft('5 starter smells\n1. Acetone: hungry\n2. Vinegar: fine\n3. Cheese: check it\n4. Yogurt: ready\n5. Nothing: dead', { platform: 'instagram', kind: 'carousel', hook: '5 starter smells' });
+  assert.ok(!e.tips.some((x) => /caption/i.test(x)), e.tips.join(' | '));
+});
+
+const COFFEE = `Coffee drinkers live longer. That doesn't mean coffee is why.
+
+Every few months a study says coffee drinkers die later. The latest, published in 2024, followed 170,000 adults in the UK for 7 years.
+
+Question one: who are the coffee drinkers?
+
+They are richer, they sleep more, and they smoke less. Each of those adds years on its own.
+
+Question two: what did the study control for?
+
+Income and smoking, but not sleep. So part of the gap may be sleep, not coffee.
+
+Question three: what would change my mind?
+
+A trial. Until then, drink it because you like it. What would convince you?`;
+
+test('draft 13: question subheadings count', () => {
+  const r = scoreDraft(COFFEE, { ...ART, hook: "Coffee drinkers live longer. That doesn't mean coffee is why." });
+  assert.match(r.why.structure, /3 subheadings/);
+});
+
+test('draft 14: named things for lowercase writers; hooks see Earth either way', () => {
+  const hook = 'my 7 worst gta 6 fails in 60 seconds. number 4 cost me 2 million dollars';
+  const body = `[hook] my 7 worst gta 6 fails in 60 seconds
+[1] vice city taxi into the ocean. i thought the bridge kept going
+[2] elden ring, raya lucaria, i rolled off the ledge chasing a chest
+[3] chronos took me out at 1 hp because i got greedy
+[4] the heist. this one cost me 2 million dollars because i forgot to pay the getaway driver
+[5] discord was watching when i blew up my own car
+[6] i parked on the train tracks to film a clip
+[7] i missed the plane by one second
+rate these like olympic judges and drop your worst fail below`;
+  const r = scoreDraft(body, { ...TT, hook, topic: 'gta 6 vice city fails vs elden ring raya lucaria, chronos, discord' });
+  const n = +(/(\d+) named thing/.exec(r.why.substance) || [0, 0])[1];
+  assert.ok(n >= 4, r.why.substance);
+  assert.ok(!r.notes.some((x) => x.kind === 'promise' && /number 4/.test(x.note)), 'item 15: "[4]" labels number 4');
+  for (const label of ['4.', '4)', '#4', 'number 4', 'no. 4']) {
+    const d = scoreDraft(body.replace('[4] the heist', `${label} the heist`), { ...TT, hook });
+    assert.ok(!d.notes.some((x) => x.kind === 'promise' && /number 4/.test(x.note)), label);
+  }
+  const missing = scoreDraft(body.replace('[4] the heist', 'the heist'), { ...TT, hook });
+  assert.ok(missing.notes.some((x) => x.kind === 'promise' && /number 4/.test(x.note)));
+  const zhd = scoreDraft('第3样才19\n\n第一样：隔离，29块。\n第二样：粉底液，45块。\n第三样：散粉，19块。\n你最想看哪一样？', { platform: 'rednote', kind: 'carousel', hook: '第3样才19' });
+  assert.ok(!zhd.notes.some((x) => x.kind === 'promise' && x.source === 'hook'), JSON.stringify(zhd.notes));
+});
+
+test('draft 16: no contradictory notes on the first sentence', () => {
+  const hook = "Earth's first month above 2°C is a warning, not a broken promise";
+  const body = `Earth's first month above 2°C arrived in February 2024, and the headlines called the Paris target dead.
+
+It is not dead. The Paris number is a 20-year average, and one month is weather on top of climate. A strong El Niño added about 0.2°C.
+
+## What it does tell us
+
+The trend is real: each decade since 1980 has been warmer than the last, by about 0.2°C.
+
+## What it doesn't
+
+It does not tell us the target is lost. That depends on what we emit in the next ten years.
+
+So read the month as a warning light, not a verdict. What would you want explained next?`;
+  const r = scoreDraft(body, { ...ART, hook });
+  assert.ok(!/drifts/.test(r.why.structure), r.why.structure);
+  const strong = r.notes.find((n) => n.kind === 'strong');
+  if (strong && body.startsWith(strong.quote.replace(/…$/, ''))) assert.ok(!/higher/.test(strong.fix), strong.fix);
+  for (const n of r.notes) if (body.split('\n')[0].startsWith(n.quote.replace(/…$/, ''))) assert.ok(!/Move it higher/.test(n.fix), n.fix);
+});
+
+test('draft 17: deliberate anaphora is not a repeat; a content-word tic is', () => {
+  const base = 'Most of the week was ordinary and I wrote it all down in a notebook so I would remember what happened later on.';
+  const ana = `${base}\n\nThe first day was hot. The first year was hotter than any before it. The month that followed broke the record again.\n\n${base}`;
+  const r = scoreDraft(ana, ART);
+  assert.ok(!r.notes.some((n) => n.kind === 'repeat' && /“the”/.test(n.note)), JSON.stringify(r.notes.map((n) => n.note)));
+  const tic = `${base}\n\nHonestly this matters. Honestly nobody checks it. Honestly it costs money.\n\n${base}`;
+  assert.ok(scoreDraft(tic, ART).notes.some((n) => n.kind === 'repeat' && /honestly/i.test(n.note)));
+});
+
+test('package 18: tags relate by substring, compound and niche — not by split words', () => {
+  const ctx = { platform: 'tiktok', kind: 'short', topic: 'rating my worst gta 6 fails like olympic judges', hook: 'my 7 worst gta 6 fails in 60 seconds. number 4 cost me 2 million dollars' };
+  const rel = (tags, c = ctx) => +/(\d+) of \d+ relate/.exec(scorePackage({ onScreen: 'number 4 cost me 2 million', caption: 'drop your worst gta 6 fail below', tags }, c).checks.find((x) => x.id === 'tags').why)[1];
+  assert.equal(rel('#gta6 #gta6fails #gtafails #gaming'), 4);
+  assert.ok(rel('#gta6 #gta6fails #gtafails #gaming') >= rel('#hades #fails #run #judges'));
+  assert.equal(rel('#cooking #banana'), 0);
+  const art = scorePackage({ title: "Earth's first month above 2°C is a warning, not a broken promise", subtitle: 'What one hot month can and cannot tell us about the Paris target', tags: '#climate #science' }, { platform: 'substack', kind: 'article', topic: "Earth's first month above 2°C", niche: 'science' });
+  assert.match(art.checks.find((x) => x.id === 'tags').why, /2 of 2 relate/);
+});
+
+test('package 19: calls to action beyond "comment"', () => {
+  const ctx = { platform: 'tiktok', kind: 'short', topic: 'gta 6 fails', hook: 'my worst gta 6 fails' };
+  for (const caption of ["drop your worst gta 6 fail and i'll judge it", 'rate my gta 6 driving from 1 to 10', 'tag the friend who drives like this in gta 6', 'stitch this with your worst gta 6 crash', 'guess which gta 6 fail cost me the most']) {
+    const cap = scorePackage({ onScreen: 'worst gta 6 fail', caption, tags: 'gta6' }, ctx).checks.find((x) => x.id === 'caption');
+    assert.match(cap.why, /has a call to action/, caption);
+  }
+  const zh = scorePackage({ title: '93块扛10小时', coverVisual: '左右对比图：早上7点和下午5点的T区特写', caption: '这套93块的油皮底妆我空瓶了，想看单品测评的蹲一下', tags: '油皮' }, { platform: 'rednote', kind: 'carousel', topic: '油皮平价底妆' });
+  assert.match(zh.checks.find((x) => x.id === 'caption').why, /有行动号召/);
+  const none = scorePackage({ onScreen: 'worst gta 6 fail', caption: 'the success rate of my gta 6 heists was low', tags: 'gta6' }, ctx).checks.find((x) => x.id === 'caption');
+  assert.match(none.why, /no call to action/);
+});
+
+test('real posts 20: explainLow says what a low-grading published title leans on', () => {
+  const gta = explainLow('Grand Theft Auto VI', { platform: 'youtube', kind: 'video' });
+  assert.equal(gta.reliesOn, 'name'); assert.match(gta.line, /Grand Theft Auto VI/);
+  const zh = explainLow('化出韩味！掌握韩妆精髓 速通版', { platform: 'bilibili', kind: 'video' });
+  assert.equal(zh.reliesOn, 'format'); assert.ok(hasCJK(zh.line));
+  const topic = explainLow('The Peptide Craze', ART);
+  assert.equal(topic.reliesOn, 'topic'); assert.match(topic.line, /topic/);
+  assert.equal(explainLow("Clicking 'skip for now' at my first job quietly cost me $4,300. Here's the 10-minute fix.", { platform: 'youtube', kind: 'video' }), null);
+  for (const x of [gta, zh, topic]) assert.ok(['topic', 'name', 'audience', 'format'].includes(x.reliesOn) && x.line.split(/[.。]\s*/).filter(Boolean).length <= 2);
 });

@@ -302,6 +302,7 @@ export const ACHIEVEMENTS = [
   ...tier('sprinter', 'Sprinter', 'sprints', [1, 10, 50, 200], 'Finish {n} Hook Sprint run(s)'),
   ...tier('sprintpb', 'Stopwatch', 'sprint_best', [425, 475, 510, 545], 'Score {n}+ in a single Hook Sprint', [30, 60, 140, 300]),
   ...tier('dare', 'Dared', 'dares_done', [1, 8, 30], "Beat {n} editor's dare(s) on drafts already graded A or S"),
+  ...tier('headliner', 'Headliner', 'headliners', [1, 5, 15, 40], 'Win {n} Headliner(s): one prompt, one take, every lock'),
   ...tier('calledit', 'Called It', 'calls_won', [1, 5, 20], 'Win {n} Call Your Shot wager(s) in Sprint'),
   ...tier('redpen', 'Red Pen', 'redpen_fixed', [3, 20, 80], 'Fix {n} red-pen notes on a second pass'),
   ...tier('cleancopy', 'Clean Copy', 'clean_copies', [1, 5, 20], 'Take {n} draft(s) through a full second pass'),
