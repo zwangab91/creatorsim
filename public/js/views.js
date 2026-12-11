@@ -101,6 +101,21 @@ export function onboarding() {
     </div></main>`;
 }
 
+// What the sitting actually produced: the work, not the chores.
+function madeThisSession(s) {
+  const { S } = G; const t0 = s.start || 0; const rows = [];
+  const hooks = S.pieces.flatMap((p) => (p.hooks || []).filter((h) => h.ts >= t0 && !h.carried).map((h) => ({ ...h, topic: p.topic })));
+  const best = hooks.sort((a, b) => b.score - a.score)[0];
+  const done = S.pieces.filter((p) => p.finishedAt >= t0);
+  const wip = S.pieces.find((p) => p.status === 'wip');
+  if (done.length) rows.push(`<li><b>${done.length} piece${done.length > 1 ? 's' : ''} finished:</b> ${done.slice(0, 4).map((p) => `“${esc(clip(p.topic, 48))}” (${esc(plat(p.platform).name)}, craft ${esc(p.craft?.grade || '—')})`).join(' · ')}</li>`);
+  if (best) rows.push(`<li><b>Best line this session (${esc(best.grade)} ${best.score}):</b> “${esc(clip(best.text, 120))}”</li>`);
+  const vault = S.pieces.filter((p) => p.status === 'banked').length;
+  if (vault) rows.push(`<li><b>${vault} in the Vault</b>, ready to post whenever you are.</li>`);
+  if (wip) rows.push(`<li><b>Half-built and waiting:</b> “${esc(clip(wip.topic, 60))}” — ${wip.draftDone ? 'needs packaging' : wip.hook ? 'hook locked, needs a draft' : 'needs a hook'}.</li>`);
+  const ideas = S.ideas.filter((i) => i.ts >= t0).length; if (ideas) rows.push(`<li>${ideas} new idea${ideas > 1 ? 's' : ''} in the bank.</li>`);
+  return rows.length ? `<div class="tomorrow made"><div class="eyebrow">What you made</div><ul>${rows.join('')}</ul></div>` : '';
+}
 export function loggedOff() {
   const { S, V } = G; const s = S.sessions[S.sessions.length - 1] || {};
   const mins = Math.round(((s.end || s.last || Date.now()) - (s.start || Date.now())) / 60000);
@@ -108,8 +123,9 @@ export function loggedOff() {
     <div class="ob-logo">▶ Creator<span>OS</span></div>
     <h1>Session saved.</h1>
     <p class="lede">${mins} min · +${num((s.xpEnd ?? S.xp) - (s.xpStart || 0))} XP · Level ${V.level.level} ${esc(V.level.rank)} · 🔥 ${S.streak.current}-day streak</p>
+    ${madeThisSession(s)}
     <div class="tomorrow"><div class="eyebrow">Waiting for you next time</div>
-      <ul><li>3 fresh daily quests + a chest</li><li>Your streak: come back tomorrow to make it ${S.streak.current + 1}</li>${Object.keys(S.platforms).length ? '<li>Real numbers to collect from your linked accounts</li>' : '<li>Link a real account and your next post counts for real</li>'}${V.nextUnlock ? `<li>${esc(V.nextUnlock.name)} unlocks in ${num(V.nextUnlock.xpLeft)} XP</li>` : ''}</ul></div>
+      <ul><li>3 fresh daily quests + a chest</li><li>Your streak: come back tomorrow to make it ${S.streak.current + 1}${(() => { const r = (V.streakLadder || []).find((x) => x.day === S.streak.current + 1); return r ? ` — day-${r.day} reward: ${esc(rewardText(r.reward))}` : ''; })()}</li>${Object.keys(S.platforms).length ? '<li>Real numbers to collect from your linked accounts</li>' : '<li>Link a real account and your next post counts for real</li>'}${V.nextUnlock ? `<li>${esc(V.nextUnlock.name)} unlocks in ${num(V.nextUnlock.xpLeft)} XP</li>` : ''}</ul></div>
     ${btn('Start a new session →', 'resume', '', 'primary big')}
   </div></main>`;
 }
