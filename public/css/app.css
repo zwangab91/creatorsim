@@ -218,3 +218,14 @@ table.board { width: 100%; border-collapse: collapse; font-size: 13.5px; margin:
 .tp-eye { position: fixed; left: 0; right: 0; top: 44vh; height: 0; border-top: 2px solid rgba(255, 210, 63, 0.45); pointer-events: none; }
 .shots { margin: 10px 0; }
 .shots summary { cursor: pointer; font-weight: 600; }
+
+/* teardown x-ray */
+.xray { border: 1px dashed var(--line, #2a2f4a); border-radius: 12px; padding: 12px 14px; margin: 10px 0 14px; }
+.xray.on { border-style: solid; }
+.xray-facts { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 8px 0; }
+.xray-facts span { background: rgba(255, 255, 255, 0.06); border-radius: 999px; padding: 3px 10px; font-size: 13px; }
+.xray-line { margin: 8px 0; font-style: italic; }
+.xray-line .eyebrow { font-style: normal; margin-right: 6px; }
+.xray-outline td:first-child { max-width: 340px; }
+.xray-bar { display: inline-block; width: 140px; height: 8px; background: rgba(255, 255, 255, 0.08); border-radius: 4px; vertical-align: middle; overflow: hidden; }
+.xray-bar i { display: block; height: 100%; background: var(--accent, #ffd23f); }

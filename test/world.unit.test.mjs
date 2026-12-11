@@ -387,3 +387,27 @@ test('short-video players are recognised by their platforms; Shorts pairs get th
   assert.ok(picked.length >= 6, `dealt ${picked.length}`);
   assert.ok(clips >= 2 && clips <= picked.length - 2, `${clips} of ${picked.length} from Shorts`);
 });
+
+test('skeletonOf reads the structure of an essay: sections, paragraph sizes, first figure, first and last line', () => {
+  const para = (n, extra = '') => `<p>${Array.from({ length: n }, (_, i) => `word${i}`).join(' ')}. ${extra}</p>`;
+  const html = `<figure><img src="x"><figcaption>ignored caption words here</figcaption></figure>
+    <p>The world burns 100 million barrels of oil a day. Almost nobody can say where it goes.</p>${para(40)}
+    <h2>How a refinery works</h2>${para(120)}${para(60, 'See <a href="https://e.x/a">this</a> and <a href="https://e.x/b">that</a>.')}
+    <p><strong>II.</strong></p>${para(30)}<blockquote><p>A quoted line of some length sits here.</p></blockquote>
+    <div class="subscription-widget"><p>Thanks for reading! Subscribe for free.</p></div>
+    <p>So what does it mean for you? It takes a vast complex of refineries to make that possible.</p>`;
+  const k = world.skeletonOf(html);
+  assert.equal(k.images, 1);
+  assert.equal(k.subheads, 2, 'an h2 and a bold numeral both open a section');
+  assert.equal(k.sections.length, 3);
+  assert.equal(k.sections[0].heading, null);
+  assert.equal(k.sections[1].heading, 'How a refinery works');
+  assert.ok(k.sections[1].words >= 180 && k.sections[1].words <= 200, `section words ${k.sections[1].words}`);
+  assert.match(k.opening, /^The world burns 100 million barrels/);
+  assert.match(k.closing, /refineries to make that possible\.$/);
+  assert.equal(k.firstFigurePct, 0, 'the first figure is in the first paragraph');
+  assert.equal(k.links, 2); assert.equal(k.quotes, 1); assert.equal(k.questions, 1);
+  assert.ok(!JSON.stringify(k).includes('Subscribe'), 'newsletter boilerplate is not part of the essay');
+  assert.ok(k.words > 250 && k.longestPara >= 120 && k.medianPara > 0);
+  assert.equal(world.skeletonOf('<div>no paragraphs</div>'), null);
+});

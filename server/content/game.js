@@ -280,6 +280,7 @@ export const ACHIEVEMENTS = [
   ...tier('oracle', 'Oracle', 'gut_correct', [10, 100, 500], 'Call {n} Gut Checks correctly'),
   ...tier('hotstreak', 'Hot Streak', 'gut_streak_best', [5, 10, 20], 'Reach a {n}-streak in Gut Check'),
   ...tier('surgeon', 'Surgeon', 'teardowns', [1, 10, 50], 'Tear down {n} real hit(s)'),
+  ...tier('xray', 'X-ray Vision', 'xrays', [1, 10, 40], 'X-ray {n} real essay(s) to see how they are built'),
   ...tier('surfer', 'Trend Surfer', 'trend_ideas', [1, 10, 50], 'Save {n} trend angle(s)'),
   ...tier('ideas', 'Idea Machine', 'ideas', [10, 50, 200], 'Capture {n} ideas'),
   ...tier('collector', 'Collector', 'cards_unique', [10, 40, 90, 140], 'Collect {n} different cards'),

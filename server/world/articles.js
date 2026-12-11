@@ -205,3 +205,74 @@ export async function mediumRecentPosts(input, limit = 15) {
     items: feed.items.slice(0, limit).map(({ id, url, title, publishedAt, stats }) => ({ id, url, title, publishedAt, stats })),
   };
 }
+
+
+// ---------------- the skeleton of a public essay: how it is built, not what it says ----------------
+
+const BOILER = /^(subscribe|share|thanks for reading|thank you for reading|leave a comment|read more|this post is public|upgrade to paid|get \d+% off|give a gift|start writing today|refer a friend|become a (?:paid|paying))/i;
+const wordsIn = (t) => Math.round((String(t).match(/[㐀-鿿]/g) || []).length / 2) + (String(t).replace(/[㐀-鿿]/g, ' ').match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu) || []).length;
+const sentencesOf = (t) => String(t).match(/[^.!?。！？]+[.!?。！？]+["”’)\]]*|[^.!?。！？]+$/g)?.map((x) => x.trim()).filter(Boolean) || [];
+
+/**
+ * Structure facts for an article body: length, sections, paragraph sizes, where the first figure lands, and the
+ * opening and closing sentences (short quotes, for study). Pure: html in, numbers out.
+ */
+export function skeletonOf(html) {
+  let h = String(html || '');
+  const images = (h.match(/<figure\b/gi) || []).length || (h.match(/<img\b/gi) || []).length;
+  h = h.replace(/<figure[\s\S]*?<\/figure>/gi, ' ').replace(/<(script|style|iframe|svg|button|form|picture)[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<div class="footnote"[\s\S]*$/i, ' ')
+    .replace(/<a\b[^>]*class="[^"]*footnote[^"]*"[^>]*>[\s\S]*?<\/a>/gi, '').replace(/<sup\b[^>]*>[\s\S]*?<\/sup>/gi, '');
+  const links = (h.match(/<a\b[^>]*href=/gi) || []).length;
+  const quotes = (h.match(/<blockquote\b/gi) || []).length;
+  const lists = (h.match(/<(?:ul|ol)\b/gi) || []).length;
+  const blocks = [];
+  for (const m of h.matchAll(/<(h[1-6]|p|li)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
+    const text = cleanText(stripTags(m[2])); if (!text || BOILER.test(text)) continue;
+    // essayists often mark sections with a bold line or a bare numeral ("II.") instead of a heading tag
+    const marker = m[1].toLowerCase() === 'p' && wordsIn(text) <= 10 && (/^\s*<(strong|b)\b[^>]*>[\s\S]*<\/\1>\s*$/i.test(m[2]) || /^(?:[IVXivx]{1,5}|\d{1,2})[.:)]?$/.test(text));
+    blocks.push({ head: m[1][0].toLowerCase() === 'h' || marker, text });
+  }
+  const paras = blocks.filter((b) => !b.head);
+  if (!paras.length) return null;
+  const sections = [{ heading: null, words: 0, paras: 0 }];
+  for (const b of blocks) {
+    if (b.head) { sections.push({ heading: cleanText(b.text, 90), words: 0, paras: 0 }); continue; }
+    const sec = sections[sections.length - 1]; sec.words += wordsIn(b.text); sec.paras++;
+  }
+  const kept = sections.filter((x) => x.paras > 0);
+  const sizes = paras.map((b) => wordsIn(b.text)).sort((a, b) => a - b);
+  const words = sizes.reduce((a, n) => a + n, 0);
+  // the first exact figure: how far into the piece does the reader meet a number?
+  const FIG = /(?:[$€£¥]\s?\d|\d[\d,.]*\s?(?:%|percent|million|billion|trillion|thousand|k\b|x\b|°|years?|days?|hours?|minutes?|people|miles|km|kg|tons?)|\b\d{1,3}(?:,\d{3})+\b|\b\d+\.\d+\b)/i;
+  let seen = 0; let firstFigure = null; let figures = 0;
+  for (const b of paras) {
+    const n = wordsIn(b.text);
+    const hits = b.text.match(new RegExp(FIG.source, 'gi')) || [];
+    if (hits.length && firstFigure === null) firstFigure = Math.round((seen / Math.max(1, words)) * 100);
+    figures += hits.length; seen += n;
+  }
+  const open = sentencesOf(paras[0].text); const close = sentencesOf(paras[paras.length - 1].text);
+  return {
+    words, readMin: Math.max(1, Math.round(words / 230)), paragraphs: paras.length,
+    medianPara: sizes[Math.floor(sizes.length / 2)], longestPara: sizes[sizes.length - 1],
+    subheads: kept.filter((x) => x.heading).length,
+    sections: kept.slice(0, 24),
+    opening: cleanText(open.slice(0, 2).join(' '), 280), closing: cleanText(close[close.length - 1] || '', 240),
+    figures, firstFigurePct: firstFigure, images, links, quotes, lists,
+    questions: paras.reduce((a, b) => a + (b.text.match(/[?？]/g) || []).length, 0),
+  };
+}
+
+/** Read one public Substack essay and return its skeleton. Paywalled essays answer { ok:false }. */
+export async function substackSkeleton(parsed) {
+  if (!parsed?.handle || !parsed.id || parsed.variant === 'note' || parsed.variant === 'app-link') return fail('Only a Substack essay\'s own web link can be read this way.');
+  const origin = substackOrigin(parsed.handle);
+  const res = await getJson(`${origin}/api/v1/posts/${encodeURIComponent(parsed.id)}`, { maxBytes: 4_000_000, ttl: 6 * 3600_000 });
+  if (!res.ok || !res.data?.slug) return res.status === 404 ? fail('Substack says this essay does not exist any more.') : failHttp(res, 'Substack');
+  const p = res.data;
+  if (p.audience && p.audience !== 'everyone') return fail('This essay is for paying subscribers, so only its title can be studied.');
+  const sk = skeletonOf(p.body_html);
+  if (!sk || sk.words < 120) return fail('This essay has too little readable text to X-ray (it may be mostly audio, video or images).');
+  return { ok: true, platform: 'substack', url: p.canonical_url || parsed.url, title: cleanText(p.title), ...sk };
+}

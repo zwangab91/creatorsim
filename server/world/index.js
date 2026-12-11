@@ -4,13 +4,14 @@
 // never throws. `manualOnly:true` means the platform does not expose this publicly — the UI should ask the player to
 // type the numbers in. `retryable:true` means a transient refusal (rate limit, outage, offline): try again later.
 // See CAPS for the honest per-platform picture.
-import { parseUrl, normalizeHandle, sameHandle, profileUrl } from './urls.js';
+import { parseUrl, normalizeHandle, sameHandle, profileUrl, substackOrigin } from './urls.js';
+import { SUBSTACK_PUBS } from './niches.js';
 import { fail, parseCount, PLATFORM_IDS } from './util.js';
 import { ytPost, ytProfile, ytRecentPosts } from './youtube.js';
 import { bskyPost, bskyProfile, bskyRecentPosts } from './bluesky.js';
 import { biliPost, biliProfile, biliRecentPosts } from './bilibili.js';
 import { xPost, tiktokPost, closedPost, closedProfile, closedRecent, timeFromId } from './oembed.js';
-import { substackPost, substackProfile, substackRecentPosts, mediumPost, mediumProfile, mediumRecentPosts } from './articles.js';
+import { substackPost, substackProfile, substackRecentPosts, mediumPost, mediumProfile, mediumRecentPosts, substackSkeleton, skeletonOf } from './articles.js';
 import { getTrends, getHits, getGutPairs, suggest, NICHES, NICHE_CHANNELS } from './trends.js';
 import { isGrim, grimWhy, isJunkTitle, capPerAuthor } from './safety.js';
 
@@ -82,6 +83,20 @@ const oops = (what, e) => fail(`${what} failed unexpectedly (${e?.message || e})
  *             source:'api'|'oembed'|'rss'|'scrape', verifiedLive:true, needsManual?:['stats'], publishedAtDerived? }
  * ok:false → { error, manualOnly?, platform?, id?, url?, author?, publishedAt? }  (closed platforms still return what the link tells us)
  */
+export { skeletonOf };
+/** How a public essay is built (Substack only for now): length, sections, paragraph sizes, opening and closing lines. */
+const SUBSTACK_HOSTS = new Set(Object.values(SUBSTACK_PUBS).flat().map((p) => { try { return new URL(substackOrigin(p.h)).hostname.replace(/^www\./, ''); } catch { return ''; } }).filter(Boolean));
+export async function fetchSkeleton(url) {
+  try {
+    let u; try { u = new URL(String(url || '')); } catch { return fail('That is not a link.'); }
+    const host = u.hostname.toLowerCase().replace(/^www\./, '');
+    const slug = (/^\/p\/([\w-]{1,200})\/?$/.exec(u.pathname) || [])[1];
+    // custom domains are only trusted when they belong to a newsletter the game already reads
+    if (u.protocol !== 'https:' || !slug || !(host.endsWith('.substack.com') || SUBSTACK_HOSTS.has(host))) return fail('Only Substack essays can be X-rayed right now.');
+    return await substackSkeleton({ handle: u.hostname.toLowerCase(), id: slug, url: u.href });
+  } catch (e) { return fail(`Could not read that essay (${e?.message || e}).`); }
+}
+
 export async function fetchPost(url, hintPlatform) {
   try {
     const parsed = parseUrl(url, hintPlatform);

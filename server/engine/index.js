@@ -913,6 +913,20 @@ A['piece.remix'] = (S, E, ctx, a) => {
   return { pieceId: p.id };
 };
 
+// ---------- X-ray: call the length of a real essay, then see how it is built ----------
+export const XRAY_BUCKETS = [{ id: 'a', label: 'under 800 words', max: 800 }, { id: 'b', label: '800–1,500', max: 1500 }, { id: 'c', label: '1,500–3,000', max: 3000 }, { id: 'd', label: 'over 3,000', max: Infinity }];
+A['xray.result'] = (S, E, ctx, a) => {
+  if (!isUnlocked(S, 'teardown')) throw err('Teardown unlocks at level 4.');
+  const words = Math.max(0, Math.floor(Number(a.words) || 0)); const key = clip(String(a.url || ''), 300);
+  const bucket = XRAY_BUCKETS.find((b) => words < b.max) || XRAY_BUCKETS[XRAY_BUCKETS.length - 1];
+  const right = a.guess === bucket.id; const seen = (S.xrays ||= []);
+  if (seen.includes(key)) return { right, bucket: bucket.id, again: true };   // a second look is free and pays nothing
+  seen.unshift(key); if (seen.length > 300) seen.length = 300;
+  bump(S, 'xrays'); if (right) bump(S, 'xray_right'); touchFlow(S, E, ctx);
+  if (capOk(S, ctx, 'xray', 8)) grantXp(S, E, ctx, right ? 16 : 7, right ? 'X-ray: length called right' : 'X-ray read', { skill: 'analytics', flow: true });
+  return { right, bucket: bucket.id };
+};
+
 A['gut.result'] = (S, E, ctx, a) => {
   if (!isUnlocked(S, 'gut')) throw err('Gut Check unlocks at level 2.');
   bump(S, 'gut_played'); touchFlow(S, E, ctx);

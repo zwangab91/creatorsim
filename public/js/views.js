@@ -760,6 +760,23 @@ export function scout() {
 }
 
 // ---------------- teardown ----------------
+// X-ray: for a real essay, call its length first, then read how it is built (sections, paragraph sizes, first figure, first and last line).
+function xrayBlock(t, ui) {
+  if (!/^https:\/\/[^/]+\/p\/[\w-]+\/?$/.test(t.url || '') || !/substack/i.test(`${t.source || ''} ${t.sourceLabel || ''}`)) return '';
+  const x = ui.xray; const B = G.meta.xrayBuckets || [];
+  if (!x) return `<div class="xray" data-card aria-label="X-ray"><div class="eyebrow">X-ray · how is this essay built?</div><div>Before you look: how long do you think it is?</div><div class="types">${B.map((b) => `<button type="button" class="chipbtn" data-act="tdXray" data-guess="${b.id}">${esc(b.label)}</button>`).join('')}</div><div class="dim small">Then you get its skeleton: sections, paragraph sizes, where the first figure lands, the first and last line. A right call pays double.</div></div>`;
+  if (x.loading) return '<div class="xray" data-card aria-label="X-ray"><div class="loading">Reading the essay…</div></div>';
+  if (x.error) return `<div class="xray" data-card aria-label="X-ray"><div class="note bad">${esc(x.error)}</div></div>`;
+  const k = x.sk; const mine = B.find((b) => b.id === x.guess)?.label; const real = B.find((b) => b.id === x.verdict?.bucket)?.label;
+  const top = Math.max(...k.sections.map((s2) => s2.words), 1);
+  return `<div class="xray on" data-card aria-label="X-ray"><div class="eyebrow">X-ray · the skeleton</div>
+    <div class="gut-verdict ${x.verdict?.right ? 'ok' : 'bad'}" role="status">${x.verdict?.right ? `✓ Right: ${esc(real || '')}` : `✗ You said ${esc(mine || '?')}; it is ${esc(real || '')}`} — ${num(k.words)} words, about ${k.readMin} min to read</div>
+    <div class="xray-facts">${[`${k.paragraphs} paragraphs`, `median ${k.medianPara} words, longest ${k.longestPara}`, k.subheads ? `${k.subheads} subheads` : 'no subheads', `${k.figures} exact figure${k.figures === 1 ? '' : 's'}${k.firstFigurePct != null ? ` (first one ${k.firstFigurePct}% of the way in)` : ''}`, `${k.images} image${k.images === 1 ? '' : 's'}`, `${k.links} links`, k.quotes ? `${k.quotes} block quotes` : '', k.questions ? `${k.questions} questions asked` : ''].filter(Boolean).map((f) => `<span>${esc(f)}</span>`).join('')}</div>
+    ${k.opening ? `<div class="xray-line"><span class="eyebrow">Opens</span> “${esc(k.opening)}”</div>` : ''}
+    ${k.sections.length > 1 ? `<table class="board xray-outline"><thead><tr><th>Section</th><th>Words</th><th>Share of the piece</th></tr></thead><tbody>${k.sections.map((s2) => `<tr><td>${s2.heading ? esc(s2.heading) : '<span class="dim">(before the first subhead)</span>'}</td><td>${num(s2.words)}</td><td><div class="xray-bar"><i style="width:${Math.round((s2.words / top) * 100)}%"></i></div> <span class="dim small">${Math.round((s2.words / k.words) * 100)}%</span></td></tr>`).join('')}</tbody></table>` : '<div class="dim small">One unbroken run: no subheads at all.</div>'}
+    ${k.closing ? `<div class="xray-line"><span class="eyebrow">Closes</span> “${esc(k.closing)}”</div>` : ''}
+    <div class="dim small">Facts about the structure, read from the public essay. Use them in step 2: what does the shape do for the reader?</div></div>`;
+}
 export function teardown() {
   const { S } = G; const ui = G.ui.teardown; const m = G.meta;
   if (ui.item) {
@@ -767,6 +784,7 @@ export function teardown() {
     return `<div class="crumbs">${btn('← All hits', 'tdClose', '', 'link')}</div><h1>Teardown</h1>
     <section class="panel td" aria-label="The hit" data-form="teardown">
       <div class="td-hit" data-card>${chip(t.sourceLabel || t.source || 'web', 'src')} ${t.metricValue != null && t.metricValue !== '' ? `<span class="td-metric">${compact(Number(t.metricValue))} ${esc(t.metricLabel || '')}</span>` : ''}<div class="td-title">“${esc(t.title)}”</div>${t.author || agoDays(t) ? `<div class="dim small">${[t.author ? `by ${esc(t.author)}` : '', agoDays(t) ? `posted ${esc(agoDays(t))}` : '', t.evergreen ? 'an all-time hit, so it has had years to collect views' : ''].filter(Boolean).join(' · ')}</div>` : ''}${t.url ? `<a href="${esc(t.url)}" target="_blank" rel="noopener">Open the original ↗</a>` : ''}</div>
+      ${xrayBlock(t, ui)}
       <h3>1 · What kind of hook is this?</h3>
       <div class="types">${Object.entries(m.hookTypes).map(([id, name]) => `<button type="button" class="chipbtn ${ui.hookType === id ? 'on' : ''}" data-act="tdType" data-type="${id}" aria-pressed="${ui.hookType === id}">${esc(name)}</button>`).join('')}</div>
       ${ui.hookType ? `<div class="dim small">The Lab's read: <b>${esc(m.hookTypes[t.labRead] || '—')}</b>. ${t.labRead === ui.hookType ? 'You agree.' : 'You see it differently — hooks often blend types, and your read counts.'}</div>` : ''}

@@ -475,3 +475,24 @@ test('a stock closer wears out across pieces, but rewriting one hook is never pu
   }
   assert.ok(scores[2] < scores[0], `the third piece leaning on the same closer scores lower: ${scores.join(' → ')}`);
 });
+
+test('X-ray: a right length call pays more, a second look at the same essay pays nothing, and it is capped per day', () => {
+  const g = game();
+  assert.throws(() => g.run({ type: 'xray.result', url: 'https://a.substack.com/p/x', words: 1200, guess: 'b' }), /level 4/);
+  g.S.level = 6;
+  const xp0 = g.S.xp;
+  const r1 = g.run({ type: 'xray.result', url: 'https://a.substack.com/p/one', words: 1200, guess: 'b' });
+  assert.equal(r1.result.right, true); assert.equal(r1.result.bucket, 'b');
+  const gain1 = g.S.xp - xp0;
+  const r2 = g.run({ type: 'xray.result', url: 'https://a.substack.com/p/two', words: 5200, guess: 'a' });
+  assert.equal(r2.result.right, false); assert.equal(r2.result.bucket, 'd');
+  const gain2 = g.S.xp - xp0 - gain1;
+  assert.ok(gain1 > gain2 && gain2 > 0, `right ${gain1} vs wrong ${gain2}`);
+  const before = g.S.xp;
+  const r3 = g.run({ type: 'xray.result', url: 'https://a.substack.com/p/one', words: 1200, guess: 'b' });
+  assert.equal(r3.result.again, true); assert.equal(g.S.xp, before);
+  assert.equal(g.S.counters.xrays, 2); assert.equal(g.S.counters.xray_right, 1);
+  for (let i = 0; i < 12; i++) g.run({ type: 'xray.result', url: `https://a.substack.com/p/n${i}`, words: 900, guess: 'b' });
+  const capped = g.S.xp; g.run({ type: 'xray.result', url: 'https://a.substack.com/p/late', words: 900, guess: 'b' });
+  assert.equal(g.S.xp, capped, 'no XP after the daily cap');
+});

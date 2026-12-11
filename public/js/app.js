@@ -366,10 +366,17 @@ const H = {
   },
   tdMore: () => { G.ui.teardown.more = true; render(); },
   tdDismiss: () => { G.ui.teardown.last = null; render(); },
-  tdOpen: (el) => { const ui = G.ui.teardown; ui.last = null; ui.item = ui.hits[Number(el.dataset.i)]; ui.hookType = null; dropKeep('td:why'); dropKeep('td:remix'); render(); $('#main').scrollTo(0, 0); },
-  tdClose: () => { G.ui.teardown.item = null; render(); },
+  tdOpen: (el) => { const ui = G.ui.teardown; ui.last = null; ui.item = ui.hits[Number(el.dataset.i)]; ui.hookType = null; ui.xray = null; dropKeep('td:why'); dropKeep('td:remix'); render(); $('#main').scrollTo(0, 0); },
+  tdClose: () => { G.ui.teardown.item = null; G.ui.teardown.xray = null; render(); },
+  tdXray: async (el) => {
+    const ui = G.ui.teardown; if (!ui.item || ui.xray?.loading) return; const guess = el.dataset.guess;
+    ui.xray = { loading: true }; render();
+    try { const d = await api('/api/world/xray', { pid: G.pid, url: ui.item.url, guess }); ui.xray = { sk: d.skeleton, verdict: d.verdict, guess }; setState(d); if (d.verdict?.right) SFX.grade(); handleEvents(d.events); }
+    catch (e) { ui.xray = { error: e.message }; }
+    render();
+  },
   tdType: (el) => { G.ui.teardown.hookType = el.dataset.type; render(); },
-  tdFetch: async (el) => { const f = form(el, 'tdUrl'); const ui = G.ui.teardown; ui.fetching = true; ui.fetchError = null; render(); try { const d = await api(`/api/world/post?pid=${G.pid}&url=${encodeURIComponent(f.url)}`); ui.item = d.item; ui.hookType = null; dropKeep('td:'); } catch (e) { ui.fetchError = e.message; } ui.fetching = false; render(); },
+  tdFetch: async (el) => { const f = form(el, 'tdUrl'); const ui = G.ui.teardown; ui.fetching = true; ui.fetchError = null; render(); try { const d = await api(`/api/world/post?pid=${G.pid}&url=${encodeURIComponent(f.url)}`); ui.item = d.item; ui.hookType = null; ui.xray = null; dropKeep('td:'); } catch (e) { ui.fetchError = e.message; } ui.fetching = false; render(); },
   tdManual: (el) => { const f = form(el, 'tdUrl'); if ((f.title || '').trim().length < 6) return toast('Type the hook or title you saw first.', 'bad'); G.ui.teardown.item = { title: f.title.trim(), source: 'seen in the wild', sourceLabel: 'Seen in the wild', labRead: null }; G.ui.teardown.hookType = null; dropKeep('td:'); render(); },
   teardownRival: (el) => { G.ui.teardown.item = { title: el.dataset.title, url: el.dataset.url, sourceLabel: el.dataset.source, metricValue: el.dataset.metric === '' ? null : Number(el.dataset.metric), metricLabel: el.dataset.label }; G.ui.teardown.hookType = null; nav('teardown'); },
   tdSubmit: async (el) => {

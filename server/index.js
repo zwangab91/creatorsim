@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Store } from './store.js';
-import { newPlayer, act, view, SPRINT, CALLS } from './engine/index.js';
+import { newPlayer, act, view, SPRINT, CALLS, XRAY_BUCKETS } from './engine/index.js';
 import { publicPlatforms, PLATFORMS, KINDS } from './content/platforms.js';
 import { NICHES, ARCHETYPES, THEMES, SHOP, WHY_TAGS, PREFLIGHT, RARITY, SKILLS, PRODUCTION, DAILY_CHEST, ENCORE_CHEST } from './content/game.js';
 import { ALL_CARDS, ANGLE_TEMPLATES } from './content/index.js';
@@ -29,7 +29,7 @@ try { world = await import('./world/index.js'); } catch (e) {
 const META = {
   platforms: publicPlatforms(), kinds: KINDS, niches: NICHES, archetypes: ARCHETYPES, themes: THEMES, shop: SHOP, whyTags: WHY_TAGS,
   preflight: PREFLIGHT, rarity: RARITY, skills: SKILLS, cards: ALL_CARDS, hookTypes: HOOK_TYPES, hookGuide: HOOK_TYPE_GUIDE, packageFields: PACKAGE_FIELDS,
-  angles: ANGLE_TEMPLATES, sprint: SPRINT, calls: CALLS, production: PRODUCTION, dailyChest: DAILY_CHEST, encoreChest: ENCORE_CHEST, grades: [['S', 91], ['A', 80], ['B', 68], ['C', 55]], caps: world.CAPS, composeText: Object.fromEntries(Object.values(PLATFORMS).map((p) => [p.id, p.compose('__TEXT__')])),
+  angles: ANGLE_TEMPLATES, sprint: SPRINT, calls: CALLS, xrayBuckets: XRAY_BUCKETS.map(({ id, label }) => ({ id, label })), production: PRODUCTION, dailyChest: DAILY_CHEST, encoreChest: ENCORE_CHEST, grades: [['S', 91], ['A', 80], ['B', 68], ['C', 55]], caps: world.CAPS, composeText: Object.fromEntries(Object.values(PLATFORMS).map((p) => [p.id, p.compose('__TEXT__')])),
 };
 
 const uerr = (message, status = 400) => Object.assign(new Error(message), { user: true, status });
@@ -296,7 +296,7 @@ const routes = {
     else if (a.type === 'rival.add') extra = await linkAccount(S, { ...a, rival: true }, events);
     else if (a.type === 'sync') extra = { report: await syncAll(S, events) };
     else if (a.type === 'sprint.start') extra = await sprintStart(S, a, events);
-    else if (['gut.result', 'rival.update', 'scout.suggest'].includes(a.type)) throw uerr('Not allowed from the client.');
+    else if (['gut.result', 'rival.update', 'scout.suggest', 'xray.result'].includes(a.type)) throw uerr('Not allowed from the client.');
     else { const out = run(S, a); events.push(...out.events); extra = { result: out.result }; }
     if (a.type === 'onboard' || a.type === 'profile.update') { gutQueues.delete(S.id); prewarm(S); }   // a new niche means new real data
     return pack(S, events, extra);
@@ -316,6 +316,13 @@ const routes = {
     if (!r.ok) return { ok: false, error: r.manualOnly ? 'That platform can\'t be read from outside. Type the hook in by hand instead.' : r.error };
     const metric = r.stats?.views != null ? ['views', r.stats.views] : r.stats?.likes != null ? ['likes', r.stats.likes] : [null, null];
     return { ok: true, item: { id: r.id, title: r.title || r.text, url: r.url, author: r.author?.name || r.author?.handle, source: r.platform, sourceLabel: PLATFORMS[r.platform]?.name || r.platform, metricLabel: metric[0], metricValue: metric[1], labRead: classifyHook(r.title || r.text || '') } };
+  },
+  'POST /api/world/xray': async (q, body) => {
+    const S = getPlayer(body.pid); const url = String(body.url || '').trim();
+    const r = await world.fetchSkeleton(url);
+    if (!r.ok) return { ok: false, error: r.error };
+    const out = run(S, { type: 'xray.result', url: r.url || url, words: r.words, guess: String(body.guess || '') });
+    return pack(S, out.events, { skeleton: r, verdict: out.result });
   },
   'POST /api/gut/next': async (q, body) => { const S = getPlayer(body.pid); return { ok: true, pair: await gutNext(S) }; },
   'POST /api/gut/skip': async (q, body) => {
