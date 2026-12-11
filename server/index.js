@@ -143,9 +143,9 @@ async function gutNext(S) {
   let q = gutQueues.get(S.id);
   const seen = new Set(S.gut.seen || []);
   if (!q || !q.pairs.length) {
-    let res = await world.getGutPairs({ niche: S.profile.niche, lang: langOf(S), count: 30 });
+    let res = await world.getGutPairs({ niche: S.profile.niche, lang: langOf(S), count: 30, mains: S.profile.mains });
     // A cold catalog answers "still loading" with few or no pairs: give it one more window before giving up.
-    if ((!res.ok || (res.pairs?.length || 0) < 3) && stillLoading(res)) { await sleep(2500); res = await world.getGutPairs({ niche: S.profile.niche, lang: langOf(S), count: 30 }); }
+    if ((!res.ok || (res.pairs?.length || 0) < 3) && stillLoading(res)) { await sleep(2500); res = await world.getGutPairs({ niche: S.profile.niche, lang: langOf(S), count: 30, mains: S.profile.mains }); }
     if (!res.ok || !res.pairs?.length) throw uerr(`Couldn't load real data for Gut Check right now${res.error ? ` (${res.error})` : ''}. Try again in a moment.`, 503);
     const clean = res.pairs.filter((p) => !grim(p.a.text) && !grim(p.b.text));
     const fair = clean.filter(fairPair);   // a call you can reason about: real gap, real sample, comparable time on the clock
@@ -230,9 +230,9 @@ const stillLoading = (r) => (r?.errors || []).some((e) => /still loading/i.test(
 const warmed = new Map();
 function prewarm(S) {
   const niche = S.profile?.niche; if (!niche || !S.profile?.onboarded) return;
-  const lang = langOf(S); const k = `${niche}|${lang}`; const now = Date.now();
+  const lang = langOf(S); const k = `${niche}|${lang}|${(S.profile.mains || []).some((m) => ['x', 'threads', 'bluesky'].includes(m)) ? 'text' : ''}`; const now = Date.now();
   if (now - (warmed.get(k) || 0) < 20 * 60e3) return; warmed.set(k, now);
-  Promise.allSettled([world.getGutPairs({ niche, lang, count: 14 }), world.getHits({ niche, lang, limit: 60 }), world.getTrends({ niche, lang, limit: 40 })]).catch(() => {});
+  Promise.allSettled([world.getGutPairs({ niche, lang, count: 30, mains: S.profile.mains }), world.getHits({ niche, lang, limit: 60, mains: S.profile.mains }), world.getTrends({ niche, lang, limit: 40, mains: S.profile.mains })]).catch(() => {});
 }
 function curate(items, perAuthor = 3) {
   const seen = new Map(); const out = [];
@@ -249,7 +249,7 @@ function curate(items, perAuthor = 3) {
 // Hook Sprint: five real prompts (live hits + trends), each with a hook type to hit.
 async function sprintStart(S, a, events) {
   const lang = langOf(S);
-  const [h, t] = await Promise.all([world.getHits({ niche: S.profile.niche, lang, limit: 60 }), world.getTrends({ niche: S.profile.niche, lang, limit: 40 })]);
+  const [h, t] = await Promise.all([world.getHits({ niche: S.profile.niche, lang, limit: 60, mains: S.profile.mains }), world.getTrends({ niche: S.profile.niche, lang, limit: 40, mains: S.profile.mains })]);
   const seen = new Set(S.sprint?.seen || []); const titles = new Set();
   let pool = curate([...(h.ok ? h.items : []), ...(t.ok ? t.items : [])].filter(calmGeneral), 2).filter((i) => { const n = [...String(i.title)].length; if (n < 10 || n > 130 || titles.has(i.title)) return false; titles.add(i.title); return true; });
   const calm = pool.filter((i) => !['bluesky', 'mastodon', 'wikipedia'].includes(i.source)); if (calm.length >= 8) pool = calm;   // open social feeds are too random for prompts
@@ -285,8 +285,8 @@ const routes = {
     if (a.type === 'onboard' || a.type === 'profile.update') { gutQueues.delete(S.id); prewarm(S); }   // a new niche means new real data
     return pack(S, events, extra);
   },
-  'GET /api/world/trends': async (q) => { const S = getPlayer(q.pid); const r = await world.getTrends({ niche: S.profile.niche, lang: langOf(S), limit: 40 }); return r.ok ? { ok: true, items: r.items.filter((i) => !grim(i.title) && !grim(i.blurb) && calmGeneral(i)), loading: stillLoading(r), errors: r.errors || [] } : { ok: false, error: r.error }; },
-  'GET /api/world/hits': async (q) => { const S = getPlayer(q.pid); const r = await world.getHits({ niche: S.profile.niche, lang: langOf(S), limit: 60 }); const done = new Set(S.teardowns.map((t) => t.key)); return r.ok ? { ok: true, items: curate(r.items.filter((i) => !done.has(i.url) && !i.general), 3).slice(0, 30).map((i) => ({ ...i, labRead: classifyHook(i.title) })), loading: stillLoading(r), errors: r.errors || [] } : { ok: false, error: r.error }; },
+  'GET /api/world/trends': async (q) => { const S = getPlayer(q.pid); const r = await world.getTrends({ niche: S.profile.niche, lang: langOf(S), limit: 40, mains: S.profile.mains }); return r.ok ? { ok: true, items: r.items.filter((i) => !grim(i.title) && !grim(i.blurb) && calmGeneral(i)), loading: stillLoading(r), errors: r.errors || [] } : { ok: false, error: r.error }; },
+  'GET /api/world/hits': async (q) => { const S = getPlayer(q.pid); const r = await world.getHits({ niche: S.profile.niche, lang: langOf(S), limit: 60, mains: S.profile.mains }); const done = new Set(S.teardowns.map((t) => t.key)); return r.ok ? { ok: true, items: curate(r.items.filter((i) => !done.has(i.url) && !i.general), 3).slice(0, 30).map((i) => ({ ...i, labRead: classifyHook(i.title) })), loading: stillLoading(r), errors: r.errors || [] } : { ok: false, error: r.error }; },
   'GET /api/world/suggest': async (q) => {
     const S = getPlayer(q.pid); const term = String(q.q || '').trim().slice(0, 80); if (term.length < 2) throw uerr('Type a topic first.');
     const r = await world.suggest({ q: term, platform: q.platform || 'youtube', lang: langOf(S) });

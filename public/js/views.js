@@ -776,7 +776,7 @@ export function shop() {
 // ---------------- inbox ----------------
 export function inbox() {
   const { S } = G;
-  return `<h1>Inbox</h1><section class="panel chat" aria-label="Messages">${[...S.inbox].reverse().slice(0, 60).map((m) => `<div class="msg ${m.from} ${m.letter ? 'letter' : ''}" data-card><div class="msg-from">${m.from === 'algo' ? 'the algorithm' : 'Mo'}${m.letter ? ' · note' : ''} <span class="dim">${ago(m.ts)}</span></div><div class="bubble">${esc(m.text)}</div></div>`).join('') || '<div class="dim">Quiet in here.</div>'}</section>`;
+  return `<h1>Inbox</h1><div class="bar">${btn(S.settings.quietMo ? 'Quiet Mo is on — let Mo talk again' : 'Too chatty? Quiet Mo (milestones only)', 'quietMo', `data-on="${S.settings.quietMo ? 0 : 1}"`, 'small')}<span class="dim small">${S.settings.quietMo ? 'Mo only speaks at unlocks, level-ups, streak changes and real results.' : 'Mo comments at most every couple of minutes.'}</span></div><section class="panel chat" aria-label="Messages">${[...S.inbox].reverse().slice(0, 60).map((m) => `<div class="msg ${m.from} ${m.letter ? 'letter' : ''}" data-card><div class="msg-from">${m.from === 'algo' ? 'the algorithm' : 'Mo'}${m.letter ? ' · note' : ''} <span class="dim">${ago(m.ts)}</span></div><div class="bubble">${esc(m.text)}</div></div>`).join('') || '<div class="dim">Quiet in here.</div>'}</section>`;
 }
 
 // Channel audit helpers: a craft grade next to the real number for posts that already exist.

@@ -882,6 +882,12 @@ A['teardown.submit'] = (S, E, ctx, a) => {
     if (td.why) lines.push(`Your read${typeof td.why.score === 'number' ? ` (${td.why.score}/100)` : ''}: ${named.length ? `you named ${named.join(', ')}. ` : ''}${td.why.note || ''}`.trim());
     if (td.remix?.note) lines.push(`Your version: ${td.remix.note}`);
   }
+  // The honest footnote: the hit's own line through the same Lab. A real hit that grades low won on topic,
+  // timing or reputation, and a faithful copy of its shape will grade low too. Say so instead of looking arbitrary.
+  let orig = null; try { orig = scoreHook(title, { platform: P.id, kind: P.kinds[0] }); } catch { orig = null; }
+  if (orig) lines.push(orig.score < 68
+    ? `For scale: the hit's own line grades ${orig.grade} ${orig.score} in the Hook Lab. It won on topic, timing or the author's name more than on wording, so matching its shape will not grade high either. Keep the move, then add what the Lab asks for.`
+    : `For scale: the hit's own line grades ${orig.grade} ${orig.score} in the Hook Lab${r.score >= orig.score ? ', and yours matches or beats it on wording' : ''}.`);
   const feedback = td ? { lines, score: td.score ?? null, grade: td.grade || null, typeMatch: td.typeMatch ?? null, labType: td.labType || null } : null;
   S.teardowns.unshift({ id: uid(S, 't'), key, title, url: it.url || null, source: it.sourceLabel || it.source || 'web', metric: it.metricValue != null ? `${Number(it.metricValue).toLocaleString('en-US')} ${it.metricLabel || ''}`.trim() : null, hookType: a.hookType, why, remix, remixGrade: r.grade, score: feedback?.score ?? null, typeMatch: feedback?.typeMatch ?? null, ts: ctx.now });
   if (S.teardowns.length > 200) S.teardowns.length = 200;

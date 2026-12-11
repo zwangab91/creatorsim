@@ -317,6 +317,7 @@ const H = {
   },
   sprintNext: async () => { const d = await act({ type: 'sprint.next' }, { noRender: true }); if (d) { const run = G.S.sprint.run; G.ui.sprint.t0 = Date.now(); G.ui.sprint.key = `${run.id}:${run.idx}`; } render(); document.querySelector('[data-form="sprint"] textarea')?.focus(); },
   sprintKeep: (el) => act({ type: 'sprint.keep', i: Number(el.dataset.i) }),
+  quietMo: async (el) => { await act({ type: 'profile.update', quietMo: el.dataset.on === '1' }); },
   dareTake: async (el) => { await act({ type: 'piece.dare', id: el.dataset.id }); },
   dareDrop: async (el) => { await act({ type: 'piece.dare', id: el.dataset.id, drop: true }); },
   sprintQuit: async () => { if (confirm('Quit this run? It won\'t count.')) await act({ type: 'sprint.quit' }); },
