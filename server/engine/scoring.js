@@ -135,7 +135,9 @@ function leadingCount(t) { // "5 résumé mistakes", "200 cold emails" — but n
   if (UNIT_WORD.test(m[3]) || mid.some((w) => FUNCTION_WORDS.has(w) || UNIT_WORD.test(w))) return null;
   return m[0].trim();
 }
-const ZH_COUNT = /(?<![\d.])(?<!(?:测了|试了|买了|用了|换了|看了|花了|踩了|对比了|只有|只剩|其中|才|第)\s?)(?:\d+|[二三四五六七八九十两]|十[一二三四五六七八九])\s*(?:个(?!月|小时|星期|礼拜|度)|种|条|件|样|款|招|步|本|部|句|类|大(?=[一-鿿]))|盘点|合集|清单/;
+const ZH_COUNT = /(?<![\d.])(?<!(?:测了|试了|买了|用了|换了|看了|花了|踩了|对比了|只有|只剩|其中|才|第)\s?)(?:\d+|[二三四五六七八九十两]|十[一二三四五六七八九])\s*(?:个(?!月|小时|星期|礼拜|度)|种|条|件|样|款|招|步|本|部|句|类|支|瓶|只|张|家|位|片|颗|盒|包|大(?=[一-鿿]))|盘点|合集|清单/;
+// "第3支绝了", "第2款才49": a pointer into a list, with any measure word
+const ZH_POINTER = /第\s?(?:\d+|[一二三四五六七八九十两]+)\s?(?:个|支|款|瓶|件|条|种|样|步|招|只|张|本|家|次|位|块|片|颗|盒|包)(?=[^，。！？]{0,4}(?:绝了|封神|最|才|竟然|居然|直接|yyds|赢|扛|不|没))/;
 const PAST = /\b(was|were|did|got|quit|lost|spent|went|built|made|found|had|left|took|told|said|saw|ran|wrote|bought|sold|gave|broke|came|knew|thought|kept|met|paid|sent|slept|woke|ate|hit|cut|put|read|couldn't|didn't|grew|drew|taught|caught|fell|felt|won|began|flew|drove|chose|forgot|learnt)\b|\b[a-z]{3,}ed\b/;
 const TIMEMARK = /\b(\w+ (years?|months?|weeks?|days?|hours?) ago|last (week|night|year|month|summer|winter|spring|fall|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|yesterday|this morning|at \d{1,2}(:\d\d)? ?(a\.?m\.?|p\.?m\.?)|when i was)\b/;
 const PAST_SRC = PAST.source;
@@ -166,7 +168,7 @@ function questionHit(t) {
 }
 const CURIOSITY_RX = /here(?:'?s| is| are) (?:what|why|how|where|who|the|one|a|an|my|every|everything|\d)|\bthe (?:one|single|only) [\w'-]+(?: [\w'-]+){0,4}? (?:that|which|i|we|my|the|nobody|no one|you|it)\b|\bwhat (?:almost )?(?:nobody|no one)\b|\b(?:made obvious|didn'?t show|never showed|doesn'?t show|left out|(?:was|were) hiding|never mention(?:s|ed)?|won'?t tell you|don'?t tell you|didn'?t tell (?:me|you|us))\b|\b(?:evals?|tests?|logs?|data|numbers?|dashboards?|reviews?|guides?|tutorials?|everyone|everybody|i|we|they) (?:all |completely |totally )?missed\b|(nobody|no one) (tells|told|talks|reads|knows|warns|mentions|uses|switched|noticed|explains|teaches)|almost (nobody|no one)|the (real|actual|hidden|true|one|single|embarrassing|boring|weird|strange|surprising|unexpected|interesting) (reason|cause|problem|fix|trick|secret|difference|thing|part|catch|cost|answer)|\bthe reason\b|(isn'?t|not|wasn'?t) what you (think|expect)|has nothing to do with|what (actually |really )?happen(s|ed)|turns out|the truth about|\bsecrets?\b|until (i|you|it|we|one|the)\b|you won'?t believe|\.\.\.|…|hope you (skim|miss|never|don'?t)|i almost didn'?t|it'?s the one that|what [^.?!]{1,40}? (didn'?t|doesn'?t|won'?t|can'?t|don'?t) (show|tell|say|mention|teach|want)|the (catch|twist|plot twist|kicker)\b|there'?s (one|a) [\w\s]{1,25}?(that|in every|nobody)|didn'?t expect|by accident|what i (found|learned|noticed|saw|discovered)|真相|原来|没想到|想不到|竟然|居然|秘密|结果|没人告诉|没人说|没人知道|才知道|才发现|后来|到底|究竟|揭秘|有件事|一件事|内幕|背后|不为人知|第\s?\d+\s?[个样条款种招步]|(?:那|这)(?:一)?(?:步|招|点|样|款|瓶|个细节|个原因|个习惯|个动作|个方法|个办法|件事|个东西|句话)(?=[，。！？…:：]|\s*$)|全靠|就靠|秘诀|只差一步|有一(?:步|点|招|样)|省掉的|没说的|没人提/;
 
-const RESULT_HIT = hit(/[$€£¥]\s?\d|\d[\d,.]*\s?%|\b\d+(\.\d+)?x\b|→|->|\bin \d+ (seconds?|minutes?|hours?|days?|weeks?|months?|years?)\b|\bresults?\b|\b(grew|made|earned|saved|gained|doubled|tripled)\b[^.?!]{0,16}?[$€£\d]|\bspoiler\b|\bfinal (answer|list|setup|verdict|version)\b|\bafter \d+ (years?|months?|weeks?|days?|tries|attempts|drafts|rounds)\b|\bit started as\b|\bhere are the numbers\b|\bwent from\b|\b\d[\d,.]* to \d[\d,.]*\b|涨粉|赚了|从\d+到|瘦了|省了|涨了|只花了|翻倍|拿下|考上|上岸|做到了|搞定|\d+\s*(?:天|周|个星期|个月|年|小时|分钟)[^，。！？,.!?]{0,12}?(?:少了|多了|没了|好了|白了|降了|淡了|消了|干净了|一半)|(?:少了|多了|降了|涨了|瘦了|白了)\s*(?:一半|一大半|\d|[一二三四五六七八九十两]+(?:斤|倍|成|个度))/);
+const RESULT_HIT = hit(/[$€£¥]\s?\d|\d[\d,.]*\s?%|\b\d+(\.\d+)?x\b|→|->|\bin \d+ (seconds?|minutes?|hours?|days?|weeks?|months?|years?)\b|\bresults?\b|\b(grew|made|earned|saved|gained|doubled|tripled)\b[^.?!]{0,16}?[$€£\d]|\bspoiler\b|\bfinal (answer|list|setup|verdict|version)\b|\bafter \d+ (years?|months?|weeks?|days?|tries|attempts|drafts|rounds)\b|\bit started as\b|\bhere are the numbers\b|\bwent from\b|\b\d[\d,.]* to \d[\d,.]*\b|涨粉|赚了|从\d+到|\d+\s*(?:天|周|个星期|个月|年)(?:内|里)?从[^，。！？]{1,12}到|横评|测评|瘦了|省了|涨了|只花了|翻倍|拿下|考上|上岸|做到了|搞定|\d+\s*(?:天|周|个星期|个月|年|小时|分钟)[^，。！？,.!?]{0,12}?(?:少了|多了|没了|好了|白了|降了|淡了|消了|干净了|一半)|(?:少了|多了|降了|涨了|瘦了|白了)\s*(?:一半|一大半|\d|[一二三四五六七八九十两]+(?:斤|倍|成|个度))/);
 // "From X to Y" is a result only when both ends can be measured (numbers, money, %, time, ranks) — not "from bag-of-words to transformers".
 function measuredFromTo(t) {
   const m = /\bfrom\s+([^.?!,;:]{1,40}?)\s+to\s+([^.?!,;:]{1,30})/.exec(t);
@@ -180,11 +182,11 @@ const reversalHit = hit(REVERSAL_RX);
 // One entry per move, in the order the classifier tries them. An id may appear twice
 // (a strong opening form first, a looser form later). "weak" entries never decide on a first clause alone.
 const TYPE_RX = [
-  ['contrarian', hit(/\b(unpopular opinion|hot take|(is|are|was) (wildly |massively |totally |so )?(overrated|underrated)|is dead\b|(?<!\b(?:nothing|not|no one|nobody|never) )(?<!\bnothing here )(?:are|is) wrong|is a myth|\bmyths?\b|stop (saying|telling)|nobody needs|you don'?t need|(everyone|everybody) (says|thinks|tells you)|they (say|tell you)|in defense of|(think|believe|say|do|did) the opposite|conventional wisdom|considered harmful|(is|are) (just |perfectly |totally |actually )?fine\b|(doesn'?t|don'?t|does not|do not) (really |actually )?matter\b|(everyone|everybody|most people|the internet) (is|are) wrong|(isn'?t|is not|aren'?t|are not|was never) the (problem|point|answer|issue|bottleneck)|not the problem|(is|are) not (a|an|just|only|about|your)\b|(isn'?t|aren'?t) (a|an|just|only|about|your)\b)|其实|没必要|智商税|被(?:严重|大大|过度|普遍)?(?:高估|低估)|别信|暴论|说句得罪人的|(?:大家|人人|全网|所有人)都(?:说|在说|觉得|以为)|都说.{1,14}(?:其实|但|可是|我偏)|我偏不|偏不|反而/)],
+  ['contrarian', hit(/\b(unpopular opinion|hot take|[\w.'-]+ (?:was|were) (?:right|wrong)\b(?! (?:to|that|when|there|here|now)\b)|i was wrong about|(is|are|was) (wildly |massively |totally |so )?(overrated|underrated)|is dead\b|(?<!\b(?:nothing|not|no one|nobody|never) )(?<!\bnothing here )(?:are|is) wrong|is a myth|\bmyths?\b|stop (saying|telling)|nobody needs|you don'?t need|(everyone|everybody) (says|thinks|tells you)|they (say|tell you)|in defense of|(think|believe|say|do|did) the opposite|conventional wisdom|considered harmful|(is|are) (just |perfectly |totally |actually )?fine\b|(doesn'?t|don'?t|does not|do not) (really |actually )?matter\b|(everyone|everybody|most people|the internet) (is|are) wrong|(isn'?t|is not|aren'?t|are not|was never) the (problem|point|answer|issue|bottleneck)|not the problem|(is|are) not (a|an|just|only|about|your)\b|(isn'?t|aren'?t) (a|an|just|only|about|your)\b)|其实|没必要|智商税|你?根本不(?:需要|用)|根本没用|你不需要|别再信|问题不在|被(?:严重|大大|过度|普遍)?(?:高估|低估)|别信|暴论|说句得罪人的|(?:大家|人人|全网|所有人)都(?:说|在说|觉得|以为)|都说.{1,14}(?:其实|但|可是|我偏)|我偏不|偏不|反而/)],
   ['contrarian', reversalHit],
-  ['warning', hit(/^\s*["'(]?(stop|don'?t|do not|never|warning|avoid|beware|careful|watch out|psa\b|heads up)\b|\b(red flags?|the hard way|before it'?s too late|do this before|(is|are) (quietly|slowly|silently|secretly) \w+ing|(is|are|it'?s) (costing|killing|ruining|destroying|draining|wrecking|hurting) (you|your)|is a scam|are scams?)|千万别|别再|避雷|警告|不要|小心|慎入|踩雷|踩坑|踩过的坑|别买|别踩|别去|劝退/)],
+  ['warning', hit(/^\s*["'(]?(stop|don'?t|do not|never|warning|avoid|beware|careful|watch out|psa\b|heads up)\b|\b(red flags?|the hard way|before it'?s too late|do this before|(is|are) (quietly|slowly|silently|secretly) \w+ing|(is|are|it'?s) (costing|killing|ruining|destroying|draining|wrecking|hurting) (you|your)|is a scam|are scams?)|千万别|别再|避雷|避坑|警告|不要|小心|慎入|踩雷|踩坑|踩过的坑|别买|别踩|别去|劝退/)],
   ['how_to', hit(/^\s*["'(]?(how to|how (?:i|we|you|my|our)\b|the (?:[\w'-]+ ){0,3}?(guide|way to|process|method|system|checklist|workflow|routine|playbook|blueprint|framework)\b|a (?:[\w'-]+ ){0,2}?guide|step[- ]by[- ]step)|\b(explained (like|in|for|with|simply|using)|a guide to|step[- ]by[- ]step|tutorial|walkthrough)\b|教程|怎么|如何|手把手|攻略|保姆级|教你|指南/)],
-  ['number_list', (t) => leadingCount(t) || (ZH_COUNT.exec(t) || [null])[0]],
+  ['number_list', (t) => leadingCount(t) || (ZH_COUNT.exec(t) || ZH_POINTER.exec(t) || [null])[0]],
   ['callout', hit(new RegExp(`^\\s*["'(]?(if you\\b|for (anyone|people|everyone|those|every|new)\\b|to (every|all|the|my|anyone)\\b|attention\\b|dear\\b|hey\\b|calling all|pov\\b|only [\\w\\s-]{2,30}? (understand|know|get|remember)s?\\b|[\\w\\s'-]{0,30}?\\b(${GROUPS})\\s*[:,—–])|如果你|致所有|致每|打工人|学生党|新手|小白|姐妹们?|宝子们?|家人们|集美|[\\u4e00-\\u9fff]{1,3}党(?=[一必看注都们])|一定要看|看过来|必看|^\\s*(?:油皮|干皮|混油|混干|敏感肌|痘肌|黄皮|通勤|上班族|租房党|宝妈|考研|秋招|社恐|i人|e人|小个子|梨形|微胖|素人|零基础|懒人)[^，。！？,.!?]{0,10}?(?:别|先|快|一定|记得|注意|试试|请|要(?!不))`))],
   ['question', questionHit],
   // a why/what/how statement promises the answer without asking: how → how-to, why/what → curiosity
@@ -195,7 +197,7 @@ const TYPE_RX = [
   ['result_first', (t) => RESULT_HIT(t) || measuredFromTo(t)],
   ['curiosity', hit(CURIOSITY_RX), 'weak'],
   ['story', storyHit, 'weak'],
-  ['bold_claim', hit(/\b(best|worst|only|greatest|most|every|always|never|ultimate|everything|nothing|no one|nobody|everyone|will die on this hill|just retired|guaranteed?)\b|最|唯一|天花板|没有之一|封神|绝了/), 'weak'],
+  ['bold_claim', hit(/\b(best|worst|only|greatest|most|every|always|never|ultimate|everything|nothing|no one|nobody|everyone|will die on this hill|just retired|guaranteed?)\b|最|唯一|天花板|没有之一|封神|绝了|平替/), 'weak'],
 ];
 // Looser evidence that a move is being made somewhere in the line (used by hookTypeMatches only).
 const LOOSE_RX = {
@@ -295,7 +297,7 @@ const DEG_RX = /\d[\d,.]*\s?°\s?[CF]?|\d[\d,.]*\s?degrees?\b/gi;
 const PCT_RX = /\d[\d,.]*\s?(?:%|percent\b|per cent\b|pct\b)|\b\d+(?:\.\d+)?x\b|\d+倍|\d[\d,.]*\s?(?:斤|kg|lbs?|公斤|岁|subscribers|followers|users|customers|views|downloads|粉)/gi;
 const COUNTED_RX = /\b\d[\d,.]*\s+(?:[\p{L}'-]+\s+){0,2}?[\p{L}'-]{3,}s\b|\d+\s?[个种条件样款招本部家张句类次篇套瓶支双只步项处遍层片颗位]/giu;
 const MOMENT_RX = /\b\d{1,2}(?::\d\d)?\s?(?:a\.?m\.?|p\.?m\.?)|\b(?:19|20)\d\d\b|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(?:january|february|march|april|june|july|august|september|october|november|december)\b|\blast (?:week|night|year|month|summer|winter)\b|\byesterday\b|\b\w+ (?:years?|months?|weeks?|days?) ago\b|凌晨(?:\d+点)?|早上\d+点|晚上\d+点|下午\d+点|去年|上周[一二三四五六日天]?|这周[一二三四五六日天]|周[一二三四五六日天](?:早上|晚上|下午)?|昨晚|昨天|今早|前天|开会前|下班后|出门前|睡前|饭后|\blast (?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(?:this|that) morning\b|\b(?:before|after|during) (?:a|the|my) (?:meeting|interview|shift|call|flight|date|exam|presentation)\b|[一二三四五六七八九十两\d]+年前|早高峰|晚高峰/gi;
-const LOSS_RX = /\b(lost|lose|losing|loses|cost|costs|costing|paid|paying|wasted?|wasting|owed?|fees?|fined|broke|broken|ruin(?:ed|s|ing)?|kill(?:ed|s|ing)?|fail(?:ed|s|ing|ure)?|fired|quit|deleted|destroy(?:ed|s|ing)?|burn(?:ed|t|ing)?|crash(?:ed|es|ing)?|banned|rejected|scam(?:med|s)?|stolen?|debt|bankrupt|died|dies|dying|dead|collapse[ds]?|hurt(?:s|ing)?|damag(?:e|ed|es|ing)|drain(?:ed|s|ing)?|wreck(?:ed|s|ing)?|stuck|missed|mistakes?|wrong|flat|freeze|froze|hide|red flags?)\b|亏|踩雷|踩坑|踩过的坑|避雷|翻车|白花|浪费|毁了|烂脸|闷痘|卡粉|脱妆|智商税|被坑|交学费|劝退|别再|千万别|冤枉钱|不好看|崩了/gi;
+const LOSS_RX = /\b(lost|lose|losing|loses|cost|costs|costing|paid|paying|wasted?|wasting|owed?|fees?|fined|broke|broken|ruin(?:ed|s|ing)?|kill(?:ed|s|ing)?|fail(?:ed|s|ing|ure)?|fired|quit|deleted|destroy(?:ed|s|ing)?|burn(?:ed|t|ing)?|crash(?:ed|es|ing)?|banned|rejected|scam(?:med|s)?|traps?|rip-?offs?|stolen?|debt|bankrupt|died|dies|dying|dead|collapse[ds]?|hurt(?:s|ing)?|damag(?:e|ed|es|ing)|drain(?:ed|s|ing)?|wreck(?:ed|s|ing)?|stuck|missed|mistakes?|wrong|flat|freeze|froze|hide|red flags?)\b|亏|踩雷|踩坑|踩过的坑|避雷|翻车|白花|浪费|毁了|烂脸|闷痘|卡粉|脱妆|智商税|被坑|交学费|劝退|别再|千万别|冤枉钱|不好看|崩了/gi;
 // A loss word only counts when it is not negated: "nothing is wrong", "no fee", "didn't fail" carry no stakes.
 // Imperatives ("don't waste", "never buy") are warnings, so "don't" / clause-initial "never" do not negate.
 const NEG_BEFORE = /(?:\b(?:no|nothing|without|zero|isn't|aren't|wasn't|weren't|doesn't|didn't|won't|(?<!\bdo )not|(?:i|you|it|we|they|that|this|there) never)\b(?:\s+(?:is|was|are|were|be|been|a|an|the|any|really|actually|ever|going|to|have|has|had|get|gets|got|more|longer))*\s*)$/i;
@@ -310,6 +312,16 @@ function lossFound(t) {
 }
 // One monotone curve, applied before grading and tip selection: an S has to be chased, and the tips always match the final grade.
 const CHANGE_RX = /\bfrom\b[^.?!]*?(?:\d|\bzero\b)[^.?!]*?\bto\b[^.?!]*?\d|→|->|\b(?:went|jumped|rose|dropped|fell|grew|doubled|tripled|halved)\b|从.+到|涨到|降到|翻倍/;
+// a person in the writer's life, and what happened to them or because of them: "my dad asked", "my roommate called 911"
+const KIN_RX = /\b(?:my|our|his|her|their)\s+(?:(?:little|big|older|younger|best|ex|step|new|old)[- ]?)?(?:dad|mom|mum|father|mother|parents|roommates?|boss|kids?|son|daughter|wife|husband|girlfriend|boyfriend|partner|grandma|grandpa|grandmother|grandfather|nan|sister|brother|friends?|landlord|neighbou?rs?|teacher|coach|manager|therapist|doctor|uncle|aunt|cousin|baby|dog|cat|coworkers?|colleagues?|mentor|ex|family|students?|clients?)\b/;
+const ZH_KIN_RX = /我(?:爸|妈|爷爷|奶奶|姥姥|姥爷|外婆|外公|老公|老婆|男朋友|女朋友|男友|女友|室友|老板|闺蜜|同事|儿子|女儿|哥|姐|弟|妹|家猫|家狗)|室友|闺蜜/;
+const KIN_ACT_RX = /^\s+(?:[\w'-]+\s+){0,2}?(?:asks?|asked|calls?|called|cries|cried|says|said|thinks|thought|wants?|wanted|refuses?|refused|still|never|finally|actually|told|texted|found|caught|walked|laughed|screamed|stopped|quit|left|paid|lost|made|got|was|is|did|does|has|had|[a-z]{3,}ed)\b/;
+// what the moment caused: a concrete consequence clause carries its own stakes
+const CONSEQ_CLAUSE_RX = /\bso (?:loud(?:ly)?|hard|bad(?:ly)?|much|fast|long|angry|loud)\b[^.?!]{3,60}?\b(?:called|came|left|quit|cried|got|broke|threw|walked|kicked|banned|asked|stopped|moved|unfollowed|blocked|knocked|complained)\b[^.?!]{0,20}|\b(?:and|then) (?:got|was|were) (?:banned|fired|kicked out|blocked|arrested|dumped|sued|evicted|caught|escorted out|suspended|declined)\b|\buntil (?:security|the police|the cops|cops|my \w+|someone|the manager|the neighbou?rs?)\s+\w+|\bcalled (?:911|the police|the cops|security|an ambulance)\b|\bgot (?:banned|fired|kicked out|dumped|evicted|arrested|sued|suspended|declined)\b|结果被|直接被|被.{0,4}(?:封号|开除|拉黑|赶出来|骂哭)|报了警|叫了保安/;
+// "the fix was one rule" pays off a problem; after a line with no problem in it, it is a stock closer bolted on
+const LOOSE_CLOSER_RX = /(?:^|[.!?;—–]\s*)((?:the|my|one|a|that) (?:fix|trick|secret|answer|solution|key|cure|hack)(?: (?:was|is)|:)[^.!?]*)[.!?]?\s*$/;
+const PROBLEM_RX = /\b(?:not|never|no|nothing|why|problem|issue|mistake|bug|broke|broken|fail\w*|wrong|stuck|lag\w*|crash\w*|slow|hate[ds]?|lost|losing|lose|waste\w*|struggl\w*|bad|worse|worst|hard|pain|ruin\w*|miss\w*|cost\w*|debt|broke|tired|burn(?:ed|t)? out|keep|kept)\b|n't\b/;
+const RARE_RX = /\b(?:the only|the first|the last|never|finally|ever|still|actually|for the first time)\b|唯一|第一次|终于|从来没|居然/;
 const HOOK_CURVE = [[0, 0], [40, 36], [60, 55], [75, 68], [86, 80], [94, 91], [100, 100]];
 function curveHook(x) {
   for (let i = 1; i < HOOK_CURVE.length; i++) {
@@ -321,7 +333,7 @@ function curveHook(x) {
 const GAIN_RX = /\b(saved?|saves|saving|earn(?:ed|s|ing)?|won(?!'t)|wins?|grew|gain(?:ed|s)?|doubled|tripled|free|paid off|made (?=[$€£\d])|hired|promoted|fixed|fix|fixes|solved|survived?|survives|beats?|retired|replaces?|sold out|profit|landed|finished|shipped|alive|better|cleaner?|faster|cheaper|easier)\b|少了(?:一半|一大半|\d)?|没了|消了|淡了|变好|改善|不脱妆|不卡粉|不斑驳|不搓泥|省了?|赚了?|瘦了|涨粉|回购|空瓶|本命|闭眼入|免费|平价|白菜价|划算|不脱妆|持妆|带妆|上岸|搞定|学会|幸福感/gi;
 const EMO_RX = /\b(regret(?:s|ted)?|embarrass(?:ing|ed|ment)?|afraid|scared|terrif(?:ied|ying)|fear|hate[ds]?|love[ds]?|obsessed|finally|cried|crying|angry|furious|ashamed|shame|guilty?|panic(?:ked)?|nightmare|disaster|brutal|painful|pain|insane|wild|out of control|unhinged|ridiculous|absurd|devastat(?:ed|ing)|miserable|exhaust(?:ed|ing)|overwhelm(?:ed|ing)|awkward|humiliat(?:ed|ing)|stunned|dread(?:s|ed)?|want to hide|hard way|quietly|secretly|forever|die on this hill)\b|wanted to (?:quit|cry|hide|disappear|scream)|almost (?:quit|cried)|nearly (?:quit|cried)|died inside|mortified|想辞职|想哭|想逃|想死|社死|当场|心态崩了?|裂开|丢人|丢脸|后悔|崩溃|哭了?|救命|绝了|封神|终于|真香|离谱|太香|爱了|焦虑|害怕|尴尬|破防|上头|惊艳|血亏|必看|千万|一定要看/gi;
 // concrete things a camera could see: body, place and object nouns that put the reader in a scene
-const SCENE_RX = /\b(?:mirror|kitchen|bathroom|elevator|subway|train|platform|office|desk|inbox|screen|phone|laptop|car|bed|couch|floor|door|sink|hallway|parking lot|checkout|waiting room|classroom|stage|microphone|forehead|hands|face|nose|jaw|collar|sleeve|coffee|receipt|whiteboard|slack|zoom)\b|镜子|鼻翼|额头|下巴|脸颊|T区|眼下|嘴角|口罩|地铁|电梯|工位|会议室|办公室|洗手间|厕所|宿舍|厨房|卧室|食堂|教室|出租屋|手机屏?|屏幕|粉渣|粉底|衣领|袖口|同事|老板|领导|面试官/gi;
+const SCENE_RX = /\b(?:sticky note|bank statement|funeral|wedding|hospital|airport|gym|register|fridge|dinner table|group chat|voicemail|living room|bedroom|basement|garage|cinema|theat(?:er|re)|stadium|arena|controller|headset|trailer|livestream|chat|mirror|kitchen|bathroom|elevator|subway|train|platform|office|desk|inbox|screen|phone|laptop|car|bed|couch|floor|door|sink|hallway|parking lot|checkout|waiting room|classroom|stage|microphone|forehead|hands|face|nose|jaw|collar|sleeve|coffee|receipt|whiteboard|slack|zoom)\b|镜子|鼻翼|额头|下巴|脸颊|T区|眼下|嘴角|口罩|地铁|电梯|工位|会议室|办公室|洗手间|厕所|宿舍|厨房|卧室|食堂|教室|出租屋|手机屏?|屏幕|粉渣|粉底|衣领|袖口|同事|老板|领导|面试官/gi;
 const ABS_RX = /\b(best|worst|only|never|always|every|nobody|no one|everyone|nothing|everything|impossible|guaranteed?|ultimate|fastest|easiest|cheapest|most)\b|最|唯一|没有之一|天花板|全网/i;
 const URGENT_RX = /\b(stop|don't|do not|never|before|until|warning|avoid|too late|ends|resets|expires?|psa)\b|别再|千万别|避雷|警告|小心|趁早/i;
 const STANCE_RX = /\b(unpopular opinion|hot take|overrated|underrated|myth|in defense of|the opposite|die on this hill|everyone says|is dead|(?<!\b(?:nothing|not|no one|nobody|never) )(?:is|are) wrong)\b|其实|智商税|被高估|没必要/i;
@@ -361,10 +373,10 @@ function stockHits(text) {
 export function stockPhrases(text) { return stockHits(norm(String(text || '').replace(/[’‘]/g, "'"))).hits.map((h) => h.id); }
 const STRONG_REF = 'reasons?|cause|culprit|fix|trick|catch|answer|difference|lesson|secret|mistake|problem|twist|explanation|kicker|flaw|bug|pattern|rule';
 const GEN_REF = 'line|part|step|thing|number|setting|change|habit|detail|question|clause|ingredient|tool|word|sentence|move|decision|test|feature|function|page|slide|shot|email|receipt|date|file|command|flag|field|box|button|chart|metric|variable|assumption|shortcut|method|signal|sign|skill|format|tweak|swap|upgrade|purchase|prompt|template|formula|exercise|idea|principle|' + STRONG_REF;
-const REF_RX = new RegExp(`\\b(?:the|that|this|my|one|a single|its)\\s+(?:[\\w'-]+\\s+){0,2}?(?:${STRONG_REF})\\b|\\b(?:one|a single|just one|only one)\\s+(?:[\\w'-]+\\s+){0,2}?(?:${GEN_REF})\\b|\\b(?:number|no\\.|#)\\s?\\d+\\b|\\bthe \\d+\\b(?=\\s+(?:had|that|who|which|were|did|got|survived|left|i)\\b|\\s*[.?!)]|\\s*$)|\\bthe (?:interesting|weird|hard|worst|best|funny|scary|boring|embarrassing) part\\b|\\bthe rest\\b(?=\\s*[.?!:]|\\s*$)|\\bit'?s the one\\b|\\bthe one (?:that|thing|change|setting|i)\\b|\\bthe [$€£]?\\d+ one\\b|\\bthe\\b[^.?!]{3,40}?\\bthat (?:changed|got|cost|saved|made|killed|fixed|ruined|ended|started|broke)\\b|有件事|一件事|这件事|一个(?:细节|原因|问题|习惯|动作|方法|办法|小技巧|秘诀|真相|错误|坑|步骤)|原因|秘诀|关键|答案|第\\s?[\\d一二三四五六七八九十]+\\s?[个样条款种招步点]|最后一[个样条款种招步]|(?:被我?)?省掉的(?:那)?一?[步样个招]|全靠[^，。！？]{1,12}|(?:那|这)一(?:步|招|样|款|瓶)(?=[，。！？…]|$)|\\bexcept (?:for )?(?:one|a single|just one|the one|two)\\b|\\ball but (?:one|two)\\b|\\bwith (?:one|a single) exception\\b`, 'g');
+const REF_RX = new RegExp(`\\b(?:the|that|this|my|one|a single|its)\\s+(?:[\\w'-]+\\s+){0,2}?(?:${STRONG_REF})\\b|\\b(?:one|a single|just one|only one)\\s+(?:[\\w'-]+\\s+){0,2}?(?:${GEN_REF})\\b|(?:\\bnumber|\\bno\\.|#)\\s?\\d+\\b|\\b(?:one|a single|just one)\\s+(?:[\\w'-]+\\s+){0,2}?[\\w'-]+\\s+(?:ruined|broke|killed|cost|saved|changed|wrecked|carried|ended|still haunts?|haunts?)\\b|\\b(?:death|level|round|day|attempt|try|take|episode|chapter|boss|mission|scene|clip|item|pick|rule|tip|step|mistake) #\\s?\\d+\\b|\\bthe \\d+\\b(?=\\s+(?:had|that|who|which|were|did|got|survived|left|i)\\b|\\s*[.?!)]|\\s*$)|\\bthe (?:interesting|weird|hard|worst|best|funny|scary|boring|embarrassing) part\\b|\\bthe rest\\b(?=\\s*[.?!:]|\\s*$)|\\bit'?s the one\\b|\\bthe one (?:that|thing|change|setting|i)\\b|\\bthe [$€£]?\\d+ one\\b|\\bthe\\b[^.?!]{3,40}?\\bthat (?:changed|got|cost|saved|made|killed|fixed|ruined|ended|started|broke)\\b|有件事|一件事|这件事|一个(?:细节|原因|问题|习惯|动作|方法|办法|小技巧|秘诀|真相|错误|坑|步骤)|原因|秘诀|关键|答案|第\\s?[\\d一二三四五六七八九十]+\\s?[个样条款种招步点]|最后一[个样条款种招步]|(?:被我?)?省掉的(?:那)?一?[步样个招]|全靠[^，。！？]{1,12}|(?:那|这)一(?:步|招|样|款|瓶)(?=[，。！？…]|$)|\\bexcept (?:for )?(?:one|a single|just one|the one|two)\\b|\\ball but (?:one|two)\\b|\\bwith (?:one|a single) exception\\b`, 'g');
 const PAYOFF_RX = /\b(?:here'?s|here is|here are)\s+(?:exactly |precisely )?(?:what|why|how|the|my|every|all|everything)\b[^.?!]{0,60}|\b(?:this is|that'?s)\s+(?:exactly )?(?:what|why|how)\b[^.?!]{0,60}|\b(?:let me show you|i'll show you|watch me|see for yourself|the breakdown|the receipts|the full list|the whole story|step by step)\b|看完.{0,10}就懂|一篇讲清|讲清楚|全过程|全记录|实测|亲测|测评|对比图?|附.{0,6}(?:清单|模板|链接|表格)|复盘|揭秘|内幕|合集/;
 const UNKNOWN_RX = /\bonly [\w\s-]{2,30}? (?:understand|know|get|remember)s?\b|\b(?:almost |nearly )?(?:nobody|no one|few people|hardly anyone)\b|\bmost people (?:don't|never|miss|skip|ignore)\b|\bhope you (?:skim|miss|never|don't)\b|\b(?:won't|don't|didn't|doesn't|does not|never|can't|cannot) (?:tell|told|mention|show|teach|warn|explain)\b|\bdon't want you to\b|\bi almost didn't\b|\bby accident\b|\baccidentally\b|\bdidn't expect\b|\bhas had\b[^.?!]{0,40}\bsince\b|\boverlooked\b|\bhidden\b|\bburied\b|\bfine print\b|\bquietly\b|\bsecretly\b|没人告诉|没人说|没人知道|没人提|很少有人|才知道|才发现|才明白|没想到|想不到|被忽略|不为人知/;
-const TURN_RX = /\b(?:but|until|instead|turns out|actually|except|yet|even though|even if|without|not because|has nothing to do with|isn't about|is not about|aren't about|the opposite|is a myth|overrated|underrated|only \d+|\d+ survived|beats?|vs\.?)\b|→|->|竟然|居然|原来|结果|后来|却|反而|但|其实|直到|偏偏|才\d|vs|不是.{1,10}而是/;
+const TURN_RX = /\b(?:but|until|instead|turns out|actually|except|yet|even though|even if|without|not because|has nothing to do with|isn't about|is not about|aren't about|the opposite|is a myth|overrated|underrated|only \d+|\d+ survived|beats?|vs\.?)\b|→|->|竟然|居然|原来|结果|后来|却|反而|但|其实|直到|偏偏|才\d+(?:\.\d+)?|vs|不是.{1,10}而是/;
 const WH_RX = /\b(?:what|why|how|which|who|where)\b[^.?!]{4,70}/;
 const SHIFT_RX = /\b(?:is|are) (?:getting|becoming|turning|about to|no longer|finally)\b|\bjust (?:retired|replaced|killed|changed|dropped|launched|got)\b|\bno longer\b|越来越|正在|已经|开始/;
 const CHARGE_RX = /\b(?:secrets?|myth|lies?|lying|wrong|weird|strange|odd|oddly|surprising|unexpected|embarrassing|counterintuitive|controversial|unpopular|confession|spoiler|plot twist|out of control|insane|wild)\b|秘密|真相|离谱|意外|反常|冷知识/;
@@ -491,6 +503,22 @@ function hookFeatures(s, ctx, surface) {
   if (f.change && !f.loss.length) f.gain = uniqLower([f.change, ...f.gain]);
   f.emo = uniqLower(t.match(EMO_RX));
   f.scene = uniqLower(t.match(SCENE_RX));
+  const kin = KIN_RX.exec(t) || ZH_KIN_RX.exec(raw);
+  f.kin = kin ? own(raw, kin[0].trim()) : '';
+  f.kinAct = '';
+  if (kin) {
+    const after = (kin.input === t ? t : raw).slice(kin.index + kin[0].length);
+    const v = f.zh ? /^.{0,8}?了/.exec(after) : KIN_ACT_RX.exec(after);
+    if (v) f.kinAct = own(raw, (kin[0] + v[0]).trim());
+    f.persona = f.persona.filter((p) => !kin[0].includes(p)); // "my dad" is a person in the story, not the audience
+  }
+  f.conseq = ((CONSEQ_CLAUSE_RX.exec(t) || [''])[0]).trim();
+  const lc = !f.zh && s.sentences.length >= 2 ? LOOSE_CLOSER_RX.exec(t.trim()) : null;
+  const lead = lc ? ' ' + t.trim().slice(0, lc.index) + ' ' : '';
+  // only when the opening is a method or a feat ("how i ranked 40 trailers"), not an incident ("I shipped it on Friday") or a change ("from 71% to 88%")
+  f.looseCloser = lc && !PROBLEM_RX.test(lead) && !lossFound(lead).loss.length && !CHANGE_PAIR_RX.test(lead) && !/\bfrom\b[^.?!]*\bto\b/.test(lead) && (/^\s*(?:how|why)\b/.test(lead) || !PAST.test(lead.replace(/^\s*how\b/, ''))) ? own(raw, lc[1].trim()) : '';
+  if (f.looseCloser) f.gain = f.gain.filter((g) => !f.looseCloser.toLowerCase().includes(g));
+  if (f.conseq) f.conseq = own(raw, f.conseq);
   f.isQuestion = /[?？]/.test(raw);
   f.sentences = s.sentences.length;
   // topic
@@ -509,7 +537,7 @@ function hookFeatures(s, ctx, surface) {
   return f;
 }
 
-const QUAL_ADJ = /\b(?:embarrassing|boring|weird|dumb|stupid|tiny|obvious|free|cheap\w*|default|hidden|ugly|unsexy|simple|silly|annoying|one[- ]line|single|smallest|cheapest|laziest|only)\b|尴尬|便宜|免费|才\d|第\d|没人|被我?省掉/;
+const QUAL_ADJ = /\b(?:embarrassing|boring|weird|dumb|stupid|tiny|obvious|free|cheap\w*|default|hidden|ugly|unsexy|simple|silly|annoying|one[- ]line|single|smallest|cheapest|laziest|only)\b|尴尬|便宜|免费|才\d+(?:\.\d+)?|第\d|没人|被我?省掉/;
 const WITHHELD_RX = /\b(?:missed|made obvious|didn'?t show|never showed|doesn'?t show|left out|was hiding|were hiding|got wrong|never mention(?:s|ed)?|won'?t tell you|don'?t tell you|didn'?t tell (?:me|you|us)|nobody (?:tells|told|reads|checks))\b|没人告诉|没人说|才发现/;
 const PAY_SHAPE = /\b(?:breakdown|receipts|full list|checklist|spreadsheet|template|step by step|numbers|math|script|code|diff)\b|对比|清单|实测|亲测|模板|明细/;
 // a line that already says what the reader will know: "What X can and can't tell us", "…explained"
@@ -531,6 +559,12 @@ function curiositySignals(f, s, type, surface, platform) {
     const specific = /^\s+(?:about|when|after|before|in|on|at|until|to|of)\s+\S+/.test(h.after);
     add('stock', specific ? 20 : h.id === 'reason_embarrassing' ? 16 : 12, h.phrase);
   }
+  if (f.looseCloser) { // a closer bolted onto a line with nothing to fix: stock, not a loop
+    const lcl = f.looseCloser.toLowerCase();
+    work = work.replace(lcl, ' ~ ');
+    stock.push(f.looseCloser);
+    add('stock', 8, f.looseCloser);
+  }
   const refs = uniqLower(work.match(REF_RX));
   if (refs[0]) add('referent', 32, refs[0]);
   if (refs[1]) add('referent2', 16, refs[1]);
@@ -550,6 +584,8 @@ function curiositySignals(f, s, type, surface, platform) {
   const rev = REVERSAL_RX.exec(work);
   if (rev) add('reversal', 30, rev[0].replace(/^[.!?;:—–,\s]+/, ''));
   if (f.jab) add('jab', 22, f.jab);
+  if (f.conseq) add('aftermath', 24, f.conseq);
+  if (f.kinAct && RARE_RX.test(f.t)) add('human', 40, f.kinAct);
   const turn = TURN_RX.exec(work);
   if (STANCE_RX.test(work)) add('turn', 26, STANCE_RX.exec(work)[0]);
   else if (turn) add('turn', 16, turn[0]);
@@ -599,20 +635,45 @@ const DIM_LABEL = { fit: ['length', '长度'], specificity: ['specificity', '具
 // Drill mode (ctx.drill = { source }): in a timed riff on a real title, any figure the player types is made up.
 // Figures not found in the source are placeholders and earn half credit: the line is scored as written (full) and
 // with those figures neutralised (bare), and the two are averaged. Tips never ask for a number in a drill.
-const DRILL_FIG_RX = /(?:[$€£¥]\s?)?\d[\d,]*(?:\.\d+)?(?::\d+)*(?:\s?(?:k|m|bn|b|x|%|percent\b))?(?![\w.-]*[A-Za-z]\d)/gi;
+// What counts as made up: money, percentages, durations and other measured results ("14 months", "$2,100", "10x").
+// Not made up: the list count of a number/list hook ("3 money rules"), pointers and ordinals ("number 2", "#3", "第3个"),
+// calendar years, and any figure that appears in the source title.
+const DRILL_FIG_RX = /(?:[$€£¥]\s?)?\d[\d,]*(?:\.\d+)?(?::\d+)*(?:\s?(?:k|m|bn|b|x)\b|\s?%|\s?(?:percent|per cent)\b)?/gi;
+const DRILL_ADJ = /^(?:extra|more|fewer|less|whole|full|straight|consecutive|long|short|hard|free|wasted|unpaid|paid|lost|new|net)$/i;
+const DRILL_NOUN = /^(?:weekends?|users|people|customers|views|followers|subscribers|clients|tries|attempts|drafts|sales|signups|downloads|readers|leads|orders|kg|lbs?|pounds?|kilos?|steps|reps|deaths|wins|losses|points|grand)$/i;
+const ZH_DRILL_UNIT = /^(?:个月|个小时|小时|分钟|秒|天|周|星期|年|块钱?|元|万|千|倍|斤|公斤|%|次)/;
+const ZH_LIST_MEASURE = /^(?:个(?!月|小时|星期|礼拜)|种|条|件|样|款|招|步|支|瓶|本|部|句|类|只|张|家|位|盒|包|片|颗)/;
 function drillPlaceholders(text, ctx, source) {
   const raw = String(text || '');
   const names = nameNumbers(raw, ctx).concat(nameNumbers(raw, { topic: source }));
   const inName = (i, len) => names.some((x) => i < x.index + x.text.length && x.index < i + len);
   const srcNums = new Set((maskNameNumbers(String(source || ''), {}).match(/\d[\d,]*(?:\.\d+)?/g) || []).map((x) => x.replace(/,/g, '')));
   for (const x of nameNumbers(String(source || ''), {})) for (const d of x.text.match(/\d+(?:\.\d+)?/g) || []) srcNums.add(d);
+  const lead = leadingCount(raw); // "3 money rules I broke…": the list count is the shape, not a claim
+  const leadAt = lead ? raw.indexOf(lead.replace(/^["'(]/, '')) : -1;
   const spans = [];
   for (const m of raw.matchAll(DRILL_FIG_RX)) {
-    const digits = (/\d[\d,]*(?:\.\d+)?/.exec(m[0]) || [''])[0].replace(/,/g, '');
-    if (!digits || inName(m.index, m[0].length) || /[A-Za-z]$/.test(raw.slice(Math.max(0, m.index - 1), m.index)) || srcNums.has(digits)) continue;
-    const unit = /^\s+([A-Za-z]+)/.exec(raw.slice(m.index + m[0].length));
-    const shown = m[0].trim() + (unit && !/[%kmbx]$/i.test(m[0].trim()) && (UNIT_WORD.test(unit[1].toLowerCase()) || /^(?:weekends?|users|people|customers|views|followers|subscribers|clients|tries|attempts|drafts)$/i.test(unit[1])) ? ' ' + unit[1] : '');
-    spans.push({ text: shown, index: m.index + (m[0].length - m[0].trimStart().length), len: m[0].trim().length });
+    const tok = m[0].trim();
+    const at = m.index + (m[0].length - m[0].trimStart().length);
+    const digits = (/\d[\d,]*(?:\.\d+)?/.exec(tok) || [''])[0].replace(/,/g, '');
+    const before = raw.slice(Math.max(0, at - 12), at);
+    const after = raw.slice(at + tok.length);
+    if (!digits || inName(at, tok.length) || /[A-Za-z]$/.test(before) || srcNums.has(digits)) continue;
+    if (/\b(?:call(?:ed|ing|s)?|dial(?:ed|led)?|text(?:ed)?)\s+$/i.test(before)) continue; // "called 911": a phone number, not an amount
+    if (/(?:\b(?:number|no\.?|num)\s?|#\s?|第\s?)$/i.test(before) || /^(?:st|nd|rd|th)\b/i.test(after)) continue; // pointer / ordinal
+    const plain = !/[$€£¥%kmbx]|percent/i.test(tok);
+    const word = /^\s+([A-Za-z]+)(?:\s+([A-Za-z]+))?/.exec(after);
+    const isUnit = (w) => w && (UNIT_WORD.test(w.toLowerCase()) || DRILL_NOUN.test(w));
+    let unit = '';
+    if (plain && word) {
+      if (isUnit(word[1])) unit = ' ' + word[1];
+      else if (DRILL_ADJ.test(word[1]) && isUnit(word[2])) unit = ' ' + word[1] + ' ' + word[2];
+    }
+    const zhUnit = plain ? (ZH_DRILL_UNIT.exec(after) || [''])[0] : '';
+    if (plain && !unit && !zhUnit && /^(?:19|20)\d\d$/.test(digits)) continue; // calendar year
+    if (plain && !unit && leadAt >= 0 && at >= leadAt && at < leadAt + lead.length) continue; // list count
+    if (plain && !zhUnit && ZH_LIST_MEASURE.test(after)) continue; // 5支 / 3步: list count
+    spans.push({ text: tok + (unit || zhUnit), index: at, len: tok.length });
   }
   return spans;
 }
@@ -659,13 +720,14 @@ function hookCore(text, ctx = {}, internal = false) {
   const f = hookFeatures(s, ctx, surface);
   const why = {};
   const must = []; // tips that always show
+  let longNote = ''; // over the sweet spot (not the limit): first only when length is the biggest lever, else last
   const byDim = {}; // one candidate tip per weak dimension
 
   // 1. fit
   const fit = fitScore(n, limits.ideal, limits.max);
   why.fit = T(`${n} chars; ${lo}–${hi} is the sweet spot, ${limits.max} the cut-off`, `${n} 字；最佳 ${lo}–${hi} 字，上限 ${limits.max} 字`);
   if (n > limits.max) must.push(T(`Over the limit for a ${label}: ${n} chars. It cuts off at ${limits.max}, and ${lo}–${hi} is the sweet spot. Lose at least ${n - limits.max}.`, `超出上限：现在 ${n} 字，这里最多 ${limits.max} 字（最佳 ${lo}–${hi} 字），至少删 ${n - limits.max} 字。`));
-  else if (n > hi) must.push(T(`Long for a ${label}: ${n} chars; ${lo}–${hi} is the sweet spot here. ${f.sentences >= 3 ? 'Drop the weakest sentence.' : /[()（）]/.test(f.raw) ? 'The bracket can go.' : 'Cut the wind-up before the first concrete word.'}`, `偏长：现在 ${n} 字，最佳 ${lo}–${hi} 字。${f.sentences >= 3 ? '删掉最弱的那一句。' : '把铺垫删掉，从第一个具体的词开始。'}`));
+  else if (n > hi) longNote = (T(`Long for a ${label}: ${n} chars; ${lo}–${hi} is the sweet spot here. ${f.sentences >= 3 ? 'Drop the weakest sentence.' : /[()（）]/.test(f.raw) ? 'The bracket can go.' : 'Cut the wind-up before the first concrete word.'}`, `偏长：现在 ${n} 字，最佳 ${lo}–${hi} 字。${f.sentences >= 3 ? '删掉最弱的那一句。' : '把铺垫删掉，从第一个具体的词开始。'}`));
   else if (fit < 75) byDim.fit = T(`Short: ${n} chars. You have room up to ${hi} — spend it on one concrete detail.`, `偏短：现在 ${n} 字，可以写到 ${hi} 字——多出来的字留给一个具体细节。`);
 
   // 2. specificity
@@ -676,7 +738,10 @@ function hookCore(text, ctx = {}, internal = false) {
   if (f.nums.length >= 2) sp += 6;
   const named = f.proper.length + f.quoted.length;
   if (named) { sp += named >= 2 ? 14 : 10; spWhy.push(T(`a named thing (${clip(f.proper[0] || f.quoted[0], 24)})`, `有专名/引语（${clip(f.proper[0] || f.quoted[0], 12)}）`)); }
-  if (f.scene.length && (type === 'story' || f.moment.length)) { sp += Math.min(16, f.scene.length * 6) + (f.moment.length ? 4 : 0); spWhy.push(T(`a scene you can see (${f.scene.slice(0, 2).join(', ')})`, `有画面（${f.scene.slice(0, 2).join('、')}）`)); }
+  if (f.kin) { sp += 12; spWhy.push(T(`a real person (${f.kin})`, `有具体的人（${f.kin}）`)); }
+  const acted = PAST.test(f.t) || !!f.kinAct;
+  if ((f.moment.length && acted && (f.proper.length || f.scene.length || f.kin)) || (f.kinAct && (f.proper.length || f.scene.length))) { sp += 8; spWhy.push(f.moment.length ? T('a scene: when, what happened, to what', '有场景：什么时候、发生了什么、在哪儿') : T('a scene: who did what, with what', '有场景：谁、做了什么、和什么有关')); }
+  if (f.scene.length && (type === 'story' || f.moment.length || acted)) { sp += Math.min(16, f.scene.length * 6) + (f.moment.length ? 4 : 0); spWhy.push(T(`a scene you can see (${f.scene.slice(0, 2).join(', ')})`, `有画面（${f.scene.slice(0, 2).join('、')}）`)); }
   if (f.moment.length) { sp += 6; spWhy.push(T(`an exact moment (${f.moment[0].trim()})`, `具体时间（${f.moment[0].trim()}）`)); }
   if (f.ages.length) { sp += 6; spWhy.push(T(`an exact detail (${f.ages[0]})`, `具体细节（${f.ages[0]}）`)); }
   // a headline's precision is the craft: saying exactly what the piece will make clear, and naming its source
@@ -713,6 +778,8 @@ function hookCore(text, ctx = {}, internal = false) {
     }
     // "for a week", "a month", "half the budget" already say how long or how much
     const hasQty = f.money.length || f.time.length || f.pct.length || f.deg.length;
+    // a person and what happened to them is exact without a digit: offer the moment, never a figure
+    if (!hasQty && (f.kinAct || f.conseq)) return f.moment.length ? null : T('Pin the moment: “the night before launch”, “at 2 a.m.”, “the day he retired”. A when makes the scene real.', '钉住时间：“上线前一晚”“凌晨2点”“他退休那天”。有了时间，画面才真。');
     if (!f.hasNumber && !hasQty) return kind === 'article'
       ? (namedThing ? T('Size it or source it: which study, how many people, what year. Exact beats clever.', '给它一个量或出处：哪项研究、多少人、哪一年。准确比花哨有用。')
         : T('Give the headline one exact detail — a figure, a year, a place, a name. Exact beats clever.', '给标题一个确切细节：数字、年份、地点或名字。准确比花哨有用。'))
@@ -738,7 +805,7 @@ function hookCore(text, ctx = {}, internal = false) {
       referent: T(`points at something held back (“${ev}”)`, `点出一件留着没说的事（“${ev}”）`), referent2: T(`and another (“${ev}”)`, `还有“${ev}”`),
       explain: T(`an honest open loop: says what it will make clear (“${ev}”)`, `坦诚的悬念：说了要讲清什么（“${ev}”）`),
       payoff: T(`promises a payoff (“${ev}”)`, `承诺了回报（“${ev}”）`), figure: T(`a figure that begs “how?” (${ev})`, `让人想问“怎么做到的”（${ev}）`),
-      reversal: T(`refuses the obvious reading and holds back the real one (“${ev}”)`, `否定了想当然的解读，真正的答案留着没说（“${ev}”）`), jab: T(`a jab that dares them to disagree (“${ev}”)`, `直接戳观众，逼人反驳（“${ev}”）`),
+      reversal: T(`refuses the obvious reading and holds back the real one (“${ev}”)`, `否定了想当然的解读，真正的答案留着没说（“${ev}”）`), aftermath: T(`an outcome that makes them want the backstory (“${ev}”)`, `一个让人想知道前因的结果（“${ev}”）`), human: T(`a real person doing something you want the story of (“${ev}”)`, `一个真实的人做了让人想听下去的事（“${ev}”）`), jab: T(`a jab that dares them to disagree (“${ev}”)`, `直接戳观众，逼人反驳（“${ev}”）`),
       unknown: T(`something most people miss (“${ev}”)`, `多数人不知道的事（“${ev}”）`), turn: ev ? T(`a turn or contrast (“${ev}”)`, `有转折/对比（“${ev}”）`) : T('takes a side against the usual view', '和常见看法唱反调'), cliff: T(`stops on the feeling, not the outcome (“${ev}”)`, `停在情绪上，没说结果（“${ev}”）`),
       wh: T('promises the how or why', '承诺讲清怎么做/为什么'), gap: T(`two numbers to compare (${x.ev})`, `两个数字形成对比（${x.ev}）`), shape: T('a two-part setup', '两段式结构'),
       pointing: T('points at one specific thing', '指向一个具体的东西'), shift: T(`something is changing (“${ev}”)`, `事情正在变化（“${ev}”）`), charge: T(`a charged word (“${ev}”)`, `有情绪词（“${ev}”）`),
@@ -753,6 +820,7 @@ function hookCore(text, ctx = {}, internal = false) {
   const sentenceWith = (ev) => (s.sentences.find((x) => x.toLowerCase().includes(String(ev).toLowerCase().trim())) || f.raw).toLowerCase();
   const payQualified = !!cur.payQualified;
   act.curiosity = () => {
+    if (f.looseCloser) return T(`“${f.looseCloser}” is a stock closer here: nothing before it is broken or missing, so it has nothing to pay off. End on the most surprising detail of what you did instead.`, `“${f.looseCloser}”在这里是万能结尾：前面没有任何问题，它就没有东西可回答。用你做的事里最意外的那个细节收尾。`);
     if (cur.stock.length && (cur.score < 70 || cur.stock.length > 1 || !cur.specificLoop)) {
       const st = own(f.raw, cur.stock[0]);
       const kinds = eg(zh ? ['尴尬', '便宜', '只差一步', '免费', '被省掉的那一步'] : ['embarrassing', 'boring', 'one line long', 'free', 'a default setting']);
@@ -762,6 +830,9 @@ function hookCore(text, ctx = {}, internal = false) {
     }
     // an honest explanatory loop ("what X actually means", "what X can and cannot tell you") is already the loop
     if (hasSig('explain')) return null;
+    if (hasSig('aftermath')) return null; // the consequence is the hook; the backstory is what they stay for
+    const human = cur.sig.find((x) => x.id === 'human');
+    if (human) return T(`“${own(f.raw, human.ev)}” is the loop — they want to know why. One clause on what happened next would make them stay: what was said, what went wrong.`, `“${human.ev}”就是悬念——大家想知道为什么。再补半句后来发生了什么：说了什么、出了什么事。`);
     if (f.isQuestion) {
       return f.hasNumber || f.proper.length || f.quoted.length ? null
         : D ? T('The question is the loop — make it one only your piece can answer: add a name, or the thing that should not be true.', '问句本身就是悬念，再加一个只有你知道的细节：一个名字，或者一件“不该是这样”的事。')
@@ -836,6 +907,8 @@ function hookCore(text, ctx = {}, internal = false) {
   if (type === 'contrarian' || STANCE_RX.test(f.t)) { stk += 16; stWhy.push(T('takes a side', '有立场')); }
   if (REVERSAL_RX.test(f.t)) { stk += 12; stWhy.push(T('refuses the easy conclusion', '否定了想当然的结论')); }
   if (type === 'how_to' || type === 'result_first' || type === 'bold_claim') stk += 10;
+  if (f.kinAct) { stk += RARE_RX.test(f.t) ? 26 : 18; stWhy.push(T(`someone in your life is in it (“${f.kinAct}”)`, `生活里的人卷进来了（“${f.kinAct}”）`)); } else if (f.kin) stk += 6;
+  if (f.conseq) { stk += 18; stWhy.push(T(`a consequence (“${f.conseq}”)`, `有后果（“${f.conseq}”）`)); }
   if (type === 'story' && f.emo.length && f.scene.length) { stk += 12; stWhy.push(T('a consequence you can feel', '后果让人感同身受')); }
   if (type === 'question' && surface === 'feed') stk += 8;
   const bangs = (s.t.match(/[!！]/g) || []).length;
@@ -876,7 +949,8 @@ function hookCore(text, ctx = {}, internal = false) {
     if (lg.length && !amount && !f.counted.length && !f.hasNumber && !f.time.length && !f.money.length && D) return T(`“${own(f.raw, lg[0])}” — say what it cost or won in words: the launch, the client, the weekend.`, `“${lg[0]}”到什么程度？用话说出来：搞砸了上线、丢了客户，还是白忙一个周末。`);
     if (lg.length && !amount && !f.counted.length && !f.hasNumber && !f.time.length && !f.money.length) return T(`“${own(f.raw, lg[0])}” — how much? Put a figure on it: money, time or a count.`, `“${lg[0]}”到什么程度？给个量：多少钱、多少天、第几次。`);
     if (kind === 'article' && !f.you && !f.persona.length && !lg.length) return T('Say why it matters to the reader now: who is affected, or what decision it changes.', '说清为什么现在值得看：影响谁，或者会改变哪个决定。');
-    if (surface === 'feed' && !f.you && !f.me) return T(`Nobody is in “${clip(s.t, 44)}” yet. Whose problem is it — yours (“I…”) or the reader's (“you…”)?`, `“${clip(s.t, 22)}”里还没有人。这是谁的事——“我”踩的坑，还是“你”的问题？`);
+    if (surface === 'feed' && !f.you && !f.me && !f.persona.length && type !== 'callout') return T(`Nobody is in “${clip(s.t, 44)}” yet. Whose problem is it — yours (“I…”) or the reader's (“you…”)?`, `“${clip(s.t, 22)}”里还没有人。这是谁的事——“我”踩的坑，还是“你”的问题？`);
+    if (!lg.length && (f.kinAct || f.conseq)) return null; // a person it happened to, or what it caused, is the stake
     if (!lg.length) return T(`Nothing is won or lost in “${clip(s.t, 44)}” yet. Name it — money, time, a result, a reputation.`, `“${clip(s.t, 22)}”里还看不出得失。说出来：省了什么、亏了什么、踩了什么雷。`);
     if (!f.you && !f.persona.length && surface === 'feed' && type !== 'story') return f.loss.length
       ? T(`“${own(f.raw, lg[0])}” is your stake so far. Put the reader in it: is this a mistake they are making right now?`, `“${lg[0]}”目前只是你自己的事。把读者放进来：他们是不是也正在踩这个坑？`)
@@ -982,6 +1056,15 @@ function hookCore(text, ctx = {}, internal = false) {
     clarity: T('fewer words', '更少的字'),
   };
   const moveName = zh ? (ZH_TYPE[type] || HOOK_TYPES[type]) : HOOK_TYPES[type].toLowerCase();
+  // the shape that would score higher on a meter this one tops out on, and why, in one clause
+  const BETTER = {
+    curiosity: type === 'curiosity' || type === 'result_first' ? ['question', T('a question the reader has to answer for themselves keeps the loop open', '一个读者得自己回答的问题能把悬念一直吊着')] : ['curiosity', T('holding back one concrete detail ("…one setting almost nobody changes") opens a loop this shape cannot', '留住一个具体细节不说（“…一个几乎没人改的设置”）能打开这个句式打不开的悬念')],
+    stakes: type === 'warning' ? ['callout', T('naming exactly who is losing puts the reader on the line', '点名到底是谁在吃亏，读者就站到了台面上')] : ['warning', T('a warning puts the reader\'s own loss on the line', '警告把读者自己的损失摆上了台面')],
+    specificity: type === 'result_first' ? ['story', T('a story opens on a scene with a when, a who and a what', '故事开场自带时间、人物和事件')] : ['result_first', T('a result first puts a figure or a name in the first words', '结果先行把数字或名字放在最前面')],
+    fit: ['bold_claim', T('one short claim has nothing to unpack', '一句短断言没有需要拆开的东西')],
+    clarity: ['bold_claim', T('one short claim has nothing to unpack', '一句短断言没有需要拆开的东西')],
+  };
+  const better = (dim) => { const b = BETTER[dim]; if (!b || b[0] === type) return ''; const nm = zh ? (ZH_TYPE[b[0]] || HOOK_TYPES[b[0]]) : HOOK_TYPES[b[0]].toLowerCase(); return T(` A ${nm} line would score higher: ${b[1]}.`, `换成“${nm}”会更高：${b[1]}。`); };
   // Tips and the lever, for a given total. A drill calls this again with the averaged total.
   const finish = (score, rawScore, dims) => {
     const gainOf = (k) => (dims[k] >= 100 ? 0 : curveHook(clamp(rawScore + W[k] * (target(dims[k]) - dims[k]))) - curveHook(rawScore));
@@ -996,7 +1079,7 @@ function hookCore(text, ctx = {}, internal = false) {
     const limit = score >= 68 ? 2 : 3;
     let tips = [...must];
     if (score < 91 && lever && !gib) {
-      if (lever.topsOut) tips.push(T(`${near}This shape tops out here: every concrete fix is already in the line. The last points only come from ${TOPS[lever.dim]}.`, `${near}这个句式的上限就在这里：能做的具体改动都已经在句子里了。最后几分只能来自${TOPS[lever.dim]}。`));
+      if (lever.topsOut) tips.push(T(`${near}This shape tops out here: every concrete fix is already in the line. The last points only come from ${TOPS[lever.dim]}.${better(lever.dim)}`, `${near}这个句式的上限就在这里：能做的具体改动都已经在句子里了。最后几分只能来自${TOPS[lever.dim]}。${better(lever.dim)}`));
       else if (lever.gain >= 2 && lever.gain >= gap) tips.push(`${near}${actions[lever.dim]}${T(` (Biggest lever: ${dl(lever.dim)} ${lever.from} → ${lever.to} is worth about +${lever.gain}.)`, `（最大的提升空间：${dl(lever.dim)} ${lever.from} → ${lever.to}，约 +${lever.gain} 分。）`)}`);
       else {
         // one fix cannot matter on its own: name the combination that closes the gap, or say the line is at its ceiling
@@ -1009,13 +1092,15 @@ function hookCore(text, ctx = {}, internal = false) {
         else {
           lever.ceiling = true;
           const all = comboGain(fixable);
-          tips.push(T(`${gap} point${gap === 1 ? '' : 's'} from ${nextGrade[0]}, and this line is at its ceiling for a ${moveName} move: every fix left adds about +${all} at most. Getting to ${nextGrade[0]} takes a different line, not a patch.${actions[lever.dim] ? ` If you keep this one: ${actions[lever.dim]}` : ''}`, `离 ${nextGrade[0]} 还差 ${gap} 分，而这一句的“${moveName}”写法已经到顶了：剩下的改动加起来最多约 +${all} 分。要到 ${nextGrade[0]}，得换一句，而不是打补丁。${actions[lever.dim] ? `如果保留这一句：${actions[lever.dim]}` : ''}`));
+          tips.push(T(`${gap} point${gap === 1 ? '' : 's'} from ${nextGrade[0]}, and this line is at its ceiling for a ${moveName} move: every fix left adds about +${all} at most. Getting to ${nextGrade[0]} takes a different line, not a patch.${better(lever.dim)}${actions[lever.dim] ? ` If you keep this one: ${actions[lever.dim]}` : ''}`, `离 ${nextGrade[0]} 还差 ${gap} 分，而这一句的“${moveName}”写法已经到顶了：剩下的改动加起来最多约 +${all} 分。要到 ${nextGrade[0]}，得换一句，而不是打补丁。${better(lever.dim)}${actions[lever.dim] ? `如果保留这一句：${actions[lever.dim]}` : ''}`));
         }
       }
       const weak = { fit: 75, specificity: 72, curiosity: 70, stakes: 66, clarity: 80 };
       for (const k of Object.keys(actions).filter((x) => x !== lever.dim && !(lever.combo && lever.combo.dims[0] === x) && dims[x] < weak[x]).sort((a, b) => dims[a] - dims[b])) tips.push(actions[k]);
     }
-    if (!gib && type === 'plain' && cur.score <= 40 && stk <= 46 && sp <= 52 && !f.hasNumber) {
+    // a label has no predicate: "妆前乳根本没用" and "你不需要妆前乳" are sentences, not labels
+    const predicate = zh ? /不|没|是|要|会|能|让|把|被|越|就|都|了|过|着|需要|应该|别|才|竟|比/.test(f.raw) : PAST.test(f.t) || /\b(?:is|are|was|were|do|does|did|can|can't|will|won't|should|has|have|had|make|makes|kill|kills|cost|costs|beat|beats|need|needs|stop|don't|isn't|aren't)\b/.test(f.t);
+    if (!gib && type === 'plain' && cur.score <= 40 && stk <= 46 && sp <= 52 && !f.hasNumber && !predicate) {
       // a label, not a hook: one diagnosis in their own words beats three canned notes
       const noun = f.content.slice().sort((a, b) => b.length - a.length)[0];
       tips = article ? [...must, T(`“${clip(s.t, 40)}” is a label, not a headline yet — it names the topic and stops. Say what the reader will understand by the end, or who it changes something for.`, `“${clip(s.t, 20)}”现在只是个栏目名，还不是标题——只说了主题就停了。说出读者读完能弄懂什么，或者它改变了谁的什么。`), ...[act.specificity()].filter(Boolean)] : [...must, T(`“${clip(s.t, 40)}” is a label, not a hook yet — it names the topic and stops. Say what happened, what it cost, or what the reader will walk away with.`, `“${clip(s.t, 20)}”现在只是个栏目名，还不是标题——只说了主题就停了。说出发生了什么、花了多少，或者读者看完能得到什么。`),
@@ -1023,6 +1108,17 @@ function hookCore(text, ctx = {}, internal = false) {
           : T(`Start with one number${noun ? ` on “${noun}”` : ''}: how many, how long, how much?`, '先加一个数字：多少钱、几天、几样？'), ...(f.vague.length ? [act.specificity()] : [])];
     }
     if (must.length >= limit && score < 91 && lever && !gib && tips[must.length]) tips = [...must.slice(0, limit - 1), tips[must.length]];
+    if (longNote) {
+      if (lever && lever.dim === 'fit') tips.unshift(longNote);
+      else { tips = tips.slice(0, limit - 1); tips.push(longNote); }
+    }
+    // ctx.seenTips: tips already shown this session (eg. earlier Sprint rounds) go after fresh ones, never twice in a row
+    if (Array.isArray(ctx.seenTips) && ctx.seenTips.length) {
+      const key = (x) => String(x).replace(/\s*[(（][^()（）]*[)）]\s*$/, '').replace(/^\d+ points? from \w\.\s*/, '').trim();
+      const seen = new Set(ctx.seenTips.map(key));
+      const fresh = tips.filter((x) => !seen.has(key(x)));
+      if (fresh.length) tips = [...fresh, ...tips.filter((x) => seen.has(key(x)))];
+    }
     if (!tips.length) tips.push(surface === 'feed' ? T('This is a scroll-stopper. Lock it in.', '这一句能让人停下来。就它了。') : T('This earns the click honestly. Lock it in.', '这个标题清楚又具体，就它了。'));
     return { tips: tips.slice(0, limit), lever };
   };
@@ -1091,6 +1187,7 @@ export function bodyMeasure(text, kind, spec) {
   return { n, unit: lim.unit, min: lim.min, ideal: lim.ideal, max: lim.max };
 }
 const wordsOf = (str, zh) => { const st = textStats(str); return zh ? ceil(st.zi / CJK_RULES.ziPerWord) : st.words; };
+const BEAT_MARK_RX = /^\s*(?:\[[^\]\n]{1,40}\]|【[^】\n]{1,20}】|\(\d{1,2}:\d\d(?:\s*[-–]\s*\d{1,2}:\d\d)?\))\s*[:：]?\s*/;
 const isMarkerLine = (l) => /^#{1,4}\s|^\*\*.+\*\*$|^\[[^\]]{1,40}\]:?$|^\(?\d{1,2}:\d\d\)?$/.test(l.trim());
 // a short standalone line is a subheading — including one phrased as a question ("Question one: who are the coffee drinkers?")
 const isHeadingLine = (l) => /^#{1,4}\s|^\*\*.+\*\*$/.test(l) || (l.length < 60 && !/[.。!?！？,，:：]$/.test(l) && l.split(' ').length <= 9) || (l.length < 80 && /[?？]$/.test(l.trim()) && l.trim().split(/\s+/).length <= 12 && !/[.!。！]\s/.test(l));
@@ -1099,12 +1196,39 @@ const HEDGE_RX = /\b(i think|i guess|i feel like|maybe|perhaps|sort of|kind of|m
 const WEAK_OPEN_RX = /^["'(]?(there (is|are|was|were)\b|it is\b|it's (important|no secret|been said|a well)|in this (post|article|video|essay|piece|newsletter|thread)|today,? (i|we)( want|'m going|'ll| am| will| would)|i want to (talk|write|share|tell)|i('m| am) going to (talk|share|tell|show)|let me (start|begin)|welcome( back)?\b|hi (everyone|guys|friends|all)|hey (everyone|guys|friends|all)|hello (everyone|friends|and welcome)|so,|have you ever wondered|as we all know|we all know|since the dawn|in today's|before (we|i) (start|begin|dive|get))|^(大家好|哈喽|嗨|今天(给大家|我们|来|想|要)|首先|众所周知|相信大家|最近很多人)/i;
 const UNSOURCED_RX = /\b(studies (show|have shown|suggest|say|find|found)|research (shows|suggests|says|has shown|finds|found)|experts (say|agree|believe|warn)|scientists (say|agree|believe|found|have found)|according to (studies|research|experts|scientists|science)|it is (well |widely )?known that|statistics show|a recent study|recent studies|science says|data shows?|surveys? (show|say)s?|\d[\d,.]*\s?(%|percent) of)\b|研究表明|研究显示|研究发现|专家说|专家表示|数据显示|据统计|科学证明|有研究/i;
 const SOURCE_RX = /https?:\/\/|\b(19|20)\d\d\b|\b(university|institute|journal|et al|dr\.|prof\.|professor|published|survey of|according to (the|a) [A-Z]|lancet|nature|science\b|nejm|jama|who\b|cdc|fda|nih|pew|gallup|harvard|stanford|mit\b|oxford|cambridge)\b|《[^》]+》|大学|研究所|期刊|发表于/i;
+// a named source: an organisation, publication or person followed by a reporting verb ("FICO, the company behind
+// most credit scores, says…", "Vanguard found…", "according to Bankrate")
+const NAMED_SOURCE_RX = /\b([A-Z]{2,}[a-z]?|[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,3})(?:'s?\s+\w+)?(?:,[^,.;]{3,70},)?\s+(?:says|said|found|finds|reports?|reported|estimates?|estimated|shows|showed|published|surveyed|tracked|measured|calculated|warns|warned)\b|\baccording to\s+(?:the\s+)?([A-Z][\w&.-]+)/g;
+const NOT_A_SOURCE = /^(?:research|studies|study|experts?|scientists?|data|science|statistics|surveys?|it|this|that|they|he|she|we|i|everyone|people|nobody|someone|the|my|our|your|a|an|everybody|most|many|some)$/i;
+function namedSource(str) {
+  for (const m of String(str).matchAll(NAMED_SOURCE_RX)) { const nm = (m[1] || m[2] || '').trim(); if (nm && !nm.split(/\s+/).every((w) => NOT_A_SOURCE.test(w))) return nm; }
+  return '';
+}
+const sourced = (str) => SOURCE_RX.test(str) || !!namedSource(str);
+const ZH_YIZHENGGE = /一整个(?![月天年周晚上下午夜早冬夏春秋季学期星期礼拜小时假期过程人家班房间城市世界寒暑周末])(?=[\u4e00-\u9fffA-Za-z])/;
 const CLICHES = ['game changer', 'game-changer', 'at the end of the day', "in today's fast-paced world", 'fast-paced world', "let's dive in", 'dive into', 'deep dive', 'dive deep', 'unlock', 'delve', 'to the next level', 'low-hanging fruit', 'outside the box', 'tip of the iceberg', 'in a nutshell', 'when all is said and done', 'it goes without saying', 'needless to say', 'the fact of the matter', 'at this point in time', 'testament to', 'tapestry', 'in the realm of', 'ever-evolving', 'ever-changing', 'elevate your', 'supercharge', 'harness the power', 'unleash', 'revolutionize', 'seamless', 'without further ado', 'crushing it', 'secret sauce', 'move the needle', 'in conclusion', 'last but not least', 'only time will tell', 'food for thought', 'easier said than done', 'rollercoaster', 'buckle up', 'spoiler alert', "here's the thing", 'let that sink in', 'read that again', '干货满满', '绝绝子', '家人们谁懂', '废话不多说', '话不多说', '众所周知', '不得不说', '这谁顶得住', '狠狠', '天花板级别', '谁懂啊', '一整个', '直接封神'];
 const PASSIVE_RX = /\b(?:is|are|was|were|been|being|be)\s+(?:\w+ly\s+)?(?:\w{3,}(?:ed|en)|made|done|built|found|given|taken|shown|known|seen|told|sold|paid|kept|left|sent|held|written)\b/i;
 const COMMON_LONG = new Set('particularly unfortunately relationship relationships understanding conversation conversations organization organizations professional professionals specifically approximately significantly independent independently international environment environmental responsibility responsibilities communication opportunities immediately traditional traditionally performance information experience experienced interesting completely everything something themselves newsletter subscribers productivity intelligence circumstances nevertheless occasionally refrigerator neighborhood neighbourhood constantly accidentally embarrassing consistently increasingly surprisingly successfully automatically alternatively additionally considering considerable considerably differently difficulties disappointed disappointing entertainment establishment extraordinary fundamentally grandparents headquarters improvements individually instructions introduction manufacturer manufacturing measurements nevertheless overwhelming overwhelmed photographer photography presentation presidential recommendation recommended representative restaurants satisfaction simultaneously sophisticated straightforward subscription subscriptions temperature temperatures uncomfortable underestimate unbelievable unexpectedly unnecessarily acknowledgment acknowledgement accomplished accomplishment announcement appreciation breakthrough championship collaboration commissioner competitive concentration consequences construction contemporary contributing conventional developments disadvantage distribution enthusiastic expectations experimental explanation illustration illustrations implementation incredibly independence infrastructure installation intermediate intervention introduction investigation kindergarten maintenance marketplace mathematics modification notification observation participant participants partnership percentage personality perspective possibility possibilities preparation prescription preservation prioritize procrastination questionnaire reasonable recognition registration reproduction respectively significance specialized specification spontaneous storytelling strengthening substantial supermarket technologies thanksgiving thoroughly transformation transparent troubleshooting unfortunately universities vulnerability weightlifting wholeheartedly screenshots spreadsheet spreadsheets'.split(' '));
 const COMMON_ACR = new Set('AI US USA UK EU UN CEO CTO CFO COO DIY FAQ PDF TV OK NASA FBI CIA ATM GPS HR PR ID IT DNA PHD URL API CTA HOOK INTRO OUTRO BROLL TLDR PSA POV NYC LA DC USB HD CD DVD PC AM PM AD BC ASAP FYI DM RSVP VIP SEO UX UI AC IQ GDP BBC CNN NFL NBA RN YT IG AKA ETA MVP SUV VS TBH IMO IRL LOL OMG WTF FOMO RIP HIV BMI ER ICU GP MBA BA BS MA MD II III IV VI VII VIII IX XI XII HTML CSS JSON SQL RAM CPU GPU SSD LED LCD'.split(' '));
-const hasConcrete = (str) => /\d/.test(str) || /["“”「」]/.test(str) || /(?<=[a-z,;:]\s)[A-Z][a-z]{2,}/.test(str) || /\b(for example|for instance|e\.g\.|such as|last (week|year|month|night)|yesterday|when i|i once|one time|my (friend|mom|mum|dad|boss|sister|brother|wife|husband|partner|neighbou?r|editor|doctor|coach|teacher))\b|比如|例如|上周|去年|昨天|有一次|我朋友|我妈/i.test(str);
+// Chinese numbers written as characters are numbers too: 三瓶, 五分钟, 两周, 下午三点
+const ZH_NUM_RX = /(?:[二三四五六七八九十两半几]|十[一二三四五六七八九]|[二三四五六七八九]十)(?:个月|个小时|分钟|小时|天|周|年|次|瓶|支|款|块|元|步|层|种|个|点|岁|斤|倍|遍|周|星期)|一(?:个月|周|年|整天|小时)/g;
+const hasConcrete = (str) => /\d/.test(str) || (str.match(ZH_NUM_RX) || []).length > 0 || /["“”「」]/.test(str) || /(?<=[a-z,;:]\s)[A-Z][a-z]{2,}/.test(str) || /\b(for example|for instance|e\.g\.|such as|last (week|year|month|night)|yesterday|when i|i once|one time|my (friend|mom|mum|dad|boss|sister|brother|wife|husband|partner|neighbou?r|editor|doctor|coach|teacher))\b|比如|例如|上周|去年|昨天|有一次|我朋友|我妈/i.test(str);
 
+const KNOWN_NAME_RX = /\b(?:elden ring|gta(?: \d| vi| online)?|grand theft auto|red dead(?: redemption)?(?: \d)?|vice city|call of duty|fortnite|minecraft|roblox|zelda|mario kart|baldur'?s gate(?: \d)?|cyberpunk(?: 2077)?|the witcher(?: \d)?|dark souls(?: \d)?|god of war|final fantasy(?: \w+)?|league of legends|valorant|apex legends|overwatch(?: \d)?|stardew valley|animal crossing|hollow knight|silksong|starfield|skyrim|iphone(?: \d+)?|chatgpt|claude|gemini|notion|excel|figma|canva|tiktok|youtube|instagram|spotify|netflix|amazon|costco|walmart|target|ikea|reddit|discord|twitch|steam|nintendo switch(?: \d)?|ps5|xbox|airpods|macbook|ipad)\b/g;
+// Chinese named things: brand-like runs right before a product word or right after 用/买/入了/推荐/测了, known brands,
+// and Latin tokens inside Chinese text
+const ZH_PRODUCT = '粉底液|粉底|防晒霜|防晒|气垫|口红|面霜|精华|散粉|遮瑕|眼影|粉饼|妆前乳|隔离|卸妆油|洗面奶|唇釉|腮红|眉笔|眼线笔|定妆喷雾|蜜粉|乳液|爽肤水|面膜|粉扑|美妆蛋';
+const ZH_BRANDS = /卡姿兰|完美日记|花西子|毛戈平|珀莱雅|薇诺娜|雅诗兰黛|兰蔻|迪奥|香奈儿|阿玛尼|植村秀|资生堂|安热沙|理肤泉|欧莱雅|美宝莲|橘朵|彩棠|酵色|稚优泉|方里|透真|自然堂|百雀羚|大宝|玉兰油|悦诗风吟|丝芙兰|屈臣氏|小米|华为|苹果/g;
+const ZH_DESC = /[的了是在我你他她它这那一二三四五六七八九十两个款支瓶样种些油干混敏皮平价便宜贵好用新旧冬夏春秋天大小多少很最超更也都就还又被把给对从到为和与及说试买用入测推荐真假白黑红粉底妆脸色再扫拍压涂抹补喷换选挑擦按去手先后只以会能要想看]/;
+function zhNamed(t) {
+  const out = new Set((t.match(ZH_BRANDS) || []));
+  // before a product word the run must reach it unbroken; after a buying verb it must start right after the verb
+  const clean = (run, fromLeft) => { let r = run; if (fromLeft) while (r && ZH_DESC.test(r[0])) r = r.slice(1); else while (r && ZH_DESC.test(r[r.length - 1])) r = r.slice(0, -1); return r.length >= 2 && r.length <= 4 && !ZH_DESC.test(r) ? r : ''; };
+  for (const m of t.matchAll(new RegExp(`([㐀-鿿]{2,6})的?(?:${ZH_PRODUCT})`, 'g'))) { const r = clean(m[1], true); if (r && ![...out].some((o) => o.includes(r) || r.includes(o))) out.add(r); }
+  for (const m of t.matchAll(new RegExp(`(?:用|买|入了|推荐|测了)([㐀-鿿]{2,6})`, 'g'))) { const r = clean(m[1].split(new RegExp(ZH_PRODUCT))[0], false); if (r && ![...out].some((o) => o.includes(r) || r.includes(o))) out.add(r); }
+  for (const m of t.matchAll(/[A-Za-z][A-Za-z0-9.+&'-]{1,}/g)) if (!/^(?:SPF\d*|PA\+*|BB|CC|ok|OK|vs|VS|diy|DIY)$/i.test(m[0])) out.add(m[0]);
+  return [...out];
+}
 // Named things in a draft: capitalised names as before; for writers who type in lowercase, also the multi-word
 // terms and distinctive words the draft shares with its topic or hook, and name-like "word N" pairs ("gta 6").
 function draftNamed(s, ctx = {}) {
@@ -1113,9 +1237,22 @@ function draftNamed(s, ctx = {}) {
   for (const m of s.t.matchAll(/\b[A-Z]{2,6}s?\b/g)) { const w = m[0].replace(/s$/, ''); const lw = w.toLowerCase(); if (w.length >= 2 && !COMMON_ACR.has(w) && !STOP.has(lw) && !FUNCTION_WORDS.has(lw) && !COMMON_WORDS.has(lw)) out.add(w); }
   for (const x of nameNumbers(s.t, ctx)) if (!out.has(lower(x.text))) out.add(lower(x.text));
   for (const m of s.t.matchAll(/\b[a-z]+[A-Z][A-Za-z0-9]+\b|\b[A-Z][a-z]+[A-Z]\w*\b/g)) out.add(m[0]);
+  const body0 = lower(s.t);
+  // known names typed in lower case ("elden ring", "gta 6") and multi-word names followed by a number ("red dead 2")
+  for (const m of body0.matchAll(KNOWN_NAME_RX)) out.add(m[0]);
+  for (const m of body0.matchAll(/\b([a-z]{3,}) ([a-z]{3,}) (\d{1,2})\b(?!\s*(?:%|x\b|[a-z]+s\b))/g)) if (![m[1], m[2]].some((w) => STOP.has(w) || FUNCTION_WORDS.has(w) || COMMON_WORDS.has(w) || UNIT_WORD.test(w) || /(?:ing|ed|ly)$/.test(w))) out.add(m[0]);
+  // anything the topic or hook spells as a name (capitalised, all caps or alphanumeric) counts however the draft types it
+  for (const m of `${ctx.topic || ''} ${ctx.hook || ''}`.matchAll(/(?<![A-Za-z])(?:[A-Z][a-z]+(?:\s[A-Z][a-z]+)*|[A-Z]{2,}[A-Za-z]*|[A-Za-z]+\s?\d+[A-Za-z]*)(?![A-Za-z])/g)) {
+    const nm = m[0].trim(); const ln = lower(nm);
+    if (ln.length < 3 || STOP.has(ln) || FUNCTION_WORDS.has(ln) || COMMON_WORDS.has(ln) || COMMON_ACR.has(nm) || /^(?:how|why|what|when|this|that|the|my|i|you|we|stop|never|always|everyone|nobody)$/i.test(ln)) continue;
+    if (new RegExp(`(?<![a-z])${ln.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z])`).test(body0) && ![...out].some((o) => lower(o) === ln)) out.add(nm);
+  }
+  if (s.isCJK) { for (const x of zhNamed(s.t)) out.add(x); return [...out]; }
   const letters = (s.t.match(/[A-Za-z]/g) || []).length;
   const caps = (s.t.match(/[A-Z]/g) || []).length;
-  if (s.isCJK || letters < 40 || caps / letters > 0.015) return [...out];
+  // a writer who types in lower case and capitalises one word on purpose ("Lucia") is naming it
+  if (letters >= 40 && caps / letters <= 0.015) for (const m of s.t.matchAll(/\b[A-Z][a-z]{2,}\b/g)) { const lw = lower(m[0]); if (!STOP.has(lw) && !FUNCTION_WORDS.has(lw) && !COMMON_WORDS.has(lw)) out.add(m[0]); }
+  if (letters < 40 || caps / letters > 0.015) return [...out];
   const ref = lower(`${ctx.topic || ''} ${ctx.hook || ''}`);
   const body = lower(s.t);
   const refWords = (ref.match(/[a-z][a-z'-]+/g) || []).filter((w) => w.length >= 3 && !STOP.has(w) && !FUNCTION_WORDS.has(w) && !COMMON_WORDS.has(w));
@@ -1177,21 +1314,27 @@ function endingCheck(s, ctx, zh) {
   return { score, question, invitation, callback: !!callback, takeaway: !!takeaway, closing, last: sents[sents.length - 1] || '', why: got.length ? T(`the closing passage has ${got.join(' + ')}`, `结尾有${got.join('、')}`) : T('the closing passage just stops: no question, invitation, next step, callback or takeaway', '结尾戛然而止：没有问句、邀请、下一步、呼应或结论') };
 }
 
-// Chinese promise terms: content chunks of 2–4 字, never fragments cut mid-phrase. Function characters,
-// numerals with their measure words and generic verbs ("知道", "学会") are separators, not terms.
+// Chinese promise terms: the promise's own clauses, never bigrams. Split on punctuation and 和, split "不X不Y" into
+// "不X" and "不Y", and treat function characters and generic verbs ("知道", "学会") as separators.
 const ZH_GENERIC = /知道|学会|了解|看完|掌握|教你|告诉你|带你|一起|对应|相关|如何|怎么|怎样|为什么|什么|哪些|方法|技巧/g;
-const ZH_SEP = /[的和与及个了把在是这那我你他她它们也都就还很又被让给对从到为]|[\d一二三四五六七八九十两几半]+\s*[个套步样款种条招点项次天周年月块元分小时]*/g;
+const ZH_PROMISE_FUNC = /[的了也能都就是在把被给让和与及]/g;
 function zhPromiseTerms(promise) {
   const out = [];
-  for (const run of String(promise).match(/[㐀-鿿]{2,}/g) || []) {
-    for (let seg of run.replace(ZH_GENERIC, '|').replace(ZH_SEP, '|').split('|')) {
-      seg = seg.replace(/^[真最超更很太好新老大小真正]+(?=[㐀-鿿]{2})/, '');
-      if (seg.length < 2) continue;
-      if (seg.length <= 3) { out.push(seg); continue; }
-      for (let k = 0; k + 1 < seg.length; k += 2) out.push(seg.length - k === 3 ? seg.slice(k) : seg.slice(k, k + 2));
+  for (const clause of String(promise).split(/[、，,；;。.！!？?\s]+|和/)) {
+    const pieces = clause.replace(ZH_GENERIC, '|').replace(/(不[㐀-鿿]{1,3}?)(?=不|$|\|)/g, '|$1|').replace(ZH_PROMISE_FUNC, '|').split('|');
+    for (let seg of pieces) {
+      seg = seg.replace(/^(?:[\d一二三四五六七八九十两几]+个|一[套种些点份])/, '').replace(/^[真最超更很太好]+(?=[㐀-鿿]{2})/, ''); // "3个真原因" → "原因"
+      if ([...seg.replace(/[^\d㐀-鿿A-Za-z]/g, '')].length >= 2 && CJK1.test(seg)) out.push(seg);
     }
   }
   return [...new Set(out)];
+}
+// A chunk is present when the text has it, or a long enough piece of it (half the chunk, at least 2 字).
+function zhChunkIn(chunk, text) {
+  if (text.includes(chunk)) return true;
+  const need = Math.max(2, ceil(chunk.length / 2));
+  for (let len = chunk.length - 1; len >= need; len--) for (let i = 0; i + len <= chunk.length; i++) if (text.includes(chunk.slice(i, i + len))) return true;
+  return false;
 }
 // A sentence that is (nearly) the promise pasted back: it shares most of the promise's words and adds little else.
 function isPromiseCopy(promise, sentence) {
@@ -1222,15 +1365,14 @@ function pstem(word) {
 const promiseWords = (text) => (textStats(text).wordList || []).map((w) => w.toLowerCase().replace(/['’]s$/, '').replace(/[^a-z0-9'-]/g, '')).filter((w) => w.length >= 3 && /[a-z]/.test(w) && !STOP.has(w) && !FUNCTION_WORDS.has(w) && !PROMISE_SKIP.has(w));
 const stemSet = (text) => new Set(promiseWords(text).map(pstem));
 function promiseCheck(promise, s, zh) {
-  // English promise words by stem; Chinese by clean 2–4 字 terms, delivered when any 2-字 bigram of the term appears
+  // English promise words by stem (pronouns and function words never count); Chinese by the promise's own clauses
   const zhTerms = zhPromiseTerms(promise);
   const enWords = [];
   for (const w of promiseWords(promise)) { const k = pstem(w); if (k.length >= 3 && !enWords.some((x) => x.k === k)) enWords.push({ w, k }); }
   const keys = [...enWords.map((x) => x.k), ...zhTerms];
   if (!keys.length) return null;
-  const bigramsOf = (term) => { const out = []; for (let i = 0; i + 1 < term.length; i++) out.push(term.slice(i, i + 2)); return out; };
-  const has = (k, text, set) => (CJK1.test(k) ? bigramsOf(k).some((b) => text.includes(b)) : !!(set && set.has(k)));
-  // a sentence that only repeats the promise delivers nothing: pasting the promise back is not paying it off
+  const has = (k, text, set) => (CJK1.test(k) ? zhChunkIn(k, text) : !!(set && set.has(k)));
+  // a sentence that only repeats the promise delivers nothing; it still counts as naming it (a closing CTA returns to it)
   const sents = s.sentences.map((x) => ({ x, keys: stemSet(x) }));
   const nearCopy = (st) => isPromiseCopy(promise, st.x);
   const live = sents.filter((st) => !nearCopy(st));
@@ -1242,26 +1384,56 @@ function promiseCheck(promise, s, zh) {
     let n = 0;
     for (const k of keys) { if (n >= capPer) break; if (!delivered.has(k) && has(k, st.x, st.keys)) { delivered.add(k); n++; } }
   }
+  // a restatement that adds its own words ("go ahead, laugh at how bad i am") is the piece returning to the promise;
+  // the promise pasted back verbatim is not
+  const pStems = stemSet(promise);
+  const owned = sents.filter((st) => !nearCopy(st) || [...st.keys].some((k) => !pStems.has(k)) || (zh && st.x.replace(/[\s。.！!？?，,]/g, '').length > String(promise).replace(/[\s。.！!？?，,]/g, '').length + 2));
+  const allText = owned.map((st) => st.x).join('\n');
+  const allKeys = stemSet(allText);
   const liveText = live.map((st) => st.x).join('\n');
   const liveKeys = stemSet(liveText);
-  // present: the promise's words that appear anywhere outside a pasted copy of the promise (what the meter reports)
-  const present = keys.filter((k) => has(k, liveText, liveKeys));
-  const total = liveText.length;
-  const opening = liveText.slice(0, Math.max(Math.min(total, 400), round(total * 0.15)));
-  const closing = liveText.slice(Math.max(0, total - Math.max(400, round(total * 0.25))));
-  const presentShare = present.length / keys.length;
+  // present (what the meter reports): words in the piece's own sentences count fully; words that only appear
+  // where the promise is restated (a closing CTA) count half, so pasting the promise back cannot fill the meter
+  const present = keys.filter((k) => has(k, allText, allKeys));
+  const presentLive = keys.filter((k) => has(k, liveText, liveKeys));
+  const total = allText.length;
+  const opening = allText.slice(0, Math.max(Math.min(total, 400), round(total * 0.15)));
+  const lastLines = owned.slice(-2).map((st) => st.x).join('\n');
+  const closing = allText.slice(Math.max(0, total - Math.max(400, round(total * 0.25)))) + '\n' + lastLines;
+  const presentShare = (present.length + presentLive.length) / 2 / keys.length;
   // coverage: appearing counts, and appearing in a sentence with substance (a number, a name, a step, a cause) counts more
   const cover = 0.6 * presentShare + 0.4 * (delivered.size / keys.length);
   const need = keys.length >= 5 ? 2 : 1;
   const setUp = keys.filter((k) => has(k, opening, stemSet(opening))).length >= need;
   const returns = keys.filter((k) => has(k, closing, stemSet(closing))).length >= need;
-  // the promise's own words that never show up
+  // the promise's own words (or clauses) that never show up, whole and as written
   const missing = enWords.filter((x) => !present.includes(x.k)).map((x) => x.w);
   for (const term of zhTerms) if (!present.includes(term)) missing.push(term);
+  const undelivered = keys.length - delivered.size;
   const score = clamp(round(30 + 50 * cover + (setUp ? 10 : 0) + (returns ? 10 : 0)));
-  return { score, cover, present: presentShare, setUp, returns, missing: missing.slice(0, 6) };
+  return { score, cover, present: presentShare, setUp, returns, missing: missing.slice(0, 4), undelivered, keys: keys.length };
 }
 
+// What an S draft has that a clean first pass does not (see scoreDraft).
+const QUOTABLE_EN = /\b(?:didn'?t|doesn'?t|don'?t|isn'?t|wasn'?t|aren'?t|not|never|no)\b[^.!?]{1,60}[.;,—–]\s*[^.!?]{1,40}\b(?:did|does|do|is|was|are|will|wins?|won)\b|\b(?:the (?:rule|lesson|point|trick|answer) is|that'?s the (?:whole|real) )|\bnot\b[^.!?,]{1,30},\s*(?:but\s+)?\w/i;
+// a short, flat verdict that lands on its own: "Zero.", "thats the list", "delay rating: yes", "no model, no prompt"
+const PUNCH_EN = /^\s*["'“]?(?:not\b|no\b|never\b|just\b|zero\b|dead\b|gone\b|nope\b|that'?s it\b|thats it\b|that'?s the \w+|thats the \w+)|:\s*(?:yes|no|zero|none|never|nope|dead|gone)\b|\bno \w+, no \w+/i;
+const QUOTABLE_ZH = /不是.{1,14}(?:是|而是)|关键(?:就)?是|就是这|说到底|一句话|与其.{1,10}不如|少.{1,6}比多.{1,6}/;
+function sGateMisses(s, ctx, facts, zh) {
+  const T = (en, cn) => (zh ? cn : en);
+  const miss = [];
+  const lines = s.lines.filter((l) => !isMarkerLine(l));
+  const body = lines.slice(1);
+  const hk = keywords(ctx.hook || lines[0] || '');
+  const restate = hk.size >= 2 ? body.find((l) => { const lk = keywords(l); return lk.size && overlap(hk, l) / hk.size >= 0.7 && [...lk].filter((k) => !hk.has(k)).length <= 2; }) : null;
+  if (restate) miss.push(T(`a beat only restates the hook (“${clip(restate, 50)}”) — make it add something or cut it`, `有一拍只是把标题又说了一遍（“${clip(restate, 24)}”）——让它加点新东西，或者删掉`));
+  const p = facts.promise;
+  const end = facts.end || {};
+  if (p ? !(p.returns && p.cover >= 0.7) : !(end.callback || end.takeaway || end.score >= 85)) miss.push(T(p ? 'the closing lines do not pay the promise off — come back to it with what you found' : 'the ending does not land on a takeaway or call back to the opening', p ? '结尾没有兑现承诺——回到它，说出你的结论' : '结尾没有落在结论上，也没有呼应开头'));
+  const quotable = body.flatMap((l) => [l, ...splitSentences(l)]).some((l) => { const st = textStats(l); const short = zh ? st.chars <= 32 : st.words <= 18; return short && (zh ? QUOTABLE_ZH.test(l) : QUOTABLE_EN.test(l) || REVERSAL_RX.test(lower(l)) || (st.words <= 8 && PUNCH_EN.test(l))); });
+  if (!quotable) miss.push(T('no line is quotable on its own — one short line that turns the idea (“The snowball didn’t pay off my debt. The takeout line did.”)', '没有一句能单独被引用——写一句短的、能翻转观点的话（“不是什么神仙产品，是少洗了两次脸。”）'));
+  return miss;
+}
 // Does the body deliver what the hook itself promised? Returns a problem description or null.
 function hookDelivery(hook, s, kind, zh) {
   const h = lower(hook);
@@ -1329,7 +1501,7 @@ function draftNotes(s, ctx, kind, facts) {
     if (p.cover < 0.7 || !p.setUp || !p.returns) {
       const bits = [];
       if (p.missing.length) bits.push(T(`These words from your promise never appear in the piece: ${p.missing.join(', ')}.`, `承诺里的这些词在正文里从没出现：${p.missing.join('、')}。`));
-      else if (p.cover < 0.7) bits.push(T('The body does not pay off the promise yet.', '正文还没有兑现这个承诺。'));
+      else if (p.cover < 0.7) bits.push(p.undelivered < p.keys ? T('The promise\'s words are there, but only some land in a sentence with a number, a name or a step; the rest only appear where you restate it.', '承诺里的词都出现了，但只有一部分落在带数字、名字或步骤的句子里，其余只出现在你复述它的地方。') : T('The promise\'s words are there, but only where you name it — no sentence with a number, a name or a step delivers it yet.', '承诺里的词都出现了，但只出现在你复述它的地方——还没有哪一句用数字、名字或步骤把它兑现。'));
       if (!p.setUp) bits.push(T('The opening never sets the promise up.', '开头没有把这个承诺立起来。'));
       if (!p.returns) bits.push(T('The ending never comes back to it.', '结尾没有回到这个承诺。'));
       mk('promise', p.cover < 0.4 ? 'high' : 'med', ctx.promise, bits.join(' '), T('Name the promise in your first two paragraphs, pay it off with specifics (numbers, names, steps), and come back to what you found before you close.', '在前两段把承诺说出来，用具体内容（数字、名字、步骤）兑现它，收尾前再回到你的结论。'));
@@ -1384,7 +1556,7 @@ function draftNotes(s, ctx, kind, facts) {
   // unsourced claims
   if (longForm) {
     const hits = [];
-    s.sentences.forEach((x, i) => { if (UNSOURCED_RX.test(x) && !SOURCE_RX.test(`${x} ${s.sentences[i + 1] || ''}`)) hits.push(x); });
+    s.sentences.forEach((x, i) => { if (UNSOURCED_RX.test(x) && !sourced(`${x} ${s.sentences[i + 1] || ''}`)) hits.push(x); });
     if (hits.length) mk('unsourced', hits.length > 1 ? 'high' : 'med', hits[0], T(`A claim with no source next to it${hits.length > 1 ? ` (${hits.length} of these)` : ''}: no name, year or link.`, `这个说法旁边没有出处${hits.length > 1 ? `（共 ${hits.length} 处）` : ''}：没有名字、年份或链接。`), T('Name who found it and when — or cut the claim.', '说清是谁、哪一年得出的结论——否则就删掉。'));
   }
 
@@ -1416,8 +1588,10 @@ function draftNotes(s, ctx, kind, facts) {
 
   // clichés
   const lt = lower(s.t);
-  const cl = CLICHES.filter((c) => lt.includes(c));
-  if (cl.length) mk('cliche', cl.length > 1 ? 'med' : 'low', s.sentences.find((x) => lower(x).includes(cl[0])) || cl[0], T(`Stock phrasing: “${cl.slice(0, 3).join('”, “')}”. Readers skim straight past it.`, `套话：“${cl.slice(0, 3).join('”“')}”。读者会直接跳过。`), T('Say the plain thing it stands for.', '把它想说的那件事直接说出来。'));
+  // "一整个" is slang only as an intensifier before a feeling or verb ("一整个爱住"); "一整个冬天" is just a whole winter
+  const cl = CLICHES.filter((c) => (c === '一整个' ? ZH_YIZHENGGE.test(s.t) : lt.includes(c)));
+  const clQuote = (c) => (c === '一整个' ? s.sentences.find((x) => ZH_YIZHENGGE.test(x)) : s.sentences.find((x) => lower(x).includes(c)));
+  if (cl.length) mk('cliche', cl.length > 1 ? 'med' : 'low', clQuote(cl[0]) || cl[0], T(`Stock phrasing: “${cl.slice(0, 3).join('”, “')}”. Readers skim straight past it.`, `套话：“${cl.slice(0, 3).join('”“')}”。读者会直接跳过。`), T('Say the plain thing it stands for.', '把它想说的那件事直接说出来。'));
 
   // repetition
   if (longForm) {
@@ -1474,7 +1648,7 @@ function draftNotes(s, ctx, kind, facts) {
       if (!acr && /(ing|tion|tions|ment|ments|ness|ally|able|ibly)$/.test(w.toLowerCase()) && w.length < 14) continue;
       const around = s.t.slice(Math.max(0, m.index - 30), m.index + w.length + 45);
       // glossed when a few words after it open a bracket or a dash, or say "which is", "or", "a kind of", "is a", "means"
-      const glossed = new RegExp(`\\b${w}\\b(?:[\\s,]+[\\w'’-]+){0,3}?\\s*(?:\\(|—|–|\\s-\\s|:)|\\b${w}\\b(?:[\\s,]+[\\w'’-]+){0,3}?[\\s,]+(?:or|which (?:is|are|means)|that is|i\\.e\\.|a (?:kind|type|form|sort) of|an? (?:kind|type|form|sort) of|is an?|are an?|is the|is when|is what|means|stands for)\\b|\\(${w}\\)|(called|known as|so-called|short for)\\s+("|“)?${w}`, 'i').test(around) || s.t.split(w).length > 4 || /^\[/.test(s.t.slice(Math.max(0, m.index - 1), m.index));
+      const glossed = new RegExp(`\\b${w}\\b(?:[\\s,]+[\\w'’-]+){0,3}?\\s*(?:\\(|—|–|\\s-\\s|:)|\\b${w}\\b(?:[\\s,]+[\\w'’-]+){0,3}?[\\s,]+(?:or|which (?:is|are|means)|that is|i\\.e\\.|a (?:kind|type|form|sort) of|an? (?:kind|type|form|sort) of|is an?|are an?|is the|is when|is what|means|stands for)\\b|\\b${w}\\b,\\s+(?:the|a|an|which|who)\\s+\\w+|\\(${w}\\)|(called|known as|so-called|short for)\\s+("|“)?${w}`, 'i').test(around) || s.t.split(w).length > 4 || /^\[/.test(s.t.slice(Math.max(0, m.index - 1), m.index));
       if (!glossed) terms.push(w);
       if (terms.length >= 3) break;
     }
@@ -1486,9 +1660,18 @@ function draftNotes(s, ctx, kind, facts) {
 
   // one positive note: their most concrete line
   let best = null;
+  const namedHere = draftNamed(s, ctx);
   for (const x of sentW) {
     if (x.w < 6 || x.w > 40 || top.some((n) => n.quote === clip(x.x, 140)) || (ctx.hook && lower(ctx.hook).includes(x.l.trim()))) continue;
-    const sc = (x.x.match(/\d[\d,.]*/g) || []).length * 2 + (x.x.match(/(?<=[a-z,;:]\s)[A-Z][a-z]{2,}/g) || []).length * 1.5 + (/["“「]/.test(x.x) ? 2 : 0) + (/\b(i|we|my)\b/.test(x.l) && PAST.test(x.l) ? 1 : 0) + (/我.{0,12}了/.test(x.x) ? 1 : 0);
+    // concreteness is a named thing doing something, or a measured result — not beat indices or ranges ("4 thru 46")
+    const body = x.x.replace(/^\s*(?:\[[^\]]{1,40}\]|【[^】]{1,20}】|\d{1,2}[.):、]|#\d+)\s*/, '').replace(/\b\d+\s*(?:thru|through|to|[-–])\s*\d+\b/gi, ' ');
+    const bl = lower(body);
+    const measured = (bl.match(MONEY_RX) || []).length + (bl.match(TIME_RX) || []).length + (bl.match(PCT_RX) || []).length + (body.match(/\d+\s*(?:块|元|天|小时|分钟|周|个月|年|%|斤|倍)/g) || []).length;
+    const bareNums = Math.max(0, (body.match(/\d[\d,.]*/g) || []).length - measured);
+    const namesIn = namedHere.filter((nm) => bl.includes(lower(nm))).length + (body.match(/(?<=[a-z,;:]\s)[A-Z][a-z]{2,}/g) || []).length;
+    const acted = (/\b(i|we|my|he|she|they)\b/.test(bl) && PAST.test(bl)) || /我.{0,12}了/.test(body);
+    const filler = /\b(?:basically|kind of|sort of|pretty much|the same|we skip|skip those|whatever|stuff)\b|差不多|之类的|跳过/.test(bl);
+    const sc = measured * 2 + bareNums * 0.5 + Math.min(3, namesIn * 1.5) + (namesIn && acted ? 1.5 : acted ? 1 : 0) + (/["“「]/.test(body) ? 2 : 0) - (filler ? 2 : 0);
     if (sc >= 3 && (!best || sc > best.sc)) best = { x: x.x, sc };
   }
   // the first sentence is already as high as it goes: never tell the writer to move it up
@@ -1500,11 +1683,17 @@ function draftNotes(s, ctx, kind, facts) {
 export function scoreDraft(text, ctx = {}) {
   const spec = specFor(ctx.platform, ctx.kind) || { bodyUnit: 'w', bodyMin: 50, bodyIdeal: [100, 600], bodyMax: 3000 };
   const kind = ctx.kind || 'post';
-  const s = textStats(text);
+  // beat markers ("[1 THE MYTH]", "[HOOK]", "【开头】", "(0:15)") are structure, not prose: they are counted as beats
+  // and stripped before any prose check; in a script (or any beat-marked draft) every line is its own paragraph
+  const s0 = textStats(text);
+  const markedLines = s0.lines.filter((l) => BEAT_MARK_RX.test(l)).length;
+  const lineParas = kind === 'short' || kind === 'video' || markedLines >= 2;
+  const cleanText = markedLines || lineParas ? s0.t.split('\n').map((l) => l.replace(BEAT_MARK_RX, '').trim()).filter((l, i, a) => l || (!lineParas && a[i - 1])).join(lineParas ? '\n\n' : '\n') : s0.t;
+  const s = cleanText === s0.t ? s0 : textStats(cleanText);
   const zh = s.isCJK;
   const T = (en, cn) => (zh ? cn : en);
   const t = norm(s.t);
-  const m = bodyMeasure(text, kind, spec);
+  const m = bodyMeasure(cleanText.trim() ? cleanText : text, kind, spec);
   const words = zh ? ceil(s.zi / CJK_RULES.ziPerWord) : s.words; // word-equivalents
   if (s.chars < 10) return { score: 0, grade: 'D', dims: {}, why: {}, tips: [T('Nothing to score yet. Ugly first drafts are allowed — encouraged, even.', '还没有可以打分的内容。初稿写得丑没关系，先写出来。')], notes: [], complete: false, measure: m, words: s.words, lang: s.lang };
   const gib = looksGibberish(s);
@@ -1557,7 +1746,7 @@ export function scoreDraft(text, ctx = {}) {
     if (!longParas) str += 12; else { strWhy.push(T(`${longParas} long paragraph${longParas > 1 ? 's' : ''}`, `${longParas} 段过长`)); if (!dimTip.structure) dimTip.structure = T(`${longParas} paragraph${longParas > 1 ? 's run' : ' runs'} past ~110 words. Break ${longParas > 1 ? 'them' : 'it'} up.`, `有 ${longParas} 段超过约 220 字，拆开。`); }
     str += round(hookCarried * 14);
   } else if (kind === 'video') {
-    const beats = s.lines.filter((l) => /^\s*(\[|\(|#|\d+[.):]|\d+:\d\d|hook|intro|cold open|beat|scene|part|b-?roll|cut to|outro|cta|开场|片头|正片|结尾)/i.test(l)).length;
+    const beats = s0.lines.filter((l) => /^\s*(\[|【|\(|#|\d+[.):]|\d+:\d\d|hook|intro|cold open|beat|scene|part|b-?roll|cut to|outro|cta|开场|片头|正片|结尾)/i.test(l)).length;
     facts.beats = beats;
     if (beats >= 4) str += 24; else if (beats >= 2 || s.paragraphs.length >= 5) str += 14; else dimTip.structure = T('Mark your beats ([HOOK], [1], [2], [CTA] or timestamps). A script without beats is a ramble.', '标出段落（[开场]、[1]、[2]、[结尾] 或时间码）。不分段的脚本容易跑题。');
     strWhy.push(T(`${beats} beat marker${beats === 1 ? '' : 's'}`, `${beats} 个分段标记`));
@@ -1601,7 +1790,7 @@ export function scoreDraft(text, ctx = {}) {
   const shortKind = !(kind === 'article' || kind === 'video');
   let sub = shortKind ? 32 : 25; // a short piece cannot carry as much evidence as an essay
   const subWhy = [];
-  const nums = (s.t.match(/\d[\d,.]*/g) || []).length;
+  const nums = (s.t.match(/\d[\d,.]*/g) || []).length + (zh ? (s.t.match(ZH_NUM_RX) || []).length : 0);
   sub += Math.min(18, nums * (shortKind ? 6 : 3));
   const exScore = reasoningScore(s);
   const ex = round(exScore);
@@ -1618,7 +1807,7 @@ export function scoreDraft(text, ctx = {}) {
   sub += round(cover * 17);
   const uniq = s.wordList.length ? new Set(s.wordList.map((w) => w.toLowerCase())).size / s.wordList.length : 0.6;
   if (uniq > 0.45 || zh) sub += 5;
-  const unsourced = kind === 'article' || kind === 'video' ? s.sentences.filter((x, i) => UNSOURCED_RX.test(x) && !SOURCE_RX.test(`${x} ${s.sentences[i + 1] || ''}`)).length : 0;
+  const unsourced = kind === 'article' || kind === 'video' ? s.sentences.filter((x, i) => UNSOURCED_RX.test(x) && !sourced(`${x} ${s.sentences[i + 1] || ''}`)).length : 0;
   sub -= Math.min(12, unsourced * 4);
   sub = clamp(sub);
   subWhy.push(T(`${nums} number${nums === 1 ? '' : 's'}`, `${nums} 个数字`), T(`${ex} example/reasoning marker${ex === 1 ? '' : 's'}`, `${ex} 处举例/因果`), T(`${named} named thing${named === 1 ? '' : 's'}`, `${named} 个专名`));
@@ -1647,12 +1836,12 @@ export function scoreDraft(text, ctx = {}) {
     if (p) {
       facts.promise = p;
       dims.promise = p.score;
-      why.promise = T(`${round(p.present * 100)}% of the promise's words appear; ${p.setUp ? 'set up in the opening' : 'not set up in the opening'}; ${p.returns ? 'returned to at the end' : 'never returned to'}`, `承诺里的词出现了 ${round(p.present * 100)}%；${p.setUp ? '开头立住了' : '开头没立起来'}；${p.returns ? '结尾回到了它' : '结尾没有回到它'}`);
-      if (p.score < 80) dimTip.promise = T(`You promised “${clip(ctx.promise, 60)}”. ${p.missing.length ? `The piece never says: ${p.missing.slice(0, 4).join(', ')}. ` : ''}${!p.setUp ? 'Set it up in the opening. ' : ''}${!p.returns ? 'Come back to it at the end.' : ''}`.trim(), `你承诺的是“${clip(ctx.promise, 30)}”。${p.missing.length ? `正文里从没出现：${p.missing.slice(0, 4).join('、')}。` : ''}${!p.setUp ? '在开头把它立起来。' : ''}${!p.returns ? '结尾要回到它。' : ''}`);
+      why.promise = T(`${round(p.present * 100)}% of the promise's words appear${p.missing.length ? ` (missing: ${p.missing.join(', ')})` : ''}; ${p.setUp ? 'set up in the opening' : 'not set up in the opening'}; ${p.returns ? 'returned to at the end' : 'never returned to'}`, `承诺里的词出现了 ${round(p.present * 100)}%${p.missing.length ? `（没出现：${p.missing.join('、')}）` : ''}；${p.setUp ? '开头立住了' : '开头没立起来'}；${p.returns ? '结尾回到了它' : '结尾没有回到它'}`);
+      if (p.score < 80) dimTip.promise = T(`You promised “${clip(ctx.promise, 60)}”. ${p.missing.length ? `The piece never says: ${p.missing.slice(0, 4).join(', ')}. ` : ''}${!p.setUp ? 'Set it up in the opening. ' : ''}${!p.returns ? 'Come back to it at the end.' : ''}${!p.missing.length && p.setUp && p.returns ? (p.undelivered < p.keys ? 'Its words are there, but only some land in a sentence with a number, a name or a step — the rest only appear where you restate it.' : 'Its words are there, but no sentence delivers it with a number, a name or a step yet.') : ''}`.trim(), `你承诺的是“${clip(ctx.promise, 30)}”。${p.missing.length ? `正文里从没出现：${p.missing.slice(0, 4).join('、')}。` : ''}${!p.setUp ? '在开头把它立起来。' : ''}${!p.returns ? '结尾要回到它。' : ''}${!p.missing.length && p.setUp && p.returns ? (p.undelivered < p.keys ? '词都出现了，但只有一部分落在带数字、名字或步骤的句子里，其余只出现在你复述承诺的地方。' : '词都出现了，但还没有哪一句用数字、名字或步骤兑现它。') : ''}`);
     }
   }
   if (ctx.hook) {
-    facts.delivery = hookDelivery(ctx.hook, s, kind, zh);
+    facts.delivery = hookDelivery(ctx.hook, s0, kind, zh); // beat labels ("[4]") count as delivering a list item
     if (['post', 'thread', 'short', 'carousel'].includes(kind)) {
       const h = lower(ctx.hook).replace(/\s+/g, ' ').trim().replace(/[.!?。！？…]+$/, '');
       const body = lower(s.t).replace(/\s+/g, ' ');
@@ -1670,16 +1859,28 @@ export function scoreDraft(text, ctx = {}) {
   if (gib) score = Math.min(score, 20);
   if (m.n < m.min) score = Math.min(score, 54);
   score = clamp(score);
+  // S is earned, not reached by a clean first pass: every beat earns its place (none only restates the hook), the
+  // closing lines come back to the promise, and at least one line is quotable on its own. Otherwise the ceiling is A 89.
+  let sGate = '', sTip = '';
+  if (score >= 91 && !gib) {
+    const miss = sGateMisses(s, ctx, facts, zh);
+    if (miss.length) {
+      score = 89;
+      sGate = T(`held at A: ${miss.join('; ')}`, `停在 A：${miss.join('；')}`);
+      sTip = T(`For S: ${miss[0]}.`, `想到 S：${miss[0]}。`);
+    }
+  }
   const complete = m.n >= m.min && m.n <= m.max * 1.15 && score >= 45 && !gib;
 
   // Tips lead with the lowest meter.
   const order = Object.keys(dims).filter((k) => dimTip[k]).sort((a, b) => dims[a] - dims[b]);
   const tips = [...urgent, ...order.map((k) => dimTip[k])];
+  if (sTip) tips.splice(Math.min(tips.length, 2), 0, sTip);
   if (gib) tips.unshift(T('That doesn\'t read like sentences yet. Say it like you\'d say it to a friend.', '这还不像句子。像跟朋友说话那样再写一遍。'));
   const firstNote = notes.find((n) => !n.positive && n.severity !== 'low');
   if (tips.length < 3 && firstNote && !tips.some((x) => x === firstNote.note) && !(firstNote.kind === 'promise' && dimTip.promise && tips.includes(dimTip.promise))) tips.push(`${firstNote.note} ${firstNote.fix}`);
   if (!tips.length) tips.push(score >= 91 ? T('Tight. This is ready for packaging.', '很紧凑，可以去做发布信息了。') : T(`Good bones. The lowest meter is ${Object.keys(dims).sort((a, b) => dims[a] - dims[b])[0]} — one more pass there lifts the grade.`, '底子不错。再打磨一下分数最低的那一项就能升档。'));
-  const out = { score, grade: grade(score), dims, why, tips: tips.slice(0, 3), notes, complete, measure: m, words: s.words, lang: s.lang, raw, penalty: raw - score > 0 ? raw - score : 0 };
+  const out = { score, grade: grade(score), dims, why, tips: tips.slice(0, 3), notes, complete, measure: m, words: s.words, lang: s.lang, raw, penalty: raw - score > 0 ? raw - score : 0, ...(sGate ? { sGate } : {}) };
   if (posts) out.posts = posts;
   return out;
 }
@@ -1841,7 +2042,8 @@ export function scorePackage(pkg = {}, ctx = {}) {
       const repeat = f.id === 'thumbText' && tk.size && rk.size >= 2 && overlap(tk, raw) / rk.size > 0.74;
       const punch = /\d|[?？!！]/.test(raw) || LOSS_RX.test(lower(raw)) || EMO_RX.test(lower(raw)) || TURN_RX.test(lower(raw));
       LOSS_RX.lastIndex = 0; EMO_RX.lastIndex = 0;
-      if (count > limit) push(f, 50, T(`${count} words — the limit is ${limit}`, `${count} 字，上限 ${limit} 字`), T(`${short(f)}: ${count} words is too many — max ${limit}. It has to read at thumb size.`, `${short(f)}：${count} 字太多了，最多 ${limit} 字——要在缩略图大小下一眼看清。`));
+      // a slope, not a cliff: one to three over the limit loses a little, then each extra costs more
+      if (count > limit) { const over = count - limit; push(f, Math.min(repeat ? 50 : 100, over <= 3 ? 94 - 6 * (over - 1) : Math.max(35, 82 - 14 * (over - 3))), T(`${count} words — ${over} over the limit of ${limit}`, `${count} 字，比上限 ${limit} 字多 ${over} 字`), T(`${short(f)}: ${count} words — ${over <= 3 ? `just over the ${limit}-word limit; trim ${over}` : `too many, max ${limit}`}. It has to read at thumb size.`, `${short(f)}：${count} 字，${over <= 3 ? `刚超出上限 ${limit} 字，删掉 ${over} 个字就好` : `太多了，最多 ${limit} 字`}——要在缩略图大小下一眼看清。`)); }
       else if (repeat) push(f, 55, T('repeats the title', '和标题重复'), T('Thumbnail text repeats the title. Make them a duo: the thumbnail adds, the title explains.', '封面字和标题重复了。让它俩搭档：封面字加料，标题解释。'));
       else if (f.id === 'onScreen') { const carries = !ctx.hook || overlap(keywords(ctx.hook), raw) > 0; push(f, 80 + (punch ? 10 : 0) + (carries ? 10 : 0), T(`${count} ${unit}, readable in a second${punch ? ', with a hook in it' : ''}${carries ? '' : '; it has drifted from your hook'}`, `${count} 字，一秒能读完${punch ? '，有看点' : ''}${carries ? '' : '；和你的开头脱节了'}`), punch ? T('On-screen text: make it carry the same promise as your hook.', '首帧文字要和开头说的是同一件事。') : T('On-screen text: put the number or the tension on screen, not the topic.', '首帧文字放数字或冲突，而不是主题名。')); }
       else push(f, 88 + (punch || count <= (zh ? 6 : 3) ? 12 : 0), T(`${count} ${unit}, adds to the title${punch ? ' with some punch' : ''}`, `${count} 字，和标题互补${punch ? '，有冲击力' : ''}`), T('Thumbnail text: add a number, a “vs”, or the one word that makes them look twice.', '封面字：加一个数字、一个“vs”，或者那个让人多看一眼的词。'));
@@ -1909,9 +2111,9 @@ export function scorePackage(pkg = {}, ctx = {}) {
 // ───────────────────────── teardown feedback ─────────────────────────
 const LENSES = [
   { id: 'promise', label: ['promise / payoff', '承诺与回报'], said: /promis|pay ?off|deliver|expect|tells? (you|us|me) what|what you('ll| will) (get|learn)|benefit|value|outcome|takeaway|承诺|回报|收获|能学到|好处|能得到/i },
-  { id: 'withheld', label: ['what is withheld', '留白 / 悬念'], said: /curio|open loop|\bloop\b|\bgap\b|withh|hold(s|ing)? (it |something |one thing )?back|doesn'?t (say|tell|reveal|explain)|teas(e|es|ing)|myster|wants? to know|needs? to know|find out|cliff|unanswered|left out|leaves out|hides|hidden|intrigu|悬念|好奇|没说|留白|吊胃口|想知道|卖关子/i },
-  { id: 'audience', label: ['audience', '受众'], said: /audience|reader|viewer|who it'?s for|target|speaks to|call(s|ing|ed)? out|for (people|anyone|beginners|new)|relat(e|able)|identity|niche|受众|人群|目标|共鸣|代入|针对|点名/i },
-  { id: 'specificity', label: ['specificity', '具体度'], said: /specific|number|digit|figure|exact|concrete|detail|\bname[sd]?\b|\bstat|data|precise|\d|具体|数字|数据|细节|精确/i },
+  { id: 'withheld', label: ['what is withheld', '留白 / 悬念'], said: /curio|open loop|\bloop\b|\bgap\b|withh|hold(s|ing)? (it |something |one thing )?back|wann?a see|want(?:s)? to see|see what (?:breaks|happens|goes wrong)|doesn'?t (say|tell|reveal|explain)|teas(e|es|ing)|myster|wants? to know|needs? to know|find out|cliff|unanswered|left out|leaves out|hides|hidden|intrigu|悬念|好奇|没说|留白|吊胃口|想知道|卖关子/i },
+  { id: 'audience', label: ['audience / name pull', '受众 / 名气'], said: /audience|reader|viewer|who it'?s for|target|speaks to|call(s|ing|ed)? out|for (people|anyone|beginners|new)|relat(e|able)|identity|niche|fans?\b|fanbase|subscribers|famous|big name|creator|brand|clout|(?:the )?name (?:alone|pulls|sells|draws)|instant(?:ly)? click|clicks? (?:on|for) (?:the |his |her |their )?name|名气|粉丝|大博主|网红|受众|人群|目标|共鸣|代入|针对|点名/i },
+  { id: 'specificity', label: ['specificity', '具体度'], said: /specific|number|digit|figure|exact|concrete|detail|\bstat|data|precise|(?<![A-Za-z]\s?)\d+\s?(?:%|percent|dollars|hours|days|x\b)|[$€£¥]\d|具体|数字|数据|细节|精确/i },
   { id: 'emotion', label: ['emotion / stakes', '情绪 / 利害'], said: /emotion|feel|fear|stakes?|risk|loss|lose|lost|cost|pain|regret|anger|angry|hope|desire|fomo|urgen|shock|surpris|relief|embarrass|scar(y|ed)|anxi|worry|情绪|焦虑|后悔|害怕|痛点|损失|利益|紧迫|共情|代价/i },
   { id: 'format', label: ['format / structure', '格式 / 结构'], said: /format|structur|pattern|template|\blist|two[- ]part|set-?up|contrast|before.{0,5}after|colon|bracket|parenthes|\bshort\b|length|sentence|rhythm|punctuat|question|formula|结构|格式|句式|对比|清单|反差|模板|节奏|问句/i },
   { id: 'timing', label: ['timing', '时机'], said: /timing|timely|trend|news|season|moment|right now|recent|current|20\d\d|event|launch|deadline|时机|热点|趋势|当下|最近|节日|季节/i },
@@ -1943,13 +2145,19 @@ export function scoreTeardown({ title = '', guessType, why = '', remix = '', pla
   const titleLens = {
     promise: ['how_to', 'number_list', 'result_first'].includes(labType) || cur.sig.some((x) => x.id === 'payoff' || x.id === 'wh') ? T('it tells the reader what they will get', '它告诉读者能得到什么') : null,
     withheld: loop ? T(`it holds something back${loop.ev && loop.ev !== '?' ? ` (“${clip(own(f.raw, loop.ev), 40)}”)` : ''}`, `它留了一手${loop.ev && loop.ev !== '?' ? `（“${clip(own(f.raw, loop.ev), 20)}”）` : ''}`) : null,
-    audience: labType === 'callout' || f.you || f.persona.length ? T(`it picks its reader${f.persona[0] ? ` (“${f.persona[0]}”)` : f.you ? ' (“you”)' : ''}`, `它选了读者${f.persona[0] ? `（“${f.persona[0]}”）` : ''}`) : null,
+    audience: labType === 'callout' || f.you || f.persona.length ? T(`it picks its reader${f.persona[0] ? ` (“${f.persona[0]}”)` : f.you ? ' (“you”)' : ''}`, `它选了读者${f.persona[0] ? `（“${f.persona[0]}”）` : ''}`)
+      : f.proper.length ? T(`it leans on a name people already follow or search for (“${clip(f.proper[0], 30)}”)`, `它借了一个大家已经在关注、在搜的名字（“${clip(f.proper[0], 20)}”）`) : null,
     specificity: f.hasNumber || f.proper.length || f.quoted.length ? T(`it leans on an exact detail (“${clip(f.figure || f.nums[0] || f.proper[0] || f.quoted[0] || f.numWord, 30)}”)`, `它靠一个确切细节（“${clip(f.figure || f.nums[0] || f.proper[0] || f.quoted[0] || f.numWord, 20)}”）`) : null,
     emotion: f.loss.length || f.emo.length ? T(`something is at stake (“${f.loss[0] || f.emo[0]}”)`, `有利害/情绪（“${f.loss[0] || f.emo[0]}”）`) : null,
     format: f.sentences === 2 || /[:—–｜|(（]/.test(f.raw) || f.isQuestion || labType === 'number_list' ? T(`its shape does work (${f.isQuestion ? 'a question' : labType === 'number_list' ? 'a counted list' : f.sentences === 2 ? 'two beats: setup, then turn' : 'a two-part line'})`, `它的句式在起作用（${f.isQuestion ? '问句' : labType === 'number_list' ? '数字清单' : '两段式：先铺垫，再转折'}）`) : null,
     timing: f.moment.length || /\b(new|just|now|today|this (week|year|month)|finally|anymore)\b|最近|今年|刚刚/.test(f.t) ? T('it is anchored in a moment', '它扣住了一个时间点') : null,
   };
-  const said = LENSES.filter((l) => l.said.test(why));
+  // a lens is credited only for words the player wrote; naming the creator or the topic as the pull counts as audience
+  const whyLow = lower(why);
+  const named = [...f.proper, ...f.nameNums].filter((x) => x && whyLow.includes(lower(x)));
+  const pull = named.length && /[+=]|\b(?:click|clicks|pull|pulls|draw|draws|sells?|known|fans?|huge|big|famous|instant|everyone knows|name)\b|名气|粉丝|自带流量/i.test(why);
+  const quoteOf = (l) => { if (l.id === 'audience' && pull && !l.said.test(why)) return named.slice(0, 2).join(' + '); const m = l.said.exec(why); return m ? m[0].trim() : ''; };
+  const said = LENSES.filter((l) => l.said.test(why) || (l.id === 'audience' && pull));
   const relevant = LENSES.filter((l) => titleLens[l.id]);
   const foundRelevant = said.filter((l) => titleLens[l.id]);
   const whyWords = wordsOf(why, textStats(why).isCJK);
@@ -1958,9 +2166,13 @@ export function scoreTeardown({ title = '', guessType, why = '', remix = '', pla
   if (whyWords < 6) whyScore = Math.min(whyScore, 35);
   const lab = (l) => l.label[zh ? 1 : 0];
   const missingLens = relevant.filter((l) => !said.includes(l)).slice(0, 2).map((l) => ({ id: l.id, label: lab(l), hint: titleLens[l.id] }));
-  const foundLens = said.map((l) => ({ id: l.id, label: lab(l), inTitle: !!titleLens[l.id] }));
+  const foundLens = said.map((l) => ({ id: l.id, label: lab(l), inTitle: !!titleLens[l.id], quote: quoteOf(l) }));
+  // a hit with weak wording won on its topic, timing or name: a read that says so is the right read
+  const titleCraft = scoreHook(title, { platform, kind }).score;
+  const pullRead = foundRelevant.some((l) => l.id === 'audience' || l.id === 'timing') || pull;
+  if (titleCraft < 68 && pullRead && whyWords >= 6) whyScore = Math.max(whyScore, 74);
   const whyNote = whyWords < 3 ? T('No analysis yet — say in a sentence or two why a stranger would stop for this.', '还没有分析——用一两句话说说陌生人为什么会为它停下来。')
-    : `${foundRelevant.length ? T(`You caught ${foundRelevant.map(lab).join(' and ')}.`, `你抓到了${foundRelevant.map(lab).join('、')}。`) : T('Your read does not yet name what the title is actually doing.', '你的分析还没点到这个标题真正在做的事。')} ${missingLens.length ? T(`Also look at: ${missingLens.map((x) => `${x.label} — ${x.hint}`).join('; ')}.`, `再看看：${missingLens.map((x) => `${x.label}——${x.hint}`).join('；')}。`) : T('That covers what the lab can see in it.', '实验室能看到的你都说到了。')}`;
+    : `${foundRelevant.length ? T(`You caught ${foundRelevant.map((l) => `${lab(l)} (“${clip(quoteOf(l), 40)}”)`).join(' and ')}.`, `你抓到了${foundRelevant.map((l) => `${lab(l)}（“${clip(quoteOf(l), 20)}”）`).join('、')}。`) : T('Your read does not yet name what the title is actually doing.', '你的分析还没点到这个标题真正在做的事。')} ${missingLens.length ? T(`Also look at: ${missingLens.map((x) => `${x.label} — ${x.hint}`).join('; ')}.`, `再看看：${missingLens.map((x) => `${x.label}——${x.hint}`).join('；')}。`) : T('That covers what the lab can see in it.', '实验室能看到的你都说到了。')}`;
 
   // the remix: structure first, craft second
   const rs = textStats(remix);

@@ -897,3 +897,156 @@ test('r3 14: dropdowns alone cannot reach S; a real first reply opens it', () =>
   assert.equal(real.grade, 'S', `${real.score}`);
   assert.notEqual(scorePackage({ visual: 'image', when: 'evening' }, { platform: 'x', kind: 'thread', topic: 'llm api costs' }).grade, 'S');
 });
+
+// ---- Round 3, second batch ----
+const DRILL = (source) => ({ platform: 'tiktok', kind: 'short', drill: { source } });
+test('r3b A1: drill figures are whole figures with their unit; list counts, pointers and years are not invented', () => {
+  const a = scoreHook('I paid off $18,400 in 14 months. One line in my budget did most of it', DRILL('Money rules that changed my life'));
+  assert.deepEqual(a.drill.figures, ['$18,400', '14 months']);
+  const b = scoreHook('3 money rules I broke in 2026. Number 2 saved me $2,100', DRILL('Money rules that changed my life'));
+  assert.deepEqual(b.drill.figures, ['$2,100']);
+  const c = scoreHook('I worked 3 extra years for nothing. #2 cost me 40 hours a week', DRILL('Money rules that changed my life'));
+  assert.deepEqual(c.drill.figures, ['3 extra years', '40 hours']);
+  assert.deepEqual(scoreHook('This app made me 10x faster in 2 weeks', DRILL('Apps')).drill.figures, ['10x', '2 weeks']);
+  assert.deepEqual(scoreHook('last night i screamed so loud my roommate called 911', DRILL('GTA 6 trailer reactions')).drill.figures, []);
+});
+
+test('r3b A2: a clean figure-free line can still reach A in a drill', () => {
+  for (const t of ['My dad paid cash for everything. I laughed until my card got declined at his funeral', 'My mom still pays for my phone. Last night she found out what I spend on takeout']) {
+    const r = scoreHook(t, DRILL('Money rules that changed my life'));
+    assert.deepEqual(r.drill.figures, []);
+    assert.ok(r.score >= 80, `${t}: ${r.score}`);
+  }
+});
+
+test('r3b C: a person, a consequence and a scene are stakes and specificity; a bolted-on stock closer earns little', () => {
+  const ctx = { platform: 'tiktok', kind: 'short' };
+  const dad = scoreHook('gta 6 is the only game my dad asked to play with me', ctx);
+  const roommate = scoreHook('last night i screamed so loud at the veronica trailer my roommate called 911', ctx);
+  const formula = scoreHook('how i ranked 40 game awards trailers in 1 night. the fix was one rule', ctx);
+  assert.ok(dad.score >= 72, `dad ${dad.score}`);
+  assert.ok(roommate.score >= 80, `roommate ${roommate.score}`);
+  assert.ok(formula.score < dad.score && formula.score < roommate.score, `${formula.score}`);
+  assert.match(dad.why.stakes, /my dad asked/);
+  assert.match(roommate.why.stakes, /consequence/);
+  assert.ok(!dad.tips.some((x) => /Nothing is won or lost|No number in it yet/.test(x)), dad.tips.join(' | '));
+  assert.ok(formula.tips.some((x) => /stock closer/.test(x)), formula.tips.join(' | '));
+  // a closer that does answer a problem in the line keeps its credit
+  assert.ok(hookTypeMatches('My RAG answers were wrong for a month. The fix was one normalization flag I had skipped.', 'curiosity'));
+});
+
+test('r3b B: pointers like "death #3", "#2 is the one" and "one side mission ruined…" are held-back curiosity', () => {
+  for (const t of ['you lost 40 hours in gta 6. the fix was one setting', 'i finished gta 6 in 4 days. one side mission ruined the whole ending for me', 'I tracked every dollar of my 2025. One line on my bank statement was $1,140 I forgot about', 'I died in elden ring 47 times. death #3 still haunts me', '3 keanu scenes that broke the internet. #2 is the one', 'the gta 6 map has one switch almost nobody finds']) {
+    assert.ok(hookTypeMatches(t, 'curiosity'), t);
+    const r = scoreHook(t, { platform: 'tiktok', kind: 'short' });
+    assert.ok(!r.tips.some((x) => /hold one thing back/i.test(x)), `${t}: ${r.tips.join(' | ')}`);
+  }
+});
+
+test('r3b E5: a closing CTA returns to the promise; pronouns do not matter; Chinese promises are matched by clause', () => {
+  const body = (who, them) => `i played elden ring blind for 47 deaths\nthe first boss killed ${them} 12 times\ndeath 47 was a ladder. a ladder.\ngo ahead laugh at how bad ${who}`;
+  const a = scoreDraft(body('i am', 'me'), { platform: 'tiktok', kind: 'short', promise: 'laugh at how bad i am' });
+  const b = scoreDraft(body('they are', 'them'), { platform: 'tiktok', kind: 'short', promise: 'laugh at how bad they are' });
+  assert.match(a.why.promise, /returned to at the end/);
+  assert.ok(!/^0%/.test(a.why.promise), a.why.promise);
+  assert.equal(a.dims.promise, b.dims.promise);
+  const note = a.notes.find((n) => n.kind === 'promise');
+  assert.ok(!note || !/does not pay off|never comes back/.test(note.note), note && note.note);
+  const z1 = scoreDraft('油皮平价防晒实测5款\n第1款：清爽，但下午会出油。\n第2款：完全不搓泥，叠粉底也没问题。\n第3款：49块，油皮用一整天也不闷。\n结论：预算有限就选第3款。', { platform: 'rednote', kind: 'note', promise: '知道哪款平价防晒油皮也能用、不搓泥不假白' });
+  assert.match(z1.why.promise, /没出现：不假白）/);
+  const z2 = scoreDraft('3步上妆法，油皮亲测\n第一步：妆前保湿，薄涂一层。\n第二步：粉底用湿海绵按压。\n第三步：散粉只扫T区。\n用的都是平价产品，到晚上都不卡粉。', { platform: 'rednote', kind: 'note', promise: '学会3步上妆法，用平价产品整天不卡粉不斑驳' });
+  assert.match(z2.why.promise, /没出现：不斑驳）/);
+  const z3 = scoreDraft('今天聊聊底妆。\n\n就这样吧。', { platform: 'rednote', kind: 'note', promise: '学会3步上妆法，用平价产品整天不卡粉不斑驳' });
+  const n3 = z3.notes.find((n) => n.kind === 'promise').note;
+  for (const chunk of ['3步上妆法', '不卡粉', '不斑驳']) assert.ok(n3.includes(chunk), n3);
+  for (const frag of ['步上', '粉不', '用平']) assert.ok(!n3.includes(frag + '、') && !n3.endsWith(frag + '。'), n3);
+});
+
+test('r3b E1–E4: beat markers are not prose, script lines are paragraphs, named sources and named things count', () => {
+  const en = '[HOOK] Paying your card in full does not build your score faster.\n[1 THE MYTH] Everyone says carry a small balance.\n[2 WHY IT SOUNDS TRUE] Banks do report your balance.\n[3 WHAT ACTUALLY HAPPENS] FICO, the company behind most credit scores, says utilization is read from your statement balance.\n[4 THE PROOF] I paid in full for 18 months and went from 690 to 781.\n[CTA] Check your statement date tonight.';
+  const r = scoreDraft(en, { platform: 'youtube', kind: 'video' });
+  const jar = r.notes.find((n) => n.kind === 'jargon');
+  assert.ok(!jar || !/\b(?:THE|MYTH|WHY|HOOK|CTA|FICO)\b/.test(jar.note), jar && jar.note);
+  assert.ok(!r.notes.some((n) => n.kind === 'beats'));
+  // a named source with a reporting verb clears the unsourced note
+  const claim = 'Most people think paying in full is all you need. 30% of your score is utilization. FICO, the company behind most credit scores, says utilization is read from your statement balance. I tested this for 18 months and went from 690 to 781. Pay before the statement closes and tell me what changed.';
+  assert.ok(!scoreDraft(claim, { platform: 'youtube', kind: 'video' }).notes.some((n) => n.kind === 'unsourced'));
+  assert.ok(scoreDraft(claim.replace('FICO, the company behind most credit scores, says', 'Experts say'), { platform: 'youtube', kind: 'video' }).notes.some((n) => n.kind === 'unsourced'));
+  // a 7-beat Chinese script with single line breaks is 7 paragraphs, not one 500-字 block
+  const beat = '很多人以为是粉底的问题，其实是底妆前没做好保湿，皮肤缺水就会起皮卡粉，越补越干，越干越卡，最后整张脸像假面一样难看又显老，这一点我花了很久才想明白。';
+  const zh = `【开头】油皮冬天上底妆总卡粉？\n${Array.from({ length: 6 }, (_, i) => `【${i + 1}】${beat}`).join('\n')}\n【结尾】评论区告诉我。`;
+  for (const kind of ['short', 'video']) assert.ok(!scoreDraft(zh, { platform: 'douyin', kind }).notes.some((n) => n.kind === 'long_paragraph'), kind);
+  // named things: lower-case games, a deliberately capitalised name, Chinese brands
+  const lc = scoreDraft('so i finally played elden ring and gta 6 back to back this week.\nLucia is the best part of the trailer honestly and i rewatched it four times.\nred dead 2 still wins on horses and nobody can tell me otherwise.\ndrop your pick below', { platform: 'tiktok', kind: 'short' });
+  assert.ok(+(/(\d+) named thing/.exec(lc.why.substance) || [0, 0])[1] >= 4, lc.why.substance);
+  const zb = scoreDraft('我用的是卡姿兰的粉底，散粉入了完美日记，气垫测了毛戈平，最后推荐花西子。\n油皮一整天不脱妆。\n评论区告诉我你们用哪个。', { platform: 'rednote', kind: 'note' });
+  assert.ok(+(/(\d+) 个专名/.exec(zb.why.substance) || [0, 0])[1] >= 4, zb.why.substance);
+});
+
+test('r3b D: tip order and wording — length last unless it is the lever, tops-out names a better shape, no cut figures, no false labels', () => {
+  const dad = scoreHook('My dad paid cash for everything. I laughed until my card got declined at his funeral', { platform: 'tiktok', kind: 'short' });
+  const li = dad.tips.findIndex((x) => /^Long for a/.test(x));
+  assert.ok(li === -1 || li === dad.tips.length - 1 || dad.lever.dim === 'fit', dad.tips.join(' | '));
+  const tops = scoreHook('last night i screamed so loud at the veronica trailer my roommate called 911', { platform: 'tiktok', kind: 'short' });
+  const t0 = tops.tips.find((x) => /tops out|ceiling/.test(x));
+  if (t0) assert.match(t0, /line would score higher: /);
+  const callout = scoreHook("New credit card owners: the minimum payment is the bank's favorite trap", { platform: 'x', kind: 'post' });
+  assert.ok(!callout.tips.some((x) => /Nobody is in/.test(x)), callout.tips.join(' | '));
+  const zh = scoreHook('油皮粉底测了5支，第3个才49', { platform: 'rednote', kind: 'note' });
+  assert.ok(!/“才4”/.test(JSON.stringify(zh)), zh.why.curiosity);
+  for (const t of ['妆前乳根本没用', '你不需要妆前乳，油皮越叠越卡粉']) assert.ok(!scoreHook(t, { platform: 'rednote', kind: 'note' }).tips.some((x) => /栏目名/.test(x)), t);
+  // ctx.seenTips: a tip shown in an earlier round goes after fresh ones
+  const ctx = { platform: 'x', kind: 'post' };
+  const first = scoreHook('I deleted every budgeting app I had and my savings went up', ctx);
+  const again = scoreHook('I deleted every budgeting app I had and my savings went up', { ...ctx, seenTips: [first.tips[0]] });
+  if (first.tips.length > 1) assert.notEqual(again.tips[0], first.tips[0]);
+});
+
+test('r3b H: the ten Chinese Sprint examples make their own move, and both readings of a from-A-to-B line count', () => {
+  const rows = [['number_list', '油皮平价粉底5支，第3支8小时不斑驳'], ['contrarian', '你不需要妆前乳，油皮越叠越卡粉'], ['result_first', '30天从烂脸到素颜敢出门，我只改了一件事'], ['curiosity', '我连续30天只用一支防晒，第17天发现一个没人提的问题'], ['bold_claim', '这是油皮唯一不会翻车的底妆顺序'], ['story', '上周我在柜台试了8支粉底，回家卸妆的时候哭了'], ['how_to', '如何3步上底妆，油皮一整天不卡粉'], ['question', '为什么你的粉底一到下午就斑驳？'], ['callout', '如果你是混油皮又预算有限，这条是给你的'], ['warning', '千万别在冬天这样上底妆，油皮也会起皮']];
+  for (const [type, t] of rows) {
+    assert.ok(hookTypeMatches(t, type), `${type}: ${t}`);
+    assert.equal(classifyHook(t), type, t);
+  }
+  assert.ok(hookTypeMatches('30天从烂脸到素颜敢出门，我只改了一件事', 'curiosity'));
+  // measure words after a count and after 第N; contrarian forms; 30天从A到B is a result
+  assert.equal(classifyHook('混油皮平价粉底5支，第3支8小时不斑驳'), 'number_list');
+  assert.equal(classifyHook('第2款绝了'), 'number_list');
+  assert.equal(classifyHook('30天从拍照僵脸到自然笑，我只练了一个动作'), 'result_first');
+  for (const t of ['根本不用妆前乳', '妆前乳是智商税', '别再信妆前乳了', '问题不在粉底，在保湿']) assert.equal(classifyHook(t), 'contrarian', t);
+  assert.equal(classifyHook('油皮避坑：这3支粉底别买'), 'warning');
+});
+
+test('r3b G: teardown credits only the lenses the player wrote, quotes them, and a name/topic read of a weak-craft hit scores well', () => {
+  const r = scoreTeardown({ title: 'I Broke Everything in GTA 6', guessType: 'bold_claim', why: "lazarbeam + gta 6 = instant click. 'everything' means you wanna see what breaks", remix: 'I tried every cheap foundation on oily skin', platform: 'youtube', kind: 'video' });
+  assert.ok(!r.why.found.some((x) => x.id === 'specificity'), JSON.stringify(r.why.found));
+  assert.ok(r.why.found.some((x) => x.id === 'audience' && x.quote), JSON.stringify(r.why.found));
+  assert.ok(r.why.score >= 68, `${r.why.score}`);
+  assert.match(r.why.note, /“[^”]+”/);
+  assert.equal(classifyHook('Dave Ramsey Was Right: I Paid Off My 2.875% Mortgage'), 'contrarian');
+  assert.equal(classifyHook('I was wrong about index funds'), 'contrarian');
+});
+
+test('r3b F: cover text over the limit is a slope, not a cliff', () => {
+  const ctx = { platform: 'bilibili', kind: 'video', topic: '油皮底妆' };
+  const at = (n) => scorePackage({ title: '油皮冬天卡粉的真正原因', thumbText: '油皮卡粉一整个冬天终于找到原因了真的绝了吧家人们们'.slice(0, n) }, ctx).checks.find((c) => c.id === 'thumbText').score;
+  const limit = 5 * 2; // maxWords × 字 per word
+  assert.ok(at(limit + 1) >= 90 && at(limit + 1) < at(limit - 1), `${at(limit + 1)} vs ${at(limit - 1)}`);
+  assert.ok(at(limit + 2) > at(limit + 3) && at(limit + 3) > at(limit + 6), `${at(limit + 2)} ${at(limit + 3)} ${at(limit + 6)}`);
+});
+
+test('r3b E6–E8: concreteness is not beat indices, 一整个 only as slang, and S needs more than a clean first pass', () => {
+  const gaming = '[HOOK] i died 47 times in elden ring before i beat the first boss\n[1] death 1 was a dog. a dog.\n[2] margit took me out at 1 hp because i got greedy\n[4] deaths 4 thru 46 were basically the same so we skip those\n[5] death 47 i finally summoned a stranger and he carried me\n[CTA] drop your death count below';
+  const strong = scoreDraft(gaming, { platform: 'tiktok', kind: 'short', hook: 'i died 47 times in elden ring before i beat the first boss' }).notes.find((n) => n.kind === 'strong');
+  assert.ok(!strong || !/thru 46/.test(strong.quote), strong && strong.quote);
+  const zctx = { platform: 'rednote', kind: 'note' };
+  assert.ok(!scoreDraft('我卡粉了一整个冬天，换了三瓶粉底都没用。\n后来发现是保湿没做好。\n现在每天早上先湿敷三分钟。\n真的很好用。', zctx).notes.some((n) => n.kind === 'cliche'));
+  assert.ok(scoreDraft('我卡粉了一整个冬天，换了三瓶粉底都没用。\n后来发现是保湿没做好。\n现在每天早上先湿敷三分钟。\n这个方法一整个爱住。', zctx).notes.some((n) => n.kind === 'cliche'));
+  const ctx = { platform: 'tiktok', kind: 'short', hook: 'I paid off $18,400 in 14 months and one line in my budget did most of it', promise: 'the one budget line that paid off my debt' };
+  const body = (turn) => `I paid off $18,400 in 14 months and one line in my budget did most of it.\nI had four cards, a car loan, and a habit of ordering takeout three nights a week.\nI tried the snowball method first and it felt great for about six weeks.\nThen I opened my bank statement and saw $412 a month going to food delivery.\nSo I made one line in my budget called "eat at home" and gave it $150.\nEverything I didn't spend on delivery went straight to the smallest card.\nBy month five two cards were gone. By month fourteen the car was paid off too.\n${turn}\nCheck your last statement tonight and tell me what your one line is.`;
+  const earned = scoreDraft(body("The snowball didn't pay off my debt. The takeout line did."), ctx);
+  const first = scoreDraft(body('It felt amazing to finally be done with all of it.'), ctx);
+  assert.equal(earned.grade, 'S', `${earned.score} ${earned.sGate || ''}`);
+  assert.ok(first.score <= 89 && first.score >= 82, `${first.score}`);
+  assert.ok(first.sGate && /quotable/.test(first.sGate), first.sGate);
+});
