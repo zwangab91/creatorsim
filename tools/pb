@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# pb — playtester browser harness (see `tools/pb help`). Thin launcher for tools/pb.mjs.
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+exec node "$(dirname "$SELF")/pb.mjs" "$@"
